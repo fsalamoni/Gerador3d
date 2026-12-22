@@ -6,6 +6,9 @@
 > humano primeiro/criaturas depois, honestidade técnica (licenças, hardware, o que
 > é aproximação). Local-first (GPU baixável) sempre que possível.
 > Data: 2026-06-22.
+>
+> **Prioridade:** a ordem geral do projeto está em `AVATAR-AO-VIVO.md`. Este documento
+> detalha a parte de geração 3D, rigging e edição.
 
 ---
 
