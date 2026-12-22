@@ -264,6 +264,20 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   // Pontos detectados têm ruído de ~1 mm: não passar exatamente por eles.
   const fit: Warp = fitWarp(from, to, lm.points ? 0.03 : 1e-3)
   const S = fit.scale
+  /**
+   * Escala dos movimentos. A metade de baixo do rosto usa o tamanho da boca do personagem:
+   * numa criatura de boca pequena ela abre pouco, em vez de abrir como a de uma pessoa. É uma
+   * escala só para a região inteira, porque o queixo gira como peça rígida.
+   */
+  const span = (i: number, j: number, k: number) => Math.abs(fit.apply(tp(L68[i]))[k] - fit.apply(tp(L68[j]))[k]) / (Math.abs(tp(L68[i])[k] - tp(L68[j])[k]) || 1)
+  const within = (x: number, k: number) => Math.min(1.5 * S[k], Math.max(0.2 * S[k], x))
+  const M: V3 = [within(span(48, 54, 0), 0), within(span(51, 8, 1), 1), 0]
+  M[2] = (M[0] + M[1]) / 2
+  const noseY = tp(L68[33])[1]
+  const carry = (i: number, d: ArrayLike<number>, k: number, gain: number, out: Float32Array, at: number, mouth = false) => {
+    const t = mouth ? 0 : smooth((T[i * 3 + 1] - origin[1] - noseY) / 2.5)
+    for (let c = 0; c < 3; c++) out[at + c] = d[k + c] * (M[c] + (S[c] - M[c]) * t) * gain
+  }
   const depth = new DepthMap(P, edit.tri, -11, -10, 221, 251, 0.1)
 
   // Assenta a referência na superfície: o encaixe pelos pontos erra a profundidade entre eles.
@@ -427,7 +441,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     for (let v = 0; v < edit.count; v++) {
       const h = Math.hypot(P[v * 3] - eye.center[0], P[v * 3 + 1] - eye.center[1])
       // Dentro da abertura só restam dobras fundas do modelo: ficam atrás do globo.
-      if (h < R && P[v * 3 + 2] > eye.center[2] - 0.6 && signed(P[v * 3], P[v * 3 + 1]) >= 0) P[v * 3 + 2] = Math.max(P[v * 3 + 2], eye.center[2] + Math.sqrt(R * R - h * h))
+      if (h < R && P[v * 3 + 2] > eye.center[2] - 0.5 * eye.radius && signed(P[v * 3], P[v * 3 + 1]) >= 0) P[v * 3 + 2] = Math.max(P[v * 3 + 2], eye.center[2] + Math.sqrt(R * R - h * h))
     }
   }
 
@@ -448,7 +462,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const moves = new Map<string, Float32Array>()
   for (const [name, s] of tpl.shapes) {
     const full = new Float32Array(T.length)
-    for (let k = 0; k < s.idx.length; k++) for (let c = 0; c < 3; c++) full[s.idx[k] * 3 + c] = s.d[k * 3 + c] * S[c]
+    for (let k = 0; k < s.idx.length; k++) carry(s.idx[k], s.d, k * 3, 1, full, s.idx[k] * 3)
     const g = EXACT.has(name) ? 1 : opts.gain
     const d = new Float32Array(n0 * 3)
     for (let v = 0; v < n0; v++) {
@@ -741,7 +755,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       })
       for (let v = 0; v < n0; v++) {
         const [x, y, z] = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]
-        if (z < eye.center[2] || isUpper(x, y) !== up) continue
+        if (z < eye.center[2] - eye.radius || isUpper(x, y) !== up) continue
         const away = Math.max(0, polygonDistance(eye.rim, x, y))
         const k = 1 - smooth(away / (0.9 * eye.radius))
         if (!k) continue
@@ -751,9 +765,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       }
     }
     const R = eye.radius * LID_LIFT
+    const Rm =eye.radius * (IRIS_LIFT + 0.025)
     const near: number[] = []
     for (let v = 0; v < n0; v++) {
-      if (P[v * 3 + 2] > eye.center[2] - 0.2 * R && Math.hypot(P[v * 3] - eye.center[0], P[v * 3 + 1] - eye.center[1]) < 2.6 * eye.radius) near.push(v)
+      if (P[v * 3 + 2] > eye.center[2] - 0.7 * R && Math.hypot(P[v * 3] - eye.center[0], P[v * 3 + 1] - eye.center[1]) < 2.6 * eye.radius) near.push(v)
     }
     const around = ringOf(near)
     const rim = new Set(mine)
@@ -766,6 +781,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
           const q = [0, 1, 2].map((c) => P[v * 3 + c] + m[v * 3 + c] - eye.center[c])
           const h = Math.hypot(q[0], q[1])
           if (h < R) m[v * 3 + 2] += Math.max(0, Math.sqrt(R * R - h * h) - q[2])
+          // O caminho até lá é uma reta: a meio do piscar ela cortaria o globo por dentro.
+          const half = [0, 1, 2].map((c) => P[v * 3 + c] + m[v * 3 + c] / 2 - eye.center[c])
+          const hh = Math.hypot(half[0], half[1])
+          if (hh < Rm) m[v * 3 + 2] += 2 * Math.max(0, Math.sqrt(Rm * Rm - hh * hh) - half[2])
         }
       }
       lift()
@@ -832,11 +851,21 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const group = new THREE.Group()
     group.name = MOUTH_INTERIOR_NAME
     const verts = new Map<TemplatePart, number[]>()
+    // Longe dos lábios o encaixe volta à escala geral; o fundo da boca segue a escala da boca.
+    const lipZ = tpl.seam[tpl.seam.length >> 1][2] - origin[2]
+    const deep = Math.min(1, M[0] / S[0])
     const spots = new Map<number, V3>()
     for (const part of ['inner', 'gums', 'tongue', 'teeth'] as const) {
       const ids = [...new Set(tpl.parts[part])]
       verts.set(part, ids)
-      for (const i of ids) if (!spots.has(i)) spots.set(i, place(tp(i)))
+      for (const i of ids) {
+        if (spots.has(i)) continue
+        const p = tp(i)
+        const q: V3 = [p[0], p[1], Math.max(p[2], lipZ - 1.5)]
+        const spot = place(q)
+        spot[2] -= (q[2] - p[2]) * S[2] * deep
+        spots.set(i, spot)
+      }
     }
     if (o.fangs) {
       for (const c of tpl.canines) {
@@ -870,6 +899,18 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     }
     back = Math.min(back, 3)
     const front = along(seam, (xL + xR) / 2)[2]
+    // Cabeça fina ou focinho curto: o interior encolhe em profundidade até caber dentro dela.
+    const behind = new DepthMap(Float32Array.from(P.slice(0, n0 * 3), (x, i) => (i % 3 === 2 ? -x : x)), skinTri, -5, -6, 101, 111, 0.1)
+    const rooms: number[] = []
+    for (const p of spots.values()) {
+      const wall = -behind.at(p[0], p[1])
+      const z = p[2] - back
+      // Parede atrás só conta se for outra superfície, não a própria pele da frente (máscaras).
+      if (Number.isFinite(wall) && wall < depth.at(p[0], p[1]) - 1 && z < front - 0.5) rooms.push((front - wall - 0.3) / (front - z))
+    }
+    // Décimo percentil: um vértice na beira da silhueta não decide por todos.
+    const room = Math.min(1, Math.max(0.15, rooms.sort((a, b) => a - b)[Math.floor(rooms.length / 10)] ?? 1))
+    const squeeze = (z: number) => (z < front ? front - (front - z) * room : z)
     const color = { inner: 0x6e2c32, gums: o.gumColor ?? 0xb4585c, tongue: o.tongueColor ?? 0xc0595c, teeth: o.teethColor ?? 0xf3eee4 }
     const rough = { inner: 0.75, gums: 0.4, tongue: 0.55, teeth: 0.25 }
     for (const part of ['inner', 'gums', 'tongue', 'teeth'] as const) {
@@ -878,7 +919,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const pos: number[] = []
       for (const i of ids) {
         const p = spots.get(i)!
-        let z = p[2]
+        let z = part === 'inner' ? squeeze(p[2]) : p[2]
         if (part === 'inner') {
           // Vale o ponto mais fundo em volta: sob o nariz a pele recua de repente.
           for (const dx of [-0.4, 0, 0.4]) {
@@ -887,7 +928,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
               if (Number.isFinite(skinZ)) z = Math.min(z, skinZ - 0.2)
             }
           }
-        } else z -= back
+        } else z = squeeze(z - back)
         pos.push(p[0], p[1], z)
       }
       const deltas = new Map<string, Float32Array>()
@@ -897,21 +938,19 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         for (let k = 0; k < s.idx.length; k++) {
           const at = slot.get(s.idx[k])
           if (at === undefined) continue
-          for (let c = 0; c < 3; c++) {
-            d[at * 3 + c] = s.d[k * 3 + c] * S[c] * opts.gain
-            if (Math.abs(d[at * 3 + c]) > 0.02) moved = true
-          }
+          carry(s.idx[k], s.d, k * 3, opts.gain, d, at * 3, true)
+          if (Math.hypot(d[at * 3], d[at * 3 + 1], d[at * 3 + 2]) > 0.02) moved = true
         }
         if (moved) deltas.set(name, d)
       }
       if (part === 'tongue') {
         const zs = ids.map((_, k) => pos[k * 3 + 2])
         const [lo, hi] = [Math.min(...zs), Math.max(...zs)]
-        const reach = front - hi + 2.2
+        const reach = front - hi + 2.2 * M[2]
         const d = new Float32Array(pos.length)
         for (let k = 0; k < ids.length; k++) {
           const t = clamp01((pos[k * 3 + 2] - lo) / (hi - lo))
-          d[k * 3 + 1] = 1.7 * smooth(t * 1.6) - 0.7 * t ** 6
+          d[k * 3 + 1] = (1.7 * smooth(t * 1.6) - 0.7 * t ** 6) * M[1]
           d[k * 3 + 2] = reach * t * t
         }
         deltas.set('tongueOut', d)
