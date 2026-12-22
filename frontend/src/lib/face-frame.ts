@@ -31,7 +31,7 @@ const v = (a: V3) => new THREE.Vector3(a[0], a[1], a[2])
 
 /**
  * Face-local frame + scales derived from the landmarks. Shared by the morph
- * generator and the procedural mouth-interior builder so they agree by
+ * transfer and the mouth and eye builders in face-rig.ts so they agree by
  * construction. `centroid` (mesh centroid) orients `fwd` outward.
  */
 export interface FaceFrame {

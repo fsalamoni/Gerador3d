@@ -2,6 +2,18 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.6.0 — 2026-12-22 (rosto real)
+
+- **A boca abre de verdade:** os lábios são cortados na malha do personagem e por dentro há
+  gengivas, dentes, língua e cavidade. As pálpebras também são cortadas e fecham sobre um globo
+  ocular com íris e pupila que acompanham o olhar.
+- **52 expressões** (antes 44), transferidas de uma cabeça de referência aberta (ICT-FaceKit,
+  USC, MIT) na proporção do rosto do personagem: sorriso, bico, bochecha, sobrancelhas, olhar.
+- **Pontos do rosto detectados sozinhos** em humanos e humanoides. Em animais e criaturas
+  continuam os 9 pontos manuais, com dentes e pupila por espécie.
+- **Limites conhecidos** em `docs/AVATAR-AO-VIVO.md` ("Rosto real"). Rostos montados em
+  versões anteriores são refeitos pela receita ao abrir.
+
 ## 0.5.5 — 2026-12-22 (o que se monta é o que se transmite)
 
 - **O avatar montado no Studio aparece igual no OBS:** expressões, boca, olhos, cabelo,

@@ -45,7 +45,9 @@ GLB de teste:
 
 - Da câmera ao avatar, o caminho funciona: o sorriso da foto chegou ao modelo em `/obs`
   (`mouthSmileLeft/Right` = 0,9).
-- O rig de um clique cria 44 morphs, o interior da boca e os olhos.
+- O rig de um clique (`face-rig.ts`, v0.6.0) corta lábios e pálpebras na malha do personagem,
+  transfere as 52 expressões ARKit do ICT-FaceKit e fabrica gengivas, dentes, língua, cavidade
+  e globos oculares. Detalhes, medidas e limites em "Rosto real", abaixo.
 - `npm run build` e os 7 scripts de teste Python passam.
 
 Não testado: OBS real, Windows, GPU, webcam real, latência e desempenho.
@@ -66,6 +68,9 @@ Não testado: OBS real, Windows, GPU, webcam real, latência e desempenho.
 | D12 | Mudar a intensidade não alterava o rosto na tela: o three.js reaproveitava os morphs antigos |
 | D13 | Em VRM 0.x a cabeça inclinava para o lado contrário |
 
+**Resolvido no rosto real (v0.6.0):** D15, o ponto claro no centro da pupila. Pupila, íris e
+branco passaram a ser faixas da mesma esfera, então nada atravessa nada ao girar o olho.
+
 **Abertos:**
 
 | # | Defeito | Onde |
@@ -75,13 +80,12 @@ Não testado: OBS real, Windows, GPU, webcam real, latência e desempenho.
 | D8 | Sem internet não há rastreio, embora o app seja "100% local" | WASM e modelo vêm de CDN; a URL fixa 0.10.20 e o pacote instalado é 0.10.35 |
 | D10 | Rosto perdido congela o avatar na última expressão | `toFaceFrame` devolve quadro vazio e ninguém volta ao repouso |
 | D14 | A cabeça gira em torno do ponto errado: o GLB gira inteiro pela origem e o `.vrm` exportado por um osso a 92% da altura, então o mesmo gesto desloca cada um de um jeito | `AvatarCanvas.tsx`, `BONES` em `avatar-export.ts` |
-| D15 | Um ponto claro aparece no centro da pupila: a esfera do olho atravessa o disco | `eye-anatomy.ts` |
 | D16 | Em VRM de terceiros a cabeça se move como espelho, mas piscar e olhar não | `applyFaceToVrm` |
 | D17 | A calibração do rosto neutro vale só na janela em que foi feita, não no OBS | `useFaceTracking.ts` |
 
-**Lacunas de expressão:** o MediaPipe emite 51 sinais úteis e o rig cobre 43. Faltam os 8
-`eyeLook*`, então os olhos criados não acompanham o olhar. O morph `tongueOut` existe,
-mas o MediaPipe não emite esse sinal: pôr a língua para fora exige outra detecção. Em VRM
+**Lacunas de expressão:** o rig cobre os 52 nomes ARKit, incluindo os 8 `eyeLook*` (os olhos
+criados acompanham o olhar). O MediaPipe emite 51 sinais úteis: o morph `tongueOut` existe,
+mas pôr a língua para fora exige outra detecção. Em VRM
 de terceiros só cerca de 13 expressões são dirigidas, a não ser que os morphs da malha
 tenham os nomes ARKit exatos.
 
@@ -97,13 +101,65 @@ envia os coeficientes para `/obs` por WebSocket no motor local. Assim o OBS não
 precisa de câmera. Incluir medidor de latência e quadros por segundo, e volta
 suave ao repouso quando o rosto some.
 
-**Etapa 3: rosto completo (M4).** D15 e D16. Olhar nos olhos criados, VRM com os 52 nomes ARKit
-("perfect sync"), calibração por expressão, atalhos para expressões e detecção de língua.
+**Etapa 3: rosto completo (M4).** Feito no v0.6.0: rosto real com as 52 expressões e olhar nos
+olhos criados. Falta: D16, calibração por expressão, atalhos para expressões e detecção de língua.
 
 **Etapa 4: presença (M7).** Respiração e movimento ocioso, tronco e ombros (MediaPipe Pose), mãos
 (Hand Landmarker), esqueleto de corpo (UniRig, já estruturado), luz e cenário.
 
 **Depois:** adaptar cada etapa para criaturas, conforme o `CLAUDE.md`.
+
+## Rosto real (v0.6.0)
+
+**Como funciona.** Uma cabeça de referência (ICT-FaceKit, USC, licença MIT: rosto neutro, 53
+formas, dentes, gengivas, língua e bolsa da boca, em `assets/ict-face.bin`) é ajustada ao
+personagem por pontos do rosto. A malha do personagem é refinada e cortada na linha dos lábios
+e das pálpebras; cada vértice recebe o movimento do triângulo de referência mais próximo, na
+escala da boca do próprio personagem. Interior da boca e globos oculares são geometria nova,
+filhos da malha do rosto, com os mesmos nomes ARKit. Studio e `/obs` usam a mesma função
+(`applyRecipe`).
+
+**Pontos do rosto.** Em rosto humano ou humanoide, 68 pontos são detectados sozinhos
+(MediaPipe sobre uma imagem do modelo de frente, tudo local). Em animais, monstros e
+criaturas o detector não acha rosto: o usuário marca 9 pontos e escolhe a espécie
+(dentes e pupila mudam com ela).
+
+**Medido** (Chromium sem GPU, uma execução cada, todas as 52 formas sem NaN):
+
+| Modelo | Vértices | Tempo do rig | Dados de morph |
+|---|---|---|---|
+| Cabeça de captura (facecap) | 2,7 mil | 1,6 s | |
+| Cabeça esculpida de olhos fechados (Lee Perry-Smith) | 9,3 mil | 2,3 s | |
+| A mesma, subdividida | 71 mil | 7,3 s | 47 MB |
+| A mesma, subdividida | 123 mil | 11,3 s | 79 MB |
+
+Acima de 40 mil vértices os morphs saem sem normais próprias (sombreamento menos fiel nas
+dobras). Só cerca de 13% dos valores de morph são diferentes de zero numa cabeça, e menos num
+corpo inteiro: gravar o `.vrm` com acessores esparsos reduziria o arquivo nessa proporção
+(não feito). Quadros por segundo com malha densa não foram medidos.
+
+**Aproximações e limites conhecidos:**
+
+- Escultura de olhos fechados: a pálpebra é cortada e aberta, mas a pele dela estica e fica
+  facetada de perto ao levantar a sobrancelha; a pálpebra fechada fica levemente arredondada.
+- Cabeça com olho em casca separada (Suzanne, do Blender): no piscar completo sobra um entalhe
+  no terço externo da pálpebra.
+- De perto, a borda dos lábios mostra pequenas sobras e serrilhado; a língua para fora
+  atravessa os dentes de baixo.
+- Intensidade perto de 2 exagera: a boca aberta pode mostrar pele por dentro e a bochecha
+  fica ondulada.
+- Criaturas dependem dos 9 pontos manuais; bicos e focinhos muito longos não foram testados.
+- Não testado: personagem gerado pelo próprio app com textura, OBS real, Windows, webcam real.
+
+**Comparação com o estado da arte (pesquisa de dez/2026).** Os métodos mais novos são redes
+neurais: OmniFaceRig (Meta, arXiv 2606.08043) gera até 155 formas com dentes, gengiva e língua
+por arquétipo (humano, canino, monstro, plano) em 20 a 30 s numa GPU A100; RigAnyFace
+(Roblox, arXiv 2511.18601) leva 3,1 s numa T4. Nenhum dos dois declara código ou pesos
+públicos, e ambos pedem GPU. O caminho daqui é o clássico que eles usam de comparação
+(transferência de deformação, Sumner e Popović 2004) com a mesma ideia de arquétipos para o
+interior da boca, rodando no navegador sem GPU. No RigAnyFace, a transferência clássica teve
+erro médio de 2,93 mm contra 1,01 mm do método neural em 12 cabeças humanoides: é a medida
+de quanto ainda se pode ganhar se um deles publicar o modelo.
 
 ## Pronto para entregar
 

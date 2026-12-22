@@ -1,7 +1,7 @@
 /**
  * avatar-export — bake a rigged, downloadable avatar from the live studio mesh.
  *
- * The procedural rig ({@link buildProceduralMorphs}) gives a mesh ARKit-named
+ * The procedural rig (`face-rig.ts`) gives a mesh ARKit-named
  * morph targets that work live in the Studio/OBS. This module turns that into a
  * portable FILE so the same expressions travel to VSeeFace / VTube Studio:
  *
@@ -268,7 +268,7 @@ function injectVrm0(glb: ArrayBuffer, meta: VrmMeta): ArrayBuffer {
   json.extensionsUsed = Array.from(new Set([...(json.extensionsUsed ?? []), 'VRM']))
   json.extensions = json.extensions ?? {}
   json.extensions.VRM = {
-    exporterVersion: 'Gerador3D-0.4',
+    exporterVersion: 'Gerador3D-0.6',
     specVersion: '0.0',
     meta: {
       title: meta.title || 'Gerador3D Avatar',

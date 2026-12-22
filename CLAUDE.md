@@ -52,9 +52,10 @@ defeito ou concluir uma etapa, atualizar esse documento no mesmo PR.
 - Frontend em `frontend/` (Vite + React + three.js). Build/typecheck: `npm run build`
   (roda `tsc --noEmit && vite build`). Sem vitest — usar smoke test via esbuild quando
   precisar exercitar lógica de geometria em Node.
-- Rig facial: `frontend/src/lib/procedural-face-rig.ts` (morphs ARKit + `computeFaceFrame`),
-  `frontend/src/lib/mouth-interior.ts` (interior da boca: cavidade+dentes+língua),
-  `frontend/src/lib/eye-anatomy.ts` (olhos: globo+íris+pupila+pálpebras que fecham via
+- Rig facial: `frontend/src/lib/face-rig.ts` (ajusta a cabeça de referência ICT-FaceKit ao
+  personagem, corta lábios e pálpebras, transfere os 52 morphs ARKit e fabrica interior da boca
+  e globos oculares), com `face-frame.ts` (`computeFaceFrame`), `face-warp.ts`, `face-mesh-cut.ts`,
+  `face-template.ts` e `face-landmark-detect.ts` (pálpebras fecham via
   `eyeBlinkLeft/Right`). Geometria nova segue esse padrão: construir no referencial da face
   (`computeFaceFrame`), adicionar como filho da malha do rosto, com morphs ARKit nomeados
   (dirigidos ao vivo por `applyFaceToGlbMorphs`; preview varre a subárvore do rosto).
