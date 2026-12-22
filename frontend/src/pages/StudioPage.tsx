@@ -19,6 +19,9 @@ import AvatarCanvas, { type AvatarCanvasHandle } from '../components/AvatarCanva
 import FaceRigPanel from '../components/FaceRigPanel'
 import { useFaceTracking } from '../hooks/useFaceTracking'
 import { subscribeJobs } from '../lib/jobs-store'
+import { obsPath } from '../lib/avatar-recipe'
+import { upload3DModel } from '../lib/upload-service'
+import { IS_LOCAL } from '../lib/runtime'
 import type { GenerationJob } from '../lib/firestore-types'
 
 type Source =
@@ -78,7 +81,18 @@ export default function StudioPage() {
   // Track the last object URL we created from an uploaded .vrm so we can revoke
   // it (uploaded VRMs are tens of MB — without this each upload leaks until reload).
   const lastBlobUrlRef = useRef<string | null>(null)
-  function onPickVrm(file: File) {
+  async function onPickVrm(file: File) {
+    // No desktop o arquivo vai para a biblioteca: um blob: só existe nesta janela,
+    // então o OBS não conseguiria abri-lo e a configuração se perderia ao fechar.
+    if (IS_LOCAL) {
+      try {
+        const stored = (await upload3DModel(file)).outputs?.vrmUrl
+        if (stored) {
+          setSource({ kind: 'vrm', url: stored, label: file.name })
+          return
+        }
+      } catch { /* motor indisponível: usa só nesta sessão */ }
+    }
     if (lastBlobUrlRef.current) URL.revokeObjectURL(lastBlobUrlRef.current)
     const url = URL.createObjectURL(file)
     lastBlobUrlRef.current = url
@@ -86,11 +100,9 @@ export default function StudioPage() {
   }
   useEffect(() => () => { if (lastBlobUrlRef.current) URL.revokeObjectURL(lastBlobUrlRef.current) }, [])
 
-  const obsUrl = useMemo(() => {
-    if (source.kind === 'none') return '/obs'
-    const params = new URLSearchParams({ model: source.url, kind: source.kind })
-    return `/obs?${params.toString()}`
-  }, [source])
+  // rigMode entra na conta porque sair do painel é quando a receita acabou de mudar.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const obsUrl = useMemo(() => obsPath(source.kind === 'none' ? null : source), [source, rigMode])
 
   const running = status === 'running'
 
@@ -258,7 +270,7 @@ export default function StudioPage() {
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0]
-                  if (file) onPickVrm(file)
+                  if (file) void onPickVrm(file)
                 }}
               />
 

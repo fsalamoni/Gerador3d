@@ -29,7 +29,7 @@ import importlib.util
 from pathlib import Path
 
 import requests
-from fastapi import FastAPI, UploadFile, File, HTTPException, Body
+from fastapi import FastAPI, UploadFile, File, HTTPException, Body, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -1019,6 +1019,17 @@ def create_app(data_dir: Path) -> FastAPI:
     store = Store(data_dir)
     app = FastAPI(title="Gerador3D Local Engine")
 
+    # A porta é fixa, logo previsível: sem isto, qualquer site aberto no navegador
+    # poderia mandar uploads para cá, ou alcançar a API por DNS rebinding.
+    @app.middleware("http")
+    async def only_this_app(request: Request, call_next):
+        host = request.headers.get("host", "")
+        origin = request.headers.get("origin")
+        if host.rsplit(":", 1)[0] not in ("127.0.0.1", "localhost") or (
+                origin and origin != f"http://{host}"):
+            return JSONResponse({"detail": "origem não permitida"}, status_code=403)
+        return await call_next(request)
+
     # Instala/persiste pacotes Python e repositórios de modelo numa pasta GRAVÁVEL
     # (%APPDATA%), não no resources/ somente-leitura. Resolve "instalar falha em
     # Program Files" e "reinstalar após atualizar".
@@ -1154,6 +1165,32 @@ def create_app(data_dir: Path) -> FastAPI:
         if not j:
             raise HTTPException(404, "Job not found")
         return j
+
+    # Receita do avatar (rosto, intensidade, partes, cores), ao lado do modelo. É por
+    # aqui que o OBS, que é outro navegador, recebe o que foi montado no Studio.
+    @app.get("/api/local/jobs/{jid}/recipe")
+    def recipe_get(jid: str):
+        f = store.assets / jid / "recipe.json"
+        if not store.get(jid) or not f.exists():
+            return None
+        try:
+            return json.loads(f.read_text("utf-8"))
+        except ValueError:
+            return None
+
+    @app.put("/api/local/jobs/{jid}/recipe")
+    def recipe_put(jid: str, recipe: dict = Body(...)):
+        if not store.get(jid):
+            raise HTTPException(404, "Job not found")
+        text = json.dumps(recipe)
+        if len(text) > 64_000:
+            raise HTTPException(413, "receita grande demais")
+        f = store.assets / jid / "recipe.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(text, "utf-8")
+        tmp.replace(f)  # troca atômica: o OBS nunca lê pela metade
+        return {"ok": True}
 
     @app.delete("/api/local/jobs/{jid}")
     def job_delete(jid: str):

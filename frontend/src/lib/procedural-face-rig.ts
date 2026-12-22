@@ -296,6 +296,9 @@ export function buildProceduralMorphs(mesh: THREE.Mesh, lm: FaceLandmarks, gain 
     kept.push(attr)
   }
   geo.morphAttributes.position = kept
+  // O three guarda os morphs numa textura e só a refaz se a QUANTIDADE mudar.
+  // Sem isto, mudar a intensidade de um rig já desenhado não aparece na tela.
+  geo.dispose()
   mesh.updateMorphTargets()
   return [...GENERATED_SHAPES]
 }
@@ -374,18 +377,6 @@ export function rigKey(url: string): string {
   return url.split('?')[0]
 }
 
-export function saveLandmarks(url: string, lm: FaceLandmarks): void {
-  const key = rigKey(url)
-  if (!key) return
-  const store = readStore()
-  store[key] = lm
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(store))
-  } catch {
-    /* storage full — rig still applies this session */
-  }
-}
-
 export function loadLandmarks(url: string): FaceLandmarks | null {
   const key = rigKey(url)
   if (!key) return null
@@ -393,16 +384,4 @@ export function loadLandmarks(url: string): FaceLandmarks | null {
   // Require the v2 fields (upper/lower lip) to apply automatically.
   if (lm && lm.upperLip && lm.lowerLip) return lm
   return null
-}
-
-export function clearLandmarks(url: string): void {
-  const key = rigKey(url)
-  if (!key) return
-  const store = readStore()
-  delete store[key]
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(store))
-  } catch {
-    /* ignore */
-  }
 }

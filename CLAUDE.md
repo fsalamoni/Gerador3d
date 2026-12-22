@@ -62,7 +62,8 @@ defeito ou concluir uma etapa, atualizar esse documento no mesmo PR.
   ao vivo e o exportador usam.
 - Caminho ao vivo: `useFaceTracking.ts` → `face-tracking.ts` (MediaPipe) →
   `face-smoothing.ts` (One-Euro + calibração) → `AvatarCanvas.tsx` / `avatar-mapping.ts`
-  → `ObsView.tsx` (`/obs`). O Kalidokit está no `package.json`, mas não é usado.
+  → `ObsView.tsx` (`/obs`). Tudo que o Studio acrescenta ao modelo passa por
+  `avatar-recipe.ts`: campo novo na aparência entra na receita, senão não chega ao OBS. O Kalidokit está no `package.json`, mas não é usado.
 - Versão do app em `desktop/package.json`. **Todo push na `main` publica o site**
   (Firebase), e gera também o instalador se tocar em `desktop/`, `frontend/`,
   `worker-rigging/` ou `worker-3dgen/`. Tag `desktop-v*` também gera o instalador.

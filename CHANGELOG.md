@@ -2,6 +2,19 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.5.5 — 2026-12-22 (o que se monta é o que se transmite)
+
+- **O avatar montado no Studio aparece igual no OBS:** expressões, boca, olhos, cabelo,
+  espécie, intensidade e cores ficam salvos ao lado do modelo e sobrevivem a fechar o
+  painel e o app. Antes, fechar o painel apagava boca e olhos, e no OBS não vinha nada.
+- **`.vrm` exportado volta a funcionar:** saía sem geometria e de costas. Arquivos `.vrm`
+  exportados em versões anteriores estão vazios e precisam ser exportados de novo.
+- **Endereço fixo para o OBS** (porta 8765, com alternativa se estiver ocupada).
+- **"Intensidade das expressões"** agora muda o rosto na tela.
+- **VRM:** a cabeça inclina para o lado certo (0.x) e modelos 1.0 abrem de frente.
+- **`.vrm` enviado no Estúdio** passa a ser guardado na Biblioteca (desktop), para o OBS vê-lo.
+- **Segurança:** o motor local recusa pedidos vindos de outros sites.
+
 ## 0.5.4 — 2026-06-24 (6ª auditoria: rig Blender, worker web, segurança Electron)
 
 Auditadas duas áreas nunca cobertas: o código Blender do rig e o processo Electron.

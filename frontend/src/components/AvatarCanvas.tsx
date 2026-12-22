@@ -11,7 +11,7 @@
  *
  * Interactive mode (`interactive`) adds orbit controls + click-to-pick, used by
  * the facial-rig flow: the user marks eyes/mouth/jaw on the model and we
- * synthesize ARKit blendshapes on the fly ({@link buildProceduralMorphs}), so
+ * synthesize ARKit blendshapes on the fly ({@link applyRecipe}), so
  * even creatures and template-less generated meshes get working expressions.
  */
 import {
@@ -26,20 +26,19 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm'
 import type { FaceFrame } from '../lib/face-tracking'
 import { applyFaceToProcedural, applyFaceToVrm, applyFaceToGlbMorphs } from '../lib/avatar-mapping'
+import type { FaceLandmarks } from '../lib/procedural-face-rig'
 import {
-  buildProceduralMorphs,
-  loadLandmarks,
-  type FaceLandmarks,
-} from '../lib/procedural-face-rig'
-import { buildMouthInterior, MOUTH_INTERIOR_NAME } from '../lib/mouth-interior'
-import { buildEyeAnatomy, EYE_ANATOMY_NAME } from '../lib/eye-anatomy'
-import { sampleSkinTone } from '../lib/skin-sampling'
+  applyRecipe,
+  loadRecipe,
+  modelMeshes,
+  standardMaterials,
+  tintRecipe,
+  type AvatarRecipe,
+} from '../lib/avatar-recipe'
 import { estimateFaceLandmarks } from '../lib/face-landmark-estimate'
-import { buildHair, HAIR_NAME } from '../lib/hair-anatomy'
-import type { CreaturePreset } from '../lib/creature-presets'
 import type { Bounds3 } from '../lib/copilot-client'
 import { convertModelLocal } from '../lib/local-api'
-import { exportGlb, exportVrm, exportObj, exportUsdz, type VrmMeta } from '../lib/avatar-export'
+import { exportGlb, exportVrm, exportObj, exportUsdz, EXPORTED_MESH_NAME, type VrmMeta } from '../lib/avatar-export'
 
 /** A surface point picked by clicking the model, in world + mesh-local space. */
 export interface PickHit {
@@ -58,15 +57,13 @@ export interface AvatarCanvasHandle {
   setMarkers: (points: { local: [number, number, number]; color?: number }[]) => void
   /** Heuristic landmark guess from the face mesh bounds (a starting point). */
   guessLandmarks: () => FaceLandmarks | null
-  /** Build ARKit morphs on the face mesh from landmarks. `gain` = strength.
-   * `parts.mouth` also generates a mouth interior (cavity + teeth + tongue);
-   * `parts.eyes` generates eyeballs + eyelids that close as real geometry.
-   * Throws if no mesh. */
-  buildFaceRig: (
-    lm: FaceLandmarks,
-    gain?: number,
-    parts?: { mouth?: boolean; eyes?: boolean; hair?: boolean; preset?: CreaturePreset },
-  ) => string[]
+  /** Build the whole recipe (morphs + mouth/eyes/hair + colours) on the face
+   * mesh. Same path the /obs view uses on load. Throws if no mesh. */
+  buildFaceRig: (recipe: AvatarRecipe) => string[]
+  /** Apply only the recipe's colours (cheap, for live editing). */
+  tintFaceRig: (recipe: AvatarRecipe) => void
+  /** Index of the current face mesh, to store in the recipe. */
+  getFaceMeshIndex: () => number | undefined
   /** Whether a riggable mesh (with vertices) is loaded. */
   hasRiggableMesh: () => boolean
   /** Whether the loaded mesh already exposes ARKit-named morphs. */
@@ -79,10 +76,6 @@ export interface AvatarCanvasHandle {
   exportAvatar: (format: 'glb' | 'vrm' | 'obj' | 'usdz' | 'fbx', meta?: VrmMeta) => Promise<ArrayBuffer>
   /** Current face-material values (to seed the material editor), or null. */
   getMaterialInfo: () => { color: string; metalness: number; roughness: number } | null
-  /** Live-edit the face mesh material (color is a #rrggbb sRGB string). */
-  setMaterial: (props: { color?: string; metalness?: number; roughness?: number }) => void
-  /** Recolour a generated anatomy part (hair / iris); color is #rrggbb sRGB. */
-  setPartColor: (part: 'hair' | 'iris', color: string) => void
   /** Geometry-local bounds of the face mesh (for the copilot 2D→3D mapping). */
   getMeshBounds: () => Bounds3 | null
   /** Snap front-plane landmarks onto the real surface (raycast; keeps the input
@@ -97,6 +90,8 @@ interface Props {
   transparent?: boolean
   /** Enable orbit controls + click-to-pick (facial-rig flow). */
   interactive?: boolean
+  /** Recipe to apply on load; omitted = the one saved for this model. */
+  recipe?: AvatarRecipe | null
   className?: string
 }
 
@@ -114,27 +109,6 @@ function findLargestMesh(root: THREE.Object3D): THREE.Mesh | null {
     }
   })
   return best
-}
-
-/** Run `fn` over every MeshStandardMaterial on the face mesh (single or array). */
-function forEachStandardMaterial(
-  mesh: THREE.Mesh | null,
-  fn: (mat: THREE.MeshStandardMaterial) => void,
-): void {
-  if (!mesh) return
-  const mat = mesh.material as THREE.Material | THREE.Material[]
-  for (const m of Array.isArray(mat) ? mat : [mat]) {
-    if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) fn(m as THREE.MeshStandardMaterial)
-  }
-}
-
-/** First MeshStandardMaterial on the face mesh, or null. */
-function firstStandardMaterial(mesh: THREE.Mesh | null): THREE.MeshStandardMaterial | null {
-  let found: THREE.MeshStandardMaterial | null = null
-  forEachStandardMaterial(mesh, (m) => {
-    if (!found) found = m
-  })
-  return found
 }
 
 /** Dispose every geometry, material and texture under `root` (free GPU memory). */
@@ -164,11 +138,13 @@ function meshHasArkitMorphs(root: THREE.Object3D): boolean {
 }
 
 const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas(
-  { modelUrl, modelKind, transparent = false, interactive = false, className = '' },
+  { modelUrl, modelKind, transparent = false, interactive = false, recipe, className = '' },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<FaceFrame | null>(null)
+  const recipeRef = useRef(recipe)
+  recipeRef.current = recipe
 
   // Shared three state (assigned in the effect, read by the handle methods).
   const sceneRef = useRef<THREE.Scene | null>(null)
@@ -176,6 +152,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null)
   const rootRef = useRef<THREE.Object3D | null>(null) // vrm.scene or glbRoot
   const faceMeshRef = useRef<THREE.Mesh | null>(null)
+  const facesBackRef = useRef(false) // modelo de origem é VRM 0.x (olha para −Z)
   const markersRef = useRef<THREE.Group | null>(null)
   const raycasterRef = useRef(new THREE.Raycaster())
   const pickResolveRef = useRef<((hit: PickHit | null) => void) | null>(null)
@@ -249,32 +226,18 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         jaw: [cx, Y(0.22), zf],
       }
     },
-    buildFaceRig: (lm, gain, parts) => {
+    buildFaceRig: (r) => {
       const mesh = faceMeshRef.current
       if (!mesh) throw new Error('Nenhuma malha de rosto carregada.')
-      const names = buildProceduralMorphs(mesh, lm, gain ?? 1.5)
-      // Drop any previously generated anatomy, then (re)build what's requested.
-      for (const name of [MOUTH_INTERIOR_NAME, EYE_ANATOMY_NAME, HAIR_NAME]) {
-        const old = mesh.getObjectByName(name)
-        if (old) old.parent?.remove(old)
-      }
-      const preset = parts?.preset
-      if (parts?.mouth) {
-        const interior = buildMouthInterior(mesh, lm, preset?.mouth)
-        if (interior) mesh.add(interior)
-      }
-      if (parts?.eyes) {
-        // Match the eyelids to the model's own skin instead of a neutral tone;
-        // a creature preset can override pupil shape / iris / eye size.
-        const skin = sampleSkinTone(mesh, lm)
-        const eyes = buildEyeAnatomy(mesh, lm, { skinColor: skin.color, ...(preset?.eye ?? {}) })
-        if (eyes) mesh.add(eyes)
-      }
-      if (parts?.hair) {
-        const hair = buildHair(mesh, lm, preset?.hair)
-        if (hair) mesh.add(hair)
-      }
-      return names
+      return applyRecipe(mesh, r)
+    },
+    tintFaceRig: (r) => {
+      if (faceMeshRef.current) tintRecipe(faceMeshRef.current, r)
+    },
+    getFaceMeshIndex: () => {
+      const root = rootRef.current
+      const i = root && faceMeshRef.current ? modelMeshes(root).indexOf(faceMeshRef.current) : -1
+      return i >= 0 ? i : undefined
     },
     hasRiggableMesh: () => Boolean(faceMeshRef.current),
     hasArkitMorphs: () => (rootRef.current ? meshHasArkitMorphs(rootRef.current) : false),
@@ -302,7 +265,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         if (!mesh) return Promise.reject(new Error('Sem malha de rosto para exportar.'))
         // Neutralize any preview weights so the rest pose is exported.
         if (mesh.morphTargetInfluences) mesh.morphTargetInfluences.fill(0)
-        return exportVrm(mesh, meta ?? {})
+        return exportVrm(mesh, meta ?? {}, facesBackRef.current)
       }
       const root = rootRef.current
       if (!root) return Promise.reject(new Error('Sem modelo para exportar.'))
@@ -320,31 +283,13 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       return exportGlb(root)
     },
     getMaterialInfo: () => {
-      const mat = firstStandardMaterial(faceMeshRef.current)
+      const mat = faceMeshRef.current && standardMaterials(faceMeshRef.current)[0]
       if (!mat) return null
       return {
         color: '#' + mat.color.getHexString(THREE.SRGBColorSpace),
         metalness: mat.metalness,
         roughness: mat.roughness,
       }
-    },
-    setMaterial: (props) => {
-      forEachStandardMaterial(faceMeshRef.current, (mat) => {
-        if (props.color !== undefined) mat.color.set(props.color)
-        if (props.metalness !== undefined) mat.metalness = props.metalness
-        if (props.roughness !== undefined) mat.roughness = props.roughness
-      })
-    },
-    setPartColor: (part, color) => {
-      const suffix = part === 'hair' ? 'cap' : '_iris'
-      faceMeshRef.current?.traverse((o) => {
-        const m = o as THREE.Mesh
-        if (!m.isMesh || !o.name.endsWith(suffix)) return
-        const mat = m.material as THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[]
-        for (const mm of Array.isArray(mat) ? mat : [mat]) {
-          if ((mm as THREE.MeshStandardMaterial).color) (mm as THREE.MeshStandardMaterial).color.set(color)
-        }
-      })
     },
     getMeshBounds: () => {
       const mesh = faceMeshRef.current
@@ -433,6 +378,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
     let eyeL: THREE.Object3D | null = null
     let eyeR: THREE.Object3D | null = null
     let disposed = false
+    facesBackRef.current = false
 
     const kind: 'vrm' | 'glb' | 'none' = !modelUrl
       ? 'none'
@@ -459,18 +405,20 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
     /** After a model loads: pick the face mesh and apply any saved rig. */
     function onModelReady(root: THREE.Object3D) {
       rootRef.current = root
-      const mesh = findLargestMesh(root)
-      faceMeshRef.current = mesh
-      if (mesh && modelUrl && !meshHasArkitMorphs(root)) {
-        const saved = loadLandmarks(modelUrl)
-        if (saved) {
-          try {
-            buildProceduralMorphs(mesh, saved)
-          } catch {
-            /* ignore — live tracking still drives head pose */
-          }
+      faceMeshRef.current = findLargestMesh(root)
+      const given = recipeRef.current
+      void (given ? Promise.resolve(given) : loadRecipe(modelUrl ?? '')).then((saved) => {
+        if (disposed || !saved) return
+        const mesh = modelMeshes(root)[saved.meshIndex ?? -1] ?? faceMeshRef.current
+        if (!mesh) return
+        faceMeshRef.current = mesh
+        try {
+          applyRecipe(mesh, saved)
+        } catch (e) {
+          // O avatar ainda acompanha a cabeça; só as expressões ficam de fora.
+          console.error('Não foi possível reconstruir o rosto salvo.', e)
         }
-      }
+      })
     }
 
     if (kind === 'none') {
@@ -490,10 +438,15 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         (gltf) => {
           if (disposed) return
           vrm = gltf.userData.vrm as VRM
-          vrm.scene.rotation.y = Math.PI // face the camera
+          facesBackRef.current = vrm.meta?.metaVersion === '0'
+          VRMUtils.rotateVRM0(vrm) // só o 0.x olha para −Z; o 1.0 já encara a câmera
+          // Um .vrm exportado daqui tem o tamanho do modelo original, não o de um
+          // corpo de ~1,6 m: enquadra igual ao GLB de onde ele saiu.
+          const ours = Boolean(vrm.scene.getObjectByName(EXPORTED_MESH_NAME))
+          if (ours) frameObject(vrm.scene)
           scene.add(vrm.scene)
-          setHeadCam(1.35, 1.1)
-          enableControls(1.35)
+          setHeadCam(ours ? 1.4 : 1.35, ours ? 2.0 : 1.1)
+          enableControls(ours ? 1.4 : 1.35)
           onModelReady(vrm.scene)
         },
         undefined,
@@ -556,7 +509,9 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       )
       raycasterRef.current.setFromCamera(ndc, camera)
       const hits = raycasterRef.current.intersectObject(root, true)
-      const hit = hits.find((h) => (h.object as THREE.Mesh).isMesh)
+      // Só malhas do modelo: remarcar o olho não pode eleger o globo que criamos.
+      const own = new Set<THREE.Object3D>(modelMeshes(root))
+      const hit = hits.find((h) => own.has(h.object))
       if (!hit) return
       // Prefer the clicked mesh as the face mesh (handles multi-mesh models).
       const hitMesh = hit.object as THREE.Mesh

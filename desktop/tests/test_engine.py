@@ -12,7 +12,7 @@ OK = []
 def check(n, c): print(("PASS" if c else "FAIL"), "-", n); OK.append(bool(c))
 
 data = Path(tempfile.mkdtemp(prefix="gr3d_eng_"))
-client = TestClient(ls.create_app(data))
+client = TestClient(ls.create_app(data), base_url="http://127.0.0.1:8765")
 store = ls.Store(data)
 
 check("health ok", client.get("/api/local/health").json().get("status") == "ok")
@@ -25,6 +25,21 @@ check("upload succeeded", r.status_code == 200 and job["status"] == "succeeded"
 check("file served", client.get(job["outputs"]["glbUrl"]).status_code == 200)
 check("jobs list", any(j["id"] == job["id"] for j in client.get("/api/local/jobs").json()))
 check("job 404", client.get("/api/local/jobs/nope").status_code == 404)
+
+# receita do avatar: persiste ao lado do modelo e some com ele
+ru = f"/api/local/jobs/{job['id']}/recipe"
+check("receita ausente -> null", client.get(ru).json() is None)
+check("receita salva", client.put(ru, json={"gain": 2}).status_code == 200)
+check("receita sobrevive a reabrir", TestClient(
+    ls.create_app(data), base_url="http://127.0.0.1:8765").get(ru).json() == {"gain": 2})
+check("receita sem job -> 404", client.put("/api/local/jobs/nope/recipe", json={}).status_code == 404)
+check("receita gigante -> 413", client.put(ru, json={"x": "a" * 70000}).status_code == 413)
+
+# porta fixa: outro site não fala com o motor
+check("origem do app aceita", client.get(ru, headers={"origin": "http://127.0.0.1:8765"}).status_code == 200)
+check("outra origem barrada", client.post("/api/local/upload", headers={"origin": "https://exemplo.com"},
+      files={"file": ("a.glb", b"x", "model/gltf-binary")}).status_code == 403)
+check("host estranho barrado", client.get("/api/local/health", headers={"host": "exemplo.com"}).status_code == 403)
 client.delete(f"/api/local/jobs/{job['id']}")
 check("deleted", client.get(f"/api/local/jobs/{job['id']}").status_code == 404)
 

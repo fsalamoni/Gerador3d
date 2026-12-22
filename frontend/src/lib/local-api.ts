@@ -104,6 +104,19 @@ export async function localUpload(file: File): Promise<GenerationJob> {
   return asJson<GenerationJob>(res)
 }
 
+/** Receita do avatar guardada ao lado do modelo (null se não houver). */
+export async function localGetRecipe(jobId: string): Promise<unknown> {
+  return asJson(await fetch(`${LOCAL_API}/jobs/${encodeURIComponent(jobId)}/recipe`, { cache: 'no-store' }))
+}
+
+export async function localPutRecipe(jobId: string, recipe: unknown): Promise<void> {
+  await asJson(await fetch(`${LOCAL_API}/jobs/${encodeURIComponent(jobId)}/recipe`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(recipe),
+  }))
+}
+
 // ── Setup / diagnóstico / provisionamento ──────────────────────────────────────
 
 export interface BackendInfo {

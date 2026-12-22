@@ -2,7 +2,7 @@
 
 > Documento que define a prioridade do projeto. `ROADMAP-IA.md` continua valendo
 > para geração 3D e rigging, mas uma tarefa de lá só passa na frente se melhorar o
-> resultado ao vivo. Estado verificado na v0.5.4, em 2026-12-22.
+> resultado ao vivo. Estado verificado em 2026-12-22.
 
 ## Finalidade
 
@@ -50,30 +50,34 @@ GLB de teste:
 
 Não testado: OBS real, Windows, GPU, webcam real, latência e desempenho.
 
-## Defeitos que bloqueiam a transmissão
+## Defeitos do caminho ao vivo
 
-**Reproduzidos em teste:**
+**Resolvidos na Etapa 1 (v0.5.5)**, cada um reproduzido antes e testado depois, salvo indicação:
 
-| # | Defeito | Causa |
-|---|---|---|
-| D1 | Fechar o painel "Mapear rosto" apaga boca, dentes, língua e olhos | Trocar `interactive` recarrega o modelo e `onModelReady` refaz só os morphs (`AvatarCanvas.tsx`) |
-| D2 | Em `/obs`, um GLB aparece sem nenhuma expressão | Os pontos do rosto ficam no `localStorage` do navegador do app, que o OBS não enxerga |
-| D3 | O `.vrm` exportado sai sem geometria e não abre (36 KB em vez de 6 MB) | `parseGlb` lê o tamanho no byte 12 (primeiro bloco) e não no 8 (arquivo), e descarta o bloco binário (`avatar-export.ts`) |
-| D4 | Com D3 corrigido, o personagem exportado aparece de costas | VRM 0.0 olha para −Z; a malha sai olhando para +Z |
+| # | Era assim |
+|---|---|
+| D1 | Fechar o painel "Mapear rosto" apagava boca, dentes, língua e olhos |
+| D2 | Em `/obs`, um GLB aparecia sem nenhuma expressão |
+| D3 | O `.vrm` exportado saía sem geometria (36 KB em vez de 6 MB) |
+| D4 | O `.vrm` exportado abria de costas |
+| D5 | O app abria em outra porta a cada vez, mudando o endereço do OBS (o motor foi testado; a troca de porta no Electron, só por leitura) |
+| D9 | VRM 1.0 abria de costas (só por leitura: falta testar com um VRM 1.0 real) |
+| D11 | Intensidade, espécie, cabelo e cores não eram salvos |
+| D12 | Mudar a intensidade não alterava o rosto na tela: o three.js reaproveitava os morphs antigos |
+| D13 | Em VRM 0.x a cabeça inclinava para o lado contrário |
 
-D3 afeta também "Salvar na biblioteca (.vrm)", que usa a mesma função.
-
-**Encontrados por leitura do código, falta reproduzir:**
+**Abertos:**
 
 | # | Defeito | Onde |
 |---|---|---|
-| D5 | A cada abertura o app usa outra porta: o endereço do OBS muda e o `localStorage` (rig, chaves) fica para trás | `getFreePort` em `desktop/main.js` |
 | D6 | A captura pode parar com a janela coberta ou minimizada | O laço usa `requestAnimationFrame`; o Chromium para de renderizar janelas cobertas no Windows |
 | D7 | `/obs` abre a própria webcam dentro do OBS, que pode negar o acesso | `ObsView.tsx`. Há relato de que exige iniciar o OBS com `--enable-media-stream` |
 | D8 | Sem internet não há rastreio, embora o app seja "100% local" | WASM e modelo vêm de CDN; a URL fixa 0.10.20 e o pacote instalado é 0.10.35 |
-| D9 | VRM 1.0 aparece de costas | A rotação de 180° é aplicada a todo VRM; só o 0.x precisa |
 | D10 | Rosto perdido congela o avatar na última expressão | `toFaceFrame` devolve quadro vazio e ninguém volta ao repouso |
-| D11 | Intensidade, preset, cabelo e materiais não são salvos | `saveLandmarks` guarda só os pontos |
+| D14 | A cabeça gira em torno do ponto errado: o GLB gira inteiro pela origem e o `.vrm` exportado por um osso a 92% da altura, então o mesmo gesto desloca cada um de um jeito | `AvatarCanvas.tsx`, `BONES` em `avatar-export.ts` |
+| D15 | Um ponto claro aparece no centro da pupila: a esfera do olho atravessa o disco | `eye-anatomy.ts` |
+| D16 | Em VRM de terceiros a cabeça se move como espelho, mas piscar e olhar não | `applyFaceToVrm` |
+| D17 | A calibração do rosto neutro vale só na janela em que foi feita, não no OBS | `useFaceTracking.ts` |
 
 **Lacunas de expressão:** o MediaPipe emite 51 sinais úteis e o rig cobre 43. Faltam os 8
 `eyeLook*`, então os olhos criados não acompanham o olhar. O morph `tongueOut` existe,
@@ -83,17 +87,17 @@ tenham os nomes ARKit exatos.
 
 ## Plano, em ordem
 
-**Etapa 1: o que se monta é o que se transmite (M1, M2).** D1 a D5 e D11. Salvar a receita
-completa do avatar (pontos, intensidade, partes, preset, cores) no motor local, junto do
-modelo, e reconstruir tudo por uma única função no Studio e em `/obs`. Porta fixa com
-alternativa se estiver ocupada.
+**Etapa 1: o que se monta é o que se transmite (M1, M2). Feita, falta validar no PC do Flavio.**
+A receita do avatar (`avatar-recipe.ts`: pontos, intensidade, partes, espécie, cores) fica no
+motor local, ao lado do modelo, e o Studio e `/obs` reconstroem tudo pela mesma função.
+A porta é fixa (8765), com alternativa se estiver ocupada.
 
-**Etapa 2: confiável ao vivo (M3, M5, M6).** D6 a D10. Direção recomendada: o app captura o rosto e
+**Etapa 2: confiável ao vivo (M3, M5, M6).** D6, D7, D8, D10, D14 e D17. Direção recomendada: o app captura o rosto e
 envia os coeficientes para `/obs` por WebSocket no motor local. Assim o OBS não
 precisa de câmera. Incluir medidor de latência e quadros por segundo, e volta
 suave ao repouso quando o rosto some.
 
-**Etapa 3: rosto completo (M4).** Olhar nos olhos criados, VRM com os 52 nomes ARKit
+**Etapa 3: rosto completo (M4).** D15 e D16. Olhar nos olhos criados, VRM com os 52 nomes ARKit
 ("perfect sync"), calibração por expressão, atalhos para expressões e detecção de língua.
 
 **Etapa 4: presença (M7).** Respiração e movimento ocioso, tronco e ombros (MediaPipe Pose), mãos

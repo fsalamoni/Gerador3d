@@ -11,15 +11,12 @@
  *  - ANY point can be re-marked individually by clicking it — no full restart.
  *  - "Atualizar expressões" rebuilds after a correction.
  */
-import { useCallback, useEffect, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { ScanFace, RotateCcw, Sparkles, Check, X, Download, Save, Wand2, Pencil } from 'lucide-react'
 import type { AvatarCanvasHandle } from './AvatarCanvas'
-import {
-  saveLandmarks,
-  type FaceLandmarks,
-  type LandmarkKey,
-} from '../lib/procedural-face-rig'
-import { CREATURE_PRESETS, presetById } from '../lib/creature-presets'
+import type { FaceLandmarks, LandmarkKey } from '../lib/procedural-face-rig'
+import { DEFAULT_RECIPE, loadRecipe, saveRecipe, type AvatarRecipe } from '../lib/avatar-recipe'
+import { CREATURE_PRESETS } from '../lib/creature-presets'
 import { upload3DModel } from '../lib/upload-service'
 import CopilotPhotoButton from './CopilotPhotoButton'
 import VoiceLipSync from './VoiceLipSync'
@@ -57,6 +54,11 @@ const EXPORTS: { fmt: 'glb' | 'vrm' | 'fbx' | 'obj' | 'usdz'; label: string; fil
   { fmt: 'obj', label: '.obj', file: 'avatar.obj', mime: 'text/plain', note: 'malha estática (sem rig)' },
   { fmt: 'usdz', label: '.usdz', file: 'avatar.usdz', mime: 'model/vnd.usdz+zip', note: 'AR/Apple (sem rig)' },
 ]
+
+/** Sem as chaves `undefined`, que apagariam os valores do modelo num spread. */
+function definedOnly<T extends object>(o: T | undefined): Partial<T> {
+  return Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== undefined)) as Partial<T>
+}
 
 function downloadBytes(buf: ArrayBuffer, filename: string, mime = 'model/gltf-binary'): void {
   const blob = new Blob([buf], { type: mime })
@@ -99,7 +101,56 @@ export default function FaceRigPanel({
   const [hairColor, setHairColor] = useState('#2a1a12')
   const [irisColor, setIrisColor] = useState('#5b3a1e')
 
+  // O que está de fato aplicado ao avatar na tela (e, portanto, salvo).
+  const recipeRef = useRef<AvatarRecipe>(DEFAULT_RECIPE)
+
   const ready = REQUIRED.every((k) => marks[k])
+
+  // Reabrir o painel continua de onde parou, em vez de recomeçar do zero.
+  useEffect(() => {
+    let cancelled = false
+    void loadRecipe(modelUrl).then((r) => {
+      if (cancelled || !r) return
+      recipeRef.current = r
+      setGain(r.gain)
+      setInterior(r.mouth)
+      setEyes(r.eyes)
+      setHair(r.hair)
+      setPresetId(r.presetId)
+      if (r.hairColor) setHairColor(r.hairColor)
+      if (r.irisColor) setIrisColor(r.irisColor)
+      if (!r.landmarks) return
+      setMarks(r.landmarks as Marks)
+      setActiveKey(null)
+      setBuilt(true)
+    })
+    return () => { cancelled = true }
+  }, [modelUrl])
+
+  const persist = useCallback((r: AvatarRecipe) => {
+    saveRecipe(modelUrl, r, () =>
+      setError('Não consegui salvar no motor local: o OBS pode mostrar a versão anterior.'))
+  }, [modelUrl])
+
+  /** Constrói na tela e salva a mesma receita. Lança erro se o rig falhar. */
+  const applyAndSave = useCallback((patch: Partial<AvatarRecipe>) => {
+    const a = avatar.current
+    if (!a) return
+    const next = { ...recipeRef.current, ...patch, meshIndex: a.getFaceMeshIndex(), savedAt: Date.now() }
+    a.buildFaceRig(next)
+    recipeRef.current = next
+    persist(next)
+  }, [avatar, persist])
+
+  /** Muda só cores, sem refazer a geometria. */
+  const tintAndSave = useCallback((patch: Partial<AvatarRecipe>) => {
+    const a = avatar.current
+    if (!a) return
+    const next = { ...recipeRef.current, ...patch, meshIndex: a.getFaceMeshIndex(), savedAt: Date.now() }
+    a.tintFaceRig(next)
+    recipeRef.current = next
+    persist(next)
+  }, [avatar, persist])
 
   // Keep the on-model markers in sync with the marks (and highlight the active).
   useEffect(() => {
@@ -139,7 +190,7 @@ export default function FaceRigPanel({
     const id = setInterval(() => {
       const info = avatar.current?.getMaterialInfo()
       if (info) {
-        setMat(info)
+        setMat({ ...info, ...definedOnly(recipeRef.current.material) })
         clearInterval(id)
       } else if (++tries > 20) {
         clearInterval(id)
@@ -151,9 +202,9 @@ export default function FaceRigPanel({
   const applyMat = useCallback(
     (patch: { color?: string; metalness?: number; roughness?: number }) => {
       setMat((m) => (m ? { ...m, ...patch } : m))
-      avatar.current?.setMaterial(patch)
+      tintAndSave({ material: { ...recipeRef.current.material, ...patch } })
     },
-    [avatar],
+    [tintAndSave],
   )
 
   const autoGuess = useCallback(() => {
@@ -187,13 +238,7 @@ export default function FaceRigPanel({
     }
     setError(null)
     try {
-      a.buildFaceRig(lm, gain, {
-        mouth: true,
-        eyes: true,
-        hair,
-        preset: presetById(presetId),
-      })
-      saveLandmarks(modelUrl, lm)
+      applyAndSave({ landmarks: lm, gain, mouth: true, eyes: true, hair, presetId })
       setMarks(lm as Marks)
       setActiveKey(null)
       setInterior(true)
@@ -205,7 +250,7 @@ export default function FaceRigPanel({
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao riggar automaticamente.')
     }
-  }, [avatar, gain, hair, presetId, modelUrl, onBuilt])
+  }, [avatar, gain, hair, presetId, applyAndSave, onBuilt])
 
   const reset = useCallback(() => {
     avatar.current?.clearMarkers()
@@ -235,13 +280,11 @@ export default function FaceRigPanel({
           ...(marks.browRight ? { browRight: marks.browRight } : {}),
           ...(marks.jaw ? { jaw: marks.jaw } : {}),
         }
-        a.buildFaceRig(lm, g, {
-          mouth: withMouth,
-          eyes: withEyes,
-          hair: withHair,
-          preset: presetById(pid),
+        applyAndSave({
+          landmarks: lm, gain: g, mouth: withMouth, eyes: withEyes, hair: withHair, presetId: pid,
+          // Trocar de espécie traz a íris dela; a cor escolhida à mão valia para a anterior.
+          ...(pid !== recipeRef.current.presetId ? { irisColor: undefined } : {}),
         })
-        saveLandmarks(modelUrl, lm)
         setBuilt(true)
         setDirty(false)
         setSaved(false)
@@ -250,7 +293,7 @@ export default function FaceRigPanel({
         setError(e instanceof Error ? e.message : 'Falha ao gerar as expressões.')
       }
     },
-    [avatar, ready, marks, modelUrl, onBuilt, interior, eyes, hair, presetId],
+    [avatar, ready, marks, applyAndSave, onBuilt, interior, eyes, hair, presetId],
   )
 
   const build = useCallback(() => buildWith(gain), [buildWith, gain])
@@ -512,7 +555,7 @@ export default function FaceRigPanel({
               <span>Cabelo</span>
               <input
                 type="color" value={hairColor}
-                onChange={(e) => { setHairColor(e.target.value); avatar.current?.setPartColor('hair', e.target.value) }}
+                onChange={(e) => { setHairColor(e.target.value); tintAndSave({ hairColor: e.target.value }) }}
                 className="h-6 w-10 cursor-pointer rounded border border-white/10 bg-transparent"
               />
             </label>
@@ -520,13 +563,13 @@ export default function FaceRigPanel({
               <span>Íris</span>
               <input
                 type="color" value={irisColor}
-                onChange={(e) => { setIrisColor(e.target.value); avatar.current?.setPartColor('iris', e.target.value) }}
+                onChange={(e) => { setIrisColor(e.target.value); tintAndSave({ irisColor: e.target.value }) }}
                 className="h-6 w-10 cursor-pointer rounded border border-white/10 bg-transparent"
               />
             </label>
           </div>
           <p className="mt-1 text-[10px] text-slate-500">
-            Editado ao vivo e salvo no GLB exportado. Cabelo/íris só mudam se você os criou acima.
+            Editado ao vivo e salvo com o avatar (vale no OBS e no GLB exportado). Cabelo/íris só mudam se você os criou acima.
           </p>
         </div>
       )}

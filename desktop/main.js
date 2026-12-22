@@ -1,12 +1,12 @@
 /**
  * Gerador3D Desktop — processo principal do Electron.
  *
- * Ao abrir: escolhe uma porta livre, sobe o motor local (Python FastAPI),
+ * Ao abrir: escolhe a porta, sobe o motor local (Python FastAPI),
  * espera ficar pronto e mostra a UI em http://127.0.0.1:<porta>/app.
  * Ao fechar: encerra o motor.
  *
  * Robustez:
- *  - porta livre dinâmica (evita conflito com um motor antigo travado);
+ *  - porta fixa (8765), com alternativa livre se um motor antigo travado a ocupar;
  *  - espera de saúde com callback ÚNICO (sem recarregar a página em loop);
  *  - log do motor em arquivo + detecção de crash (erro claro e rápido);
  *  - links externos abrem no navegador; instância única.
@@ -79,12 +79,16 @@ function bootstrapPython(sysPy) {
   return py
 }
 
-/** Acha uma porta TCP livre em 127.0.0.1. */
-function getFreePort() {
+/** Porta preferida: fixa, para o endereço do OBS e as configurações salvas no
+ * navegador (que são por origem, porta inclusa) sobreviverem a reabrir o app. */
+const PREFERRED_PORT = 8765
+
+/** Usa a porta fixa; se estiver ocupada, qualquer uma livre em 127.0.0.1. */
+function getFreePort(port = PREFERRED_PORT) {
   return new Promise((resolve) => {
     const srv = net.createServer()
-    srv.once('error', () => resolve(8765)) // fallback
-    srv.listen(0, '127.0.0.1', () => {
+    srv.once('error', () => resolve(port ? getFreePort(0) : PREFERRED_PORT))
+    srv.listen(port, '127.0.0.1', () => {
       const port = srv.address().port
       srv.close(() => resolve(port))
     })

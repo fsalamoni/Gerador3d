@@ -83,7 +83,9 @@ export function applyHeadPose(vrm: VRM, matrix: number[] | null, lerp: number): 
 
   // Webcam image is mirrored → flip yaw and roll. Dampen the magnitudes so the
   // avatar's head movement reads naturally. No per-frame allocation.
-  _target.setFromEuler(_targetEuler.set(_euler.x * 0.6, -_euler.y * 0.6, -_euler.z * 0.6, 'YXZ'))
+  // VRM 0.x olha para −Z no próprio espaço: ali pitch e roll têm o sinal oposto.
+  const s = vrm.meta?.metaVersion === '0' ? -0.6 : 0.6
+  _target.setFromEuler(_targetEuler.set(_euler.x * s, -_euler.y * 0.6, -_euler.z * s, 'YXZ'))
 
   if (head) head.quaternion.slerp(_headTmp.slerpQuaternions(_identity, _target, 0.7), lerp)
   if (neck) neck.quaternion.slerp(_neckTmp.slerpQuaternions(_identity, _target, 0.3), lerp)
