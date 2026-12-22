@@ -778,11 +778,22 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const around = ringOf(near)
     const rim = new Set(mine)
     for (const name of moves.keys()) {
-      if (!/^(eye|brow|cheekSquint)/.test(name) || /(Left|Right)$/.exec(name)?.[1] === (eye.side === 'Left' ? 'Right' : 'Left')) continue
+      if (/(Left|Right)$/.exec(name)?.[1] === (eye.side === 'Left' ? 'Right' : 'Left')) continue
       const m = moves.get(name)!
       const lift = () => {
         for (const v of near) {
-          if (!m[v * 3] && !m[v * 3 + 1]) continue
+          if (!m[v * 3] && !m[v * 3 + 1] && !m[v * 3 + 2]) continue
+          if (!EXACT.has(name)) {
+            // Nenhuma expressão leva a pele para dentro do globo. Assim a soma de várias
+            // (sorriso + bochecha + olho apertado) também não o atravessa. O piscar fica de
+            // fora: a pálpebra precisa descer rente ao globo para as duas bordas se encontrarem.
+            const p = [0, 1, 2].map((c) => P[v * 3 + c] - eye.center[c])
+            const r = Math.hypot(p[0], p[1], p[2])
+            const toward = (m[v * 3] * p[0] + m[v * 3 + 1] * p[1] + m[v * 3 + 2] * p[2]) / r
+            // Cada expressão gasta no máximo metade da folga até o globo: duas somadas ainda cabem.
+            const cut = Math.min(0, toward + Math.max(0, r - 1.1 * R) / 2)
+            if (cut < 0) for (let c = 0; c < 3; c++) m[v * 3 + c] -= (cut * p[c]) / r
+          }
           const q = [0, 1, 2].map((c) => P[v * 3 + c] + m[v * 3 + c] - eye.center[c])
           const h = Math.hypot(q[0], q[1])
           if (h < R) m[v * 3 + 2] += Math.max(0, Math.sqrt(R * R - h * h) - q[2])
@@ -792,7 +803,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
           if (hh < Rm) m[v * 3 + 2] += 2 * Math.max(0, Math.sqrt(Rm * Rm - hh * hh) - half[2])
         }
       }
+      // Vale para qualquer expressão: um sorriso largo também empurra a bochecha contra o globo.
       lift()
+      if (!/^(eye|brow|cheekSquint)/.test(name)) continue
       // A pálpebra estica por igual: sem isto, cada vértice sobe no globo por conta própria e enruga.
       for (let pass = 0; pass < 12; pass++) {
         const old = m.slice()
