@@ -10,11 +10,10 @@
  * só enxerga a segunda. Na versão web a receita viaja no próprio link do /obs.
  */
 import * as THREE from 'three'
-import { buildProceduralMorphs, loadLandmarks, rigKey, type FaceLandmarks } from './procedural-face-rig'
-import { buildMouthInterior, MOUTH_INTERIOR_NAME } from './mouth-interior'
-import { buildEyeAnatomy, EYE_ANATOMY_NAME } from './eye-anatomy'
+import { loadLandmarks, rigKey, type FaceLandmarks } from './face-frame'
+import { buildFaceRig, EYE_ANATOMY_NAME, MOUTH_INTERIOR_NAME } from './face-rig'
+import type { FaceTemplate } from './face-template'
 import { buildHair, HAIR_NAME } from './hair-anatomy'
-import { sampleSkinTone } from './skin-sampling'
 import { presetById } from './creature-presets'
 import { IS_LOCAL } from './runtime'
 import { localGetRecipe, localPutRecipe } from './local-api'
@@ -43,7 +42,7 @@ export interface AvatarRecipe {
 }
 
 export const DEFAULT_RECIPE: AvatarRecipe = {
-  gain: 1.5, mouth: true, eyes: true, hair: false, presetId: 'human', savedAt: 0,
+  gain: 1, mouth: true, eyes: true, hair: false, presetId: 'human', savedAt: 0,
 }
 
 const ANATOMY = [MOUTH_INTERIOR_NAME, EYE_ANATOMY_NAME, HAIR_NAME]
@@ -64,23 +63,18 @@ export function modelMeshes(root: THREE.Object3D): THREE.Mesh[] {
 }
 
 /** Reconstrói expressões + anatomia + cores em `mesh`. Devolve os morphs criados. */
-export function applyRecipe(mesh: THREE.Mesh, r: AvatarRecipe): string[] {
+export function applyRecipe(mesh: THREE.Mesh, r: AvatarRecipe, template: FaceTemplate): string[] {
   let names: string[] = []
   if (r.landmarks) {
-    const lm = r.landmarks
-    names = buildProceduralMorphs(mesh, lm, r.gain)
-    for (const name of ANATOMY) {
-      const old = mesh.getObjectByName(name)
-      old?.traverse((o) => (o as THREE.Mesh).geometry?.dispose())
-      old?.removeFromParent()
-    }
     const preset = presetById(r.presetId)
-    const parts = [
-      r.mouth && buildMouthInterior(mesh, lm, preset?.mouth),
-      r.eyes && buildEyeAnatomy(mesh, lm, preset?.eye),
-      r.hair && buildHair(mesh, lm, preset?.hair),
-    ]
-    for (const p of parts) if (p) mesh.add(p)
+    names = buildFaceRig(mesh, r.landmarks, template, {
+      gain: r.gain, mouth: r.mouth, eyes: r.eyes, mouthOptions: preset?.mouth, eyeOptions: preset?.eye,
+    })
+    const old = mesh.getObjectByName(HAIR_NAME)
+    old?.traverse((o) => (o as THREE.Mesh).geometry?.dispose())
+    old?.removeFromParent()
+    const hair = r.hair && buildHair(mesh, r.landmarks, preset?.hair)
+    if (hair) mesh.add(hair)
   }
   tintRecipe(mesh, r)
   return names
@@ -93,12 +87,9 @@ export function tintRecipe(mesh: THREE.Mesh, r: AvatarRecipe): void {
     if (r.material?.metalness !== undefined) m.metalness = r.material.metalness
     if (r.material?.roughness !== undefined) m.roughness = r.material.roughness
   }
-  // As pálpebras acompanham a pele do modelo, inclusive depois de editar a cor.
-  const skin = r.landmarks && r.eyes ? sampleSkinTone(mesh, r.landmarks).color : undefined
   for (const part of mesh.children.filter((c) => ANATOMY.includes(c.name))) {
     part.traverse((o) => {
-      const color = o.name.endsWith('Lid') ? skin
-        : o.name.endsWith('_iris') ? r.irisColor
+      const color = o.name.endsWith('_iris') ? r.irisColor
         : o.name.endsWith('_cap') ? r.hairColor
         : undefined
       if (color !== undefined) for (const m of standardMaterials(o as THREE.Mesh)) m.color.set(color)
@@ -133,6 +124,9 @@ export function parseRecipe(raw: unknown): AvatarRecipe | null {
     landmarks = Object.fromEntries(
       [...POINTS, ...OPTIONAL_POINTS].filter((k) => isPoint(lm[k])).map((k) => [k, lm[k]]),
     ) as unknown as FaceLandmarks
+    if (Array.isArray(lm.points) && lm.points.length === 68 && lm.points.every(isPoint)) {
+      landmarks.points = lm.points as FaceLandmarks['points']
+    }
   }
   const mat = (o.material ?? {}) as Record<string, unknown>
   return {

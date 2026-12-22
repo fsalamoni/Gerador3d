@@ -14,7 +14,7 @@
  * The 2D→3D mapping assumes a roughly front-facing photo/mesh; the user can still
  * nudge any point afterwards. See docs/LIGACOES.md for connecting a key.
  */
-import type { FaceLandmarks } from './procedural-face-rig'
+import type { FaceLandmarks } from './face-frame'
 
 /** A facial point in normalized image space: x∈[0,1] right, y∈[0,1] DOWN. */
 export type Point2D = [number, number]

@@ -26,7 +26,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm'
 import type { FaceFrame } from '../lib/face-tracking'
 import { applyFaceToProcedural, applyFaceToVrm, applyFaceToGlbMorphs } from '../lib/avatar-mapping'
-import type { FaceLandmarks } from '../lib/procedural-face-rig'
+import type { FaceLandmarks } from '../lib/face-frame'
 import {
   applyRecipe,
   loadRecipe,
@@ -36,6 +36,9 @@ import {
   type AvatarRecipe,
 } from '../lib/avatar-recipe'
 import { estimateFaceLandmarks } from '../lib/face-landmark-estimate'
+import { detectFaceLandmarks } from '../lib/face-landmark-detect'
+import { sourceGeometry } from '../lib/face-rig'
+import { loadFaceTemplate } from '../lib/face-template'
 import type { Bounds3 } from '../lib/copilot-client'
 import { convertModelLocal } from '../lib/local-api'
 import { exportGlb, exportVrm, exportObj, exportUsdz, EXPORTED_MESH_NAME, type VrmMeta } from '../lib/avatar-export'
@@ -55,11 +58,12 @@ export interface AvatarCanvasHandle {
   clearMarkers: () => void
   /** Redraw all markers from mesh-local positions (used to edit landmarks). */
   setMarkers: (points: { local: [number, number, number]; color?: number }[]) => void
-  /** Heuristic landmark guess from the face mesh bounds (a starting point). */
-  guessLandmarks: () => FaceLandmarks | null
+  /** Finds the face on the model (same detector as the webcam). `detected: false`
+   * = it saw no face and the points are only a guess from proportions. */
+  guessLandmarks: () => Promise<{ landmarks: FaceLandmarks; detected: boolean } | null>
   /** Build the whole recipe (morphs + mouth/eyes/hair + colours) on the face
    * mesh. Same path the /obs view uses on load. Throws if no mesh. */
-  buildFaceRig: (recipe: AvatarRecipe) => string[]
+  buildFaceRig: (recipe: AvatarRecipe) => Promise<string[]>
   /** Apply only the recipe's colours (cheap, for live editing). */
   tintFaceRig: (recipe: AvatarRecipe) => void
   /** Index of the current face mesh, to store in the recipe. */
@@ -196,13 +200,21 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         group.add(makeMarker([v.x, v.y, v.z], p.color ?? 0x34d399, r))
       }
     },
-    guessLandmarks: () => {
+    guessLandmarks: async () => {
       const mesh = faceMeshRef.current
-      if (!mesh) return null
+      const root = rootRef.current
+      if (!mesh || !root) return null
+      // O modelo de frente para a câmera, sem o giro que a cabeça tenha agora.
+      root.updateWorldMatrix(true, true)
+      const upright = new THREE.Matrix4().makeRotationY(facesBackRef.current ? Math.PI : 0)
+        .multiply(root.matrixWorld.clone().invert()).multiply(mesh.matrixWorld)
+      const found = await detectFaceLandmarks(mesh, sourceGeometry(mesh), upright)
+      if (found) return { landmarks: found, detected: true }
+      const guess = (landmarks: FaceLandmarks) => ({ landmarks, detected: false })
       // Geometry-based estimate: snaps to the real surface + mirrors L/R, so it
       // works on stylized/drawn humanoids too. Falls back to a bbox guess.
       const estimated = estimateFaceLandmarks(mesh)
-      if (estimated) return estimated
+      if (estimated) return guess(estimated)
       const geo = mesh.geometry as THREE.BufferGeometry
       geo.computeBoundingBox()
       const bb = geo.boundingBox
@@ -214,7 +226,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       const cx = (bb.min.x + bb.max.x) / 2
       const zf = bb.max.z // assume +Z é a frente do rosto (o usuário ajusta se não for)
       const Y = (f: number) => bb.min.y + hh * f
-      return {
+      return guess({
         eyeLeft: [cx - w * 0.18, Y(0.66), zf],
         eyeRight: [cx + w * 0.18, Y(0.66), zf],
         mouthLeft: [cx - w * 0.11, Y(0.4), zf],
@@ -224,12 +236,12 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         browLeft: [cx - w * 0.18, Y(0.74), zf],
         browRight: [cx + w * 0.18, Y(0.74), zf],
         jaw: [cx, Y(0.22), zf],
-      }
+      })
     },
-    buildFaceRig: (r) => {
+    buildFaceRig: async (r) => {
       const mesh = faceMeshRef.current
       if (!mesh) throw new Error('Nenhuma malha de rosto carregada.')
-      return applyRecipe(mesh, r)
+      return applyRecipe(mesh, r, await loadFaceTemplate())
     },
     tintFaceRig: (r) => {
       if (faceMeshRef.current) tintRecipe(faceMeshRef.current, r)
@@ -407,13 +419,15 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       rootRef.current = root
       faceMeshRef.current = findLargestMesh(root)
       const given = recipeRef.current
-      void (given ? Promise.resolve(given) : loadRecipe(modelUrl ?? '')).then((saved) => {
-        if (disposed || !saved) return
+      void (given ? Promise.resolve(given) : loadRecipe(modelUrl ?? '')).then(async (saved) => {
+        if (!saved) return
         const mesh = modelMeshes(root)[saved.meshIndex ?? -1] ?? faceMeshRef.current
         if (!mesh) return
-        faceMeshRef.current = mesh
         try {
-          applyRecipe(mesh, saved)
+          const template = await loadFaceTemplate()
+          if (disposed) return
+          faceMeshRef.current = mesh
+          applyRecipe(mesh, saved, template)
         } catch (e) {
           // O avatar ainda acompanha a cabeça; só as expressões ficam de fora.
           console.error('Não foi possível reconstruir o rosto salvo.', e)

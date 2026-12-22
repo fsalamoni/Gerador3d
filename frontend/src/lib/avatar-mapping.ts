@@ -117,7 +117,8 @@ export function applyFaceToGlbMorphs(
       // são tocados; do contrário os zeraríamos, brigando com o expressionManager.
       if (!(name in bs)) continue
       const idx = dict[name]
-      const target = clamp01(bs[name])
+      // mouthClose junta os lábios COM a mandíbula aberta: acima dela, um lábio atravessa o outro.
+      const target = clamp01(name === 'mouthClose' ? Math.min(bs[name], bs.jawOpen ?? 0) : bs[name])
       const cur = inf[idx] ?? 0
       inf[idx] = cur + (target - cur) * lerp
       if (target > 0) drove = true

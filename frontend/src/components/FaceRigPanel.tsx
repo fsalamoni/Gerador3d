@@ -2,19 +2,20 @@
  * FaceRigPanel — guided, EDITABLE facial-rig flow for the live studio.
  *
  * The user marks a few facial points (eyes, mouth corners, optional jaw) on the
- * model; we synthesize ARKit blendshapes ({@link buildProceduralMorphs}) so the
+ * model; the rig opens mouth and eyes and adds ARKit blendshapes, so the
  * webcam drives mouth/smile/jaw/blink — on humans AND creatures. Then they can
  * export a .vrm/.glb with those expressions baked in.
  *
  * Designed to avoid wasted work:
- *  - "Estimar automaticamente" pre-places all points from the mesh bounds.
+ *  - "Riggar tudo automaticamente" finds the face with the webcam's own detector.
  *  - ANY point can be re-marked individually by clicking it — no full restart.
  *  - "Atualizar expressões" rebuilds after a correction.
  */
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { ScanFace, RotateCcw, Sparkles, Check, X, Download, Save, Wand2, Pencil } from 'lucide-react'
 import type { AvatarCanvasHandle } from './AvatarCanvas'
-import type { FaceLandmarks, LandmarkKey } from '../lib/procedural-face-rig'
+import type { FaceLandmarks, LandmarkKey } from '../lib/face-frame'
+import { movePoints } from '../lib/face-landmark-detect'
 import { DEFAULT_RECIPE, loadRecipe, saveRecipe, type AvatarRecipe } from '../lib/avatar-recipe'
 import { CREATURE_PRESETS } from '../lib/creature-presets'
 import { upload3DModel } from '../lib/upload-service'
@@ -45,10 +46,12 @@ const REQUIRED: LandmarkKey[] = ['eyeLeft', 'eyeRight', 'mouthLeft', 'mouthRight
 const AVATAR_META = { title: 'Gerador3D Avatar', author: 'Gerador3D' }
 const colorOf = (k: LandmarkKey) => STEPS.find((s) => s.key === k)!.color
 
+const GUESSED = 'Não reconheci um rosto neste modelo e coloquei os pontos por proporção. Confira cada um: gire o modelo e clique no lugar certo.'
+
 type Marks = Partial<Record<LandmarkKey, [number, number, number]>>
 
 const EXPORTS: { fmt: 'glb' | 'vrm' | 'fbx' | 'obj' | 'usdz'; label: string; file: string; mime: string; note: string }[] = [
-  { fmt: 'glb', label: '.glb', file: 'avatar.glb', mime: 'model/gltf-binary', note: 'completo (rosto + dentes/língua + olhos + 44 morphs)' },
+  { fmt: 'glb', label: '.glb', file: 'avatar.glb', mime: 'model/gltf-binary', note: 'completo (rosto + dentes/língua + olhos + 52 morphs)' },
   { fmt: 'vrm', label: '.vrm', file: 'avatar.vrm', mime: 'model/gltf-binary', note: 'VTubers (VSeeFace/VTube Studio) — expressões + esqueleto' },
   { fmt: 'fbx', label: '.fbx', file: 'avatar.fbx', mime: 'application/octet-stream', note: 'Unreal/Maya/Blender — via Blender embutido (desktop)' },
   { fmt: 'obj', label: '.obj', file: 'avatar.obj', mime: 'text/plain', note: 'malha estática (sem rig)' },
@@ -84,13 +87,15 @@ export default function FaceRigPanel({
   onBuilt: () => void
 }) {
   const [marks, setMarks] = useState<Marks>({})
+  // Os 68 pontos do detector, quando os marcos vieram dele: encaixe bem mais fiel.
+  const [points, setPoints] = useState<FaceLandmarks['points']>()
   const [activeKey, setActiveKey] = useState<LandmarkKey | null>('eyeLeft')
   const [built, setBuilt] = useState(false)
   const [dirty, setDirty] = useState(false)
-  const [busy, setBusy] = useState<'' | 'vrm' | 'glb' | 'fbx' | 'obj' | 'usdz' | 'save'>('')
+  const [busy, setBusy] = useState<'' | 'vrm' | 'glb' | 'fbx' | 'obj' | 'usdz' | 'save' | 'rig'>('')
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [gain, setGain] = useState(1.5)
+  const [gain, setGain] = useState(DEFAULT_RECIPE.gain)
   // Anatomia ligada por padrão: o objetivo é um personagem COMPLETO (boca por
   // dentro com dentes/língua + olhos que fecham). Cabelo fica opcional.
   const [interior, setInterior] = useState(true)
@@ -106,6 +111,12 @@ export default function FaceRigPanel({
 
   const ready = REQUIRED.every((k) => marks[k])
 
+  const showLandmarks = useCallback(({ points: detail, ...nine }: FaceLandmarks) => {
+    setMarks(nine)
+    setPoints(detail)
+    setActiveKey(null)
+  }, [])
+
   // Reabrir o painel continua de onde parou, em vez de recomeçar do zero.
   useEffect(() => {
     let cancelled = false
@@ -120,12 +131,11 @@ export default function FaceRigPanel({
       if (r.hairColor) setHairColor(r.hairColor)
       if (r.irisColor) setIrisColor(r.irisColor)
       if (!r.landmarks) return
-      setMarks(r.landmarks as Marks)
-      setActiveKey(null)
+      showLandmarks(r.landmarks)
       setBuilt(true)
     })
     return () => { cancelled = true }
-  }, [modelUrl])
+  }, [modelUrl, showLandmarks])
 
   const persist = useCallback((r: AvatarRecipe) => {
     saveRecipe(modelUrl, r, () =>
@@ -133,13 +143,19 @@ export default function FaceRigPanel({
   }, [modelUrl])
 
   /** Constrói na tela e salva a mesma receita. Lança erro se o rig falhar. */
-  const applyAndSave = useCallback((patch: Partial<AvatarRecipe>) => {
+  const applyAndSave = useCallback(async (patch: Partial<AvatarRecipe>) => {
     const a = avatar.current
     if (!a) return
+    setBusy('rig')
+    await new Promise((r) => setTimeout(r, 30)) // deixa o botão mostrar "Criando…" antes de travar a tela
     const next = { ...recipeRef.current, ...patch, meshIndex: a.getFaceMeshIndex(), savedAt: Date.now() }
-    a.buildFaceRig(next)
-    recipeRef.current = next
-    persist(next)
+    try {
+      await a.buildFaceRig(next)
+      recipeRef.current = next
+      persist(next)
+    } finally {
+      setBusy('')
+    }
   }, [avatar, persist])
 
   /** Muda só cores, sem refazer a geometria. */
@@ -170,7 +186,10 @@ export default function FaceRigPanel({
     void a.pickPoint().then((hit) => {
       if (cancelled || !hit) return
       const key = activeKey
+      const from = marks[key]
       setMarks((m) => ({ ...m, [key]: hit.local }))
+      // Os pontos finos acompanham a correção; sem marca anterior não há de onde mover.
+      setPoints((p) => (p && from ? movePoints(p, key, from, hit.local) : undefined))
       if (built) setDirty(true)
       // Advance to the next still-missing required point, else stop.
       const next = REQUIRED.find((k) => k !== key && !marks[k])
@@ -207,40 +226,37 @@ export default function FaceRigPanel({
     [tintAndSave],
   )
 
-  const autoGuess = useCallback(() => {
-    const g = avatar.current?.guessLandmarks()
+  const autoGuess = useCallback(async () => {
+    setBusy('rig')
+    const g = await avatar.current?.guessLandmarks().finally(() => setBusy(''))
     if (!g) return
-    setMarks(g)
-    setActiveKey(null)
+    showLandmarks(g.landmarks)
     if (built) setDirty(true)
-    setError('Estimativa aplicada — gire o modelo e corrija qualquer ponto fora do lugar clicando nele.')
-  }, [avatar, built])
+    setError(g.detected ? 'Rosto encontrado. Gire o modelo e corrija qualquer ponto fora do lugar.' : GUESSED)
+  }, [avatar, built, showLandmarks])
 
   const applyCopilotLandmarks = useCallback(
     (lm: FaceLandmarks) => {
-      setMarks(lm as Marks)
-      setActiveKey(null)
+      showLandmarks(lm)
       if (built) setDirty(true)
       setError('Pontos sugeridos pela IA — gire o modelo e ajuste o que estiver fora do lugar.')
     },
-    [built],
+    [built, showLandmarks],
   )
 
   // ONE-CLICK: estima os pontos e constrói o personagem COMPLETO (expressões +
   // interior da boca + olhos) direto dos pontos estimados, sem cliques manuais.
-  const autoRigAll = useCallback(() => {
+  const autoRigAll = useCallback(async () => {
     const a = avatar.current
     if (!a) return
-    const lm = a.guessLandmarks()
-    if (!lm) {
-      setError('Não consegui estimar os pontos automaticamente. Marque os 4 pontos com * manualmente.')
-      return
-    }
+    setBusy('rig')
     setError(null)
     try {
-      applyAndSave({ landmarks: lm, gain, mouth: true, eyes: true, hair, presetId })
-      setMarks(lm as Marks)
-      setActiveKey(null)
+      const g = await a.guessLandmarks()
+      if (!g) throw new Error('Não consegui estimar os pontos automaticamente. Marque os pontos com * manualmente.')
+      await applyAndSave({ landmarks: g.landmarks, gain, mouth: true, eyes: true, hair, presetId })
+      showLandmarks(g.landmarks)
+      if (!g.detected) setError(GUESSED)
       setInterior(true)
       setEyes(true)
       setBuilt(true)
@@ -249,13 +265,16 @@ export default function FaceRigPanel({
       onBuilt()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao riggar automaticamente.')
+    } finally {
+      setBusy('')
     }
-  }, [avatar, gain, hair, presetId, applyAndSave, onBuilt])
+  }, [avatar, gain, hair, presetId, applyAndSave, onBuilt, showLandmarks])
 
   const reset = useCallback(() => {
     avatar.current?.clearMarkers()
     avatar.current?.clearPreview()
     setMarks({})
+    setPoints(undefined)
     setActiveKey('eyeLeft')
     setBuilt(false)
     setDirty(false)
@@ -264,7 +283,7 @@ export default function FaceRigPanel({
   }, [avatar])
 
   const buildWith = useCallback(
-    (g: number, withMouth = interior, withEyes = eyes, withHair = hair, pid = presetId) => {
+    async (g: number, withMouth = interior, withEyes = eyes, withHair = hair, pid = presetId) => {
       const a = avatar.current
       if (!a || !ready) return
       setError(null)
@@ -279,8 +298,9 @@ export default function FaceRigPanel({
           ...(marks.browLeft ? { browLeft: marks.browLeft } : {}),
           ...(marks.browRight ? { browRight: marks.browRight } : {}),
           ...(marks.jaw ? { jaw: marks.jaw } : {}),
+          ...(points ? { points } : {}),
         }
-        applyAndSave({
+        await applyAndSave({
           landmarks: lm, gain: g, mouth: withMouth, eyes: withEyes, hair: withHair, presetId: pid,
           // Trocar de espécie traz a íris dela; a cor escolhida à mão valia para a anterior.
           ...(pid !== recipeRef.current.presetId ? { irisColor: undefined } : {}),
@@ -293,10 +313,19 @@ export default function FaceRigPanel({
         setError(e instanceof Error ? e.message : 'Falha ao gerar as expressões.')
       }
     },
-    [avatar, ready, marks, applyAndSave, onBuilt, interior, eyes, hair, presetId],
+    [avatar, ready, marks, points, applyAndSave, onBuilt, interior, eyes, hair, presetId],
   )
 
   const build = useCallback(() => buildWith(gain), [buildWith, gain])
+
+  // Refazer o rosto leva um instante: espera o seletor parar.
+  const gainTimer = useRef<ReturnType<typeof setTimeout>>()
+  const changeGain = (g: number) => {
+    setGain(g)
+    clearTimeout(gainTimer.current)
+    gainTimer.current = setTimeout(() => void buildWith(g), 300)
+  }
+  useEffect(() => () => clearTimeout(gainTimer.current), [])
 
   const preview = useCallback(
     (name: string, value: number) => avatar.current?.previewMorph(name, value),
@@ -357,19 +386,21 @@ export default function FaceRigPanel({
 
       <button
         onClick={autoRigAll}
-        className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-500"
+        disabled={busy !== ''}
+        className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-500 disabled:opacity-50"
       >
-        <Sparkles className="h-4 w-4" /> Riggar tudo automaticamente
+        <Sparkles className="h-4 w-4" /> {busy === 'rig' ? 'Criando o rosto…' : 'Riggar tudo automaticamente'}
       </button>
       <p className="mt-1 text-center text-[10px] text-slate-500">
-        Estima os pontos + cria expressões, interior da boca (dentes/língua) e olhos.
+        Encontra o rosto, abre boca e olhos na malha e cria dentes, língua e expressões.
       </p>
 
       <button
         onClick={autoGuess}
+        disabled={busy !== ''}
         className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-slate-800/40 px-3 py-1.5 text-xs text-slate-200 transition hover:bg-slate-800/70"
       >
-        <Wand2 className="h-3.5 w-3.5" /> Só estimar pontos (ajustar antes de gerar)
+        <Wand2 className="h-3.5 w-3.5" /> Só achar os pontos (ajustar antes de gerar)
       </button>
 
       <CopilotPhotoButton avatar={avatar} onLandmarks={applyCopilotLandmarks} />
@@ -420,7 +451,7 @@ export default function FaceRigPanel({
         </button>
         <button
           onClick={build}
-          disabled={!ready}
+          disabled={!ready || busy !== ''}
           className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-brand-500 disabled:opacity-40"
         >
           <Sparkles className="h-3.5 w-3.5" />
@@ -429,7 +460,7 @@ export default function FaceRigPanel({
       </div>
       {!ready && (
         <p className="mt-1.5 text-center text-[10px] text-slate-500">
-          Marque os 4 pontos com * (queixo é opcional) ou use "Estimar".
+          Marque os pontos com * ou use "Só achar os pontos".
         </p>
       )}
 
@@ -445,10 +476,10 @@ export default function FaceRigPanel({
           className="mt-0.5 accent-brand-500"
         />
         <span className="text-[11px] leading-snug text-slate-300">
-          Criar interior da boca <span className="text-slate-500">(cavidade + dentes + língua)</span>
+          Abrir a boca <span className="text-slate-500">(lábios separados, dentes, gengiva e língua)</span>
           <br />
           <span className="text-[10px] text-slate-500">
-            Para modelos "fechados" sem boca por dentro. Aparece ao abrir a boca. Experimental — me diga como ficou.
+            Corta a malha entre os lábios. Desligue se o modelo já tem boca por dentro.
           </span>
         </span>
       </label>
@@ -468,7 +499,7 @@ export default function FaceRigPanel({
           Criar olhos <span className="text-slate-500">(globo + íris + pálpebras que fecham)</span>
           <br />
           <span className="text-[10px] text-slate-500">
-            Geometria real (não deformação). "Piscar" fecha as pálpebras. Experimental — me diga como ficou.
+            Substitui os olhos do modelo; eles piscam e acompanham o seu olhar. Desligue se já forem separados.
           </span>
         </span>
       </label>
@@ -577,7 +608,7 @@ export default function FaceRigPanel({
       {built && (
         <div className="mt-4 border-t border-white/10 pt-3">
           <p className="rounded-lg bg-emerald-500/10 px-2.5 py-2 text-xs text-emerald-300">
-            44 expressões ativas! Teste abaixo; inicie a câmera para animar com seu rosto.
+            Expressões ativas! Teste abaixo; inicie a câmera para animar com seu rosto.
           </p>
 
           <div className="mt-3">
@@ -588,17 +619,13 @@ export default function FaceRigPanel({
             <input
               type="range"
               min={0.6}
-              max={3}
+              max={2}
               step={0.1}
               value={gain}
-              onChange={(e) => {
-                const g = Number(e.target.value)
-                setGain(g)
-                buildWith(g)
-              }}
+              onChange={(e) => changeGain(Number(e.target.value))}
               className="w-full accent-brand-500"
             />
-            <p className="text-[10px] text-slate-500">Aumente se as expressões ficarem fracas/sutis.</p>
+            <p className="text-[10px] text-slate-500">1,0 é o movimento humano. Acima disso, mais caricato.</p>
           </div>
 
           <p className="mt-3 mb-1.5 text-[11px] uppercase tracking-wider text-slate-500">Testar (segure)</p>

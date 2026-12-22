@@ -12,13 +12,13 @@
  * left/right pairs so the derived face frame is clean. It only *estimates* — the
  * user can still nudge any point in the rig panel.
  *
- * Convention (shared with procedural-face-rig): mesh-local X=right, Y=up,
+ * Convention (shared with face-frame): mesh-local X=right, Y=up,
  * Z=forward. We assume the face looks toward +Z (the common output of the
  * generators); if a model faces the other way the user flips it / re-marks. All
  * outputs are guarded against NaN/degenerate meshes (returns null instead).
  */
 import * as THREE from 'three'
-import { meshCentroid, type FaceLandmarks } from './procedural-face-rig'
+import { meshCentroid, type FaceLandmarks } from './face-frame'
 
 type V3 = [number, number, number]
 

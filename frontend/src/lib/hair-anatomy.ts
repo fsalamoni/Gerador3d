@@ -1,7 +1,7 @@
 /**
  * Procedural hair — a scalp "cap" that hugs the crown of the head, generated from
  * the same face landmarks the rig uses. It is *new geometry* (a shell), not a
- * deformation, following the eye/mouth-interior pattern.
+ * deformation, following the face-rig pattern.
  *
  * Honest scope: this is an APPROXIMATION — a solid hair volume (cap), not
  * individual strands. It covers the crown/back/sides down to roughly the hairline
@@ -10,7 +10,7 @@
  * cards / styling are future work.
  */
 import * as THREE from 'three'
-import { computeFaceFrame, meshCentroid, type FaceLandmarks } from './procedural-face-rig'
+import { computeFaceFrame, meshCentroid, type FaceLandmarks } from './face-frame'
 
 export const HAIR_NAME = 'GR3D_Hair'
 

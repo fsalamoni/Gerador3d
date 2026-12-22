@@ -2,10 +2,9 @@
  * Creature presets — bundle eye/mouth/hair anatomy options so a humanoid can be
  * adapted from human toward a species in one click ("humano primeiro, criaturas
  * depois", per CLAUDE.md). Each preset only sets the anatomy *options*; the
- * geometry builders (eye-anatomy, mouth-interior, hair-anatomy) do the work.
+ * geometry builders (face-rig, hair-anatomy) do the work.
  */
-import type { EyeOptions } from './eye-anatomy'
-import type { MouthOptions } from './mouth-interior'
+import type { EyeOptions, MouthOptions } from './face-rig'
 import type { HairOptions } from './hair-anatomy'
 
 export interface CreaturePreset {
@@ -26,25 +25,25 @@ export const CREATURE_PRESETS: CreaturePreset[] = [
   {
     id: 'feline',
     label: 'Felino (gato)',
-    eye: { radiusFrac: 0.2, pupilShape: 'slit-vertical', pupilNarrow: 0.22, irisColor: 0x9ac24a },
+    eye: { size: 1.2, pupilShape: 'slit-vertical', pupilNarrow: 0.22, irisColor: 0x9ac24a },
     mouth: { fangs: true },
   },
   {
     id: 'reptile',
     label: 'Réptil / Dragão',
-    eye: { radiusFrac: 0.17, pupilShape: 'slit-vertical', pupilNarrow: 0.18, irisColor: 0xc9a227 },
+    eye: { size: 1.05, pupilShape: 'slit-vertical', pupilNarrow: 0.18, irisColor: 0xc9a227 },
     mouth: { fangs: true, tongueColor: 0x7a2a2a },
   },
   {
     id: 'canine',
     label: 'Canino (lobo)',
-    eye: { radiusFrac: 0.16, irisColor: 0x7a5a2a },
+    eye: { irisColor: 0x7a5a2a },
     mouth: { fangs: true },
   },
   {
     id: 'bigeye',
     label: 'Olhos grandes (anime)',
-    eye: { radiusFrac: 0.26, irisFrac: 0.55, pupilFrac: 0.3 },
+    eye: { size: 1.4, irisFrac: 0.55, pupilFrac: 0.3 },
     mouth: {},
   },
 ]
