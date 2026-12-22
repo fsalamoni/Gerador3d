@@ -59,8 +59,8 @@ export interface FaceRigOptions {
 const EXACT = new Set(['eyeBlinkLeft', 'eyeBlinkRight'])
 const LID_EDGE = 0.25
 const LIP_EDGE = 0.3
-const IRIS_LIFT = 1.03
-const LID_LIFT = 1.07
+/** Folga entre a pele das pálpebras e o globo, em raios do globo. */
+const LID_LIFT = 1.05
 
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x)
 const smooth = (x: number) => { const t = clamp01(x); return t * t * (3 - 2 * t) }
@@ -440,8 +440,13 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     if (fits.length) eye.center[2] = fits.sort((x, y) => x - y)[Math.floor(fits.length / 4)]
     for (let v = 0; v < edit.count; v++) {
       const h = Math.hypot(P[v * 3] - eye.center[0], P[v * 3 + 1] - eye.center[1])
-      // Dentro da abertura só restam dobras fundas do modelo: ficam atrás do globo.
-      if (h < R && P[v * 3 + 2] > eye.center[2] - 0.5 * eye.radius && signed(P[v * 3], P[v * 3 + 1]) >= 0) P[v * 3 + 2] = Math.max(P[v * 3 + 2], eye.center[2] + Math.sqrt(R * R - h * h))
+      if (h >= R || P[v * 3 + 2] < eye.center[2] - 0.6) continue
+      const out = signed(P[v * 3], P[v * 3 + 1])
+      if (out < 0) continue // dentro da abertura só restam dobras fundas do modelo: ficam atrás do globo
+      // A borda assenta no globo e a pele em volta volta aos poucos à forma do modelo. Olho
+      // esculpido fechado tem um vinco ali; cortado, o vinco viraria uma borda em degraus.
+      const on = eye.center[2] + Math.sqrt(R * R - h * h)
+      P[v * 3 + 2] = on + (Math.max(P[v * 3 + 2], on) - on) * smooth(out / (0.45 * eye.radius))
     }
   }
 
@@ -490,7 +495,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const l = Math.hypot(dx, dy) || 1
     // Veda a fresta entre a pálpebra e o globo.
     const [h, R] = [Math.min(l, 0.97 * eye.radius), eye.radius]
-    rimOf.set(v, [dx * (h / l - 1), dy * (h / l - 1), Math.min(-0.05, eye.center[2] + Math.sqrt(R * R - h * h) - 0.03 - P[v * 3 + 2])])
+    rimOf.set(v, [dx * (h / l - 1), dy * (h / l - 1), Math.min(-0.05, eye.center[2] + Math.sqrt(R * R - h * h) - 0.12 * R - P[v * 3 + 2])])
   }
   const edgeCount = new Map<string, number>()
   for (let t = 0; t < edit.tri.length; t += 3) for (let k = 0; k < 3; k++) edgeCount.set(`${edit.tri[t + k]}_${edit.tri[t + ((k + 1) % 3)]}`, t)
@@ -765,10 +770,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       }
     }
     const R = eye.radius * LID_LIFT
-    const Rm =eye.radius * (IRIS_LIFT + 0.025)
+    const Rm = eye.radius * 1.015
     const near: number[] = []
     for (let v = 0; v < n0; v++) {
-      if (P[v * 3 + 2] > eye.center[2] - 0.7 * R && Math.hypot(P[v * 3] - eye.center[0], P[v * 3 + 1] - eye.center[1]) < 2.6 * eye.radius) near.push(v)
+      if (P[v * 3 + 2] > eye.center[2] - 0.2 * R && Math.hypot(P[v * 3] - eye.center[0], P[v * 3 + 1] - eye.center[1]) < 2.6 * eye.radius) near.push(v)
     }
     const around = ringOf(near)
     const rim = new Set(mine)
@@ -976,47 +981,43 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const group = new THREE.Group()
     group.name = EYE_ANATOMY_NAME
     const white = new THREE.MeshStandardMaterial({ color: 0xf4f1ec, roughness: 0.25, metalness: 0 })
-    const iris = new THREE.MeshStandardMaterial({ color: o.irisColor ?? 0x5b3a1e, roughness: 0.3, metalness: 0, side: THREE.DoubleSide })
-    const pupil = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.15, metalness: 0, side: THREE.DoubleSide })
+    const iris = new THREE.MeshStandardMaterial({ color: o.irisColor ?? 0x5b3a1e, roughness: 0.3, metalness: 0, vertexColors: true })
+    const pupil = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.15, metalness: 0 })
+    const deg = Math.PI / 180
+    const seg = 48
     for (const eye of eyes) {
-      const ball = new THREE.SphereGeometry(eye.radius, 40, 28)
-      const move = (g: THREE.BufferGeometry) => Float32Array.from((g.getAttribute('position') as THREE.BufferAttribute).array, (x, i) => x + eye.center[i % 3])
-      addPart(group, `${eye.side}_eyeball`, move(ball), ball.index!.array, white, new Map())
+      const R = eye.radius
+      const inward = eye.side === 'Left' ? 1 : -1 // direção do nariz
+      const irisAt = Math.asin(o.irisFrac ?? 0.44)
       const narrow = o.pupilNarrow ?? 0.28
-      const frac = o.pupilFrac ?? 0.18
-      const wide = o.pupilShape === 'slit-vertical' ? [narrow, 1.7] : o.pupilShape === 'slit-horizontal' ? [1.7, narrow] : [1, 1]
-      const irisFrac = o.irisFrac ?? 0.44
-      cap('iris', irisFrac, [1, 1], IRIS_LIFT, iris)
-      cap('pupil', Math.min(frac, irisFrac * 0.55), wide, IRIS_LIFT + 0.006, pupil)
-
-      /** Calota sobre o globo (curva, então o globo não a atravessa) que gira com o olhar. */
-      function cap(name: string, size: number, stretch: number[], lift: number, mat: THREE.Material): void {
-        const [rings, seg] = [8, 40]
+      const [w0, w1] = o.pupilShape === 'slit-vertical' ? [narrow, 1.7] : o.pupilShape === 'slit-horizontal' ? [1.7, narrow] : [1, 1]
+      const size = Math.min(o.pupilFrac ?? 0.18, Math.sin(irisAt) * 0.55)
+      // Borda da pupila (elipse) em ângulo a partir do polo da frente, sempre dentro da íris.
+      const pupilAt = (a: number) => Math.asin(Math.min((size * w0 * w1) / Math.hypot(w1 * Math.cos(a), w0 * Math.sin(a)), Math.sin(irisAt) * 0.93))
+      /**
+       * Pupila, íris e branco são faixas da MESMA esfera, coladas pelas bordas. Calotas soltas
+       * por cima do globo afundavam nele a meio caminho do olhar, porque um morph anda em reta.
+       */
+      const band = (name: string, from: (a: number) => number, to: (a: number) => number, rings: number, mat: THREE.Material, shade?: (t: number) => number) => {
         const pos: number[] = []
         const tri: number[] = []
-        const R = eye.radius
+        const tone: number[] = []
         for (let i = 0; i <= rings; i++) {
           for (let j = 0; j < seg; j++) {
             const a = (j / seg) * Math.PI * 2
-            const x = (i / rings) * size * Math.cos(a) * stretch[0]
-            const y = (i / rings) * size * Math.sin(a) * stretch[1]
-            // A borda desce até o globo para não parecer flutuar.
-            const h = 1 + (lift - 1) * (name === 'iris' && i === rings ? 0.2 : 1)
-            pos.push(x * R * h, y * R * h, Math.sqrt(Math.max(0, 1 - x * x - y * y)) * R * h)
+            const phi = from(a) + ((to(a) - from(a)) * i) / rings
+            pos.push(R * Math.sin(phi) * Math.cos(a), R * Math.sin(phi) * Math.sin(a), R * Math.cos(phi))
+            tone.push(shade ? shade(i / rings) : 1)
             if (i < rings) {
               const [p, q] = [i * seg + j, i * seg + ((j + 1) % seg)]
               tri.push(p, p + seg, q, q, p + seg, q + seg)
             }
           }
         }
-        const inward = eye.side === 'Left' ? 1 : -1 // direção do nariz
-        const deg = Math.PI / 180
-        const looks: [string, number, number][] = [
-          ['In', 30 * inward, 0], ['Out', -30 * inward, 0], ['Up', 0, -24], ['Down', 0, 26],
-        ]
+        // Olhar: giro em torno do centro do globo, igual para as três faixas.
         const deltas = new Map<string, Float32Array>()
         const v = new THREE.Vector3()
-        for (const [dir, yaw, pitch] of looks) {
+        for (const [dir, yaw, pitch] of [['In', 30 * inward, 0], ['Out', -30 * inward, 0], ['Up', 0, -24], ['Down', 0, 26]] as const) {
           const rot = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch * deg, yaw * deg, 0))
           const d = new Float32Array(pos.length)
           for (let k = 0; k < pos.length; k += 3) {
@@ -1025,8 +1026,12 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
           }
           deltas.set(`eyeLook${dir}${eye.side}`, d)
         }
-        addPart(group, `${eye.side}_${name}`, pos.map((x, i) => x + eye.center[i % 3]), tri, mat, deltas)
+        addPart(group, `${eye.side}_${name}`, pos.map((x, i) => x + eye.center[i % 3]), tri, mat, deltas, shade && ((k) => tone[k]))
       }
+      band('pupil', () => 0, pupilAt, 3, pupil)
+      // Íris mais clara junto à pupila e escura na borda (anel limbal).
+      band('iris', pupilAt, () => irisAt, 6, iris, (t) => 1.15 - 0.6 * t * t)
+      band('eyeball', () => irisAt, () => Math.PI, 22, white)
     }
     return group
   }
