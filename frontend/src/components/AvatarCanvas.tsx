@@ -61,6 +61,11 @@ export interface AvatarCanvasHandle {
   /** Finds the face on the model (same detector as the webcam). `detected: false`
    * = it saw no face and the points are only a guess from proportions. */
   guessLandmarks: () => Promise<{ landmarks: FaceLandmarks; detected: boolean } | null>
+  /** Meio dos lábios de cima e de baixo, na superfície do modelo, a partir dos dois olhos e
+   * dos dois cantos da boca já marcados. Poupa dois cliques em criaturas, onde o detector
+   * de rosto não funciona. O rig depois acha a linha exata entre os lábios. */
+  lipsFromCorners: (m: Pick<FaceLandmarks, 'eyeLeft' | 'eyeRight' | 'mouthLeft' | 'mouthRight'>) =>
+    Pick<FaceLandmarks, 'upperLip' | 'lowerLip'> | null
   /** Build the whole recipe (morphs + mouth/eyes/hair + colours) on the face
    * mesh. Same path the /obs view uses on load. Throws if no mesh. */
   buildFaceRig: (recipe: AvatarRecipe) => Promise<string[]>
@@ -198,6 +203,40 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         v.set(p.local[0], p.local[1], p.local[2])
         mesh.localToWorld(v)
         group.add(makeMarker([v.x, v.y, v.z], p.color ?? 0x34d399, r))
+      }
+    },
+    lipsFromCorners: (m) => {
+      const mesh = faceMeshRef.current
+      if (!mesh) return null
+      const v = (p: [number, number, number]) => new THREE.Vector3(p[0], p[1], p[2])
+      const [eL, eR, mL, mR] = [v(m.eyeLeft), v(m.eyeRight), v(m.mouthLeft), v(m.mouthRight)]
+      const right = eR.clone().sub(eL)
+      const span = right.length()
+      const mid = mL.clone().add(mR).multiplyScalar(0.5)
+      const up = eL.clone().add(eR).multiplyScalar(0.5).sub(mid)
+      if (!(span > 1e-9)) return null
+      right.divideScalar(span)
+      up.addScaledVector(right, -up.dot(right))
+      if (!(up.length() > 1e-9)) return null
+      up.normalize()
+      // Para fora do modelo, sem supor para que lado a cabeça olha.
+      const fwd = new THREE.Vector3().crossVectors(right, up)
+      const geo = mesh.geometry as THREE.BufferGeometry
+      geo.computeBoundingBox()
+      const centre = geo.boundingBox?.getCenter(new THREE.Vector3())
+      if (centre && mid.clone().sub(centre).dot(fwd) < 0) fwd.negate()
+      mesh.updateWorldMatrix(true, false)
+      const onSurface = (p: THREE.Vector3): [number, number, number] => {
+        const from = mesh.localToWorld(p.clone().addScaledVector(fwd, span))
+        const dir = fwd.clone().negate().transformDirection(mesh.matrixWorld)
+        raycasterRef.current.set(from, dir)
+        const hit = raycasterRef.current.intersectObject(mesh, false)[0]
+        const q = hit ? mesh.worldToLocal(hit.point.clone()) : p
+        return [q.x, q.y, q.z]
+      }
+      return {
+        upperLip: onSurface(mid.clone().addScaledVector(up, 0.06 * span)),
+        lowerLip: onSurface(mid.clone().addScaledVector(up, -0.06 * span)),
       }
     },
     guessLandmarks: async () => {

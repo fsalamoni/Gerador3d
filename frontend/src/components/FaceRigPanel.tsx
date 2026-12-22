@@ -35,8 +35,8 @@ const STEPS: StepDef[] = [
   { key: 'eyeRight', label: 'Olho direito', hint: 'Clique no centro do olho à DIREITA do personagem.', color: 0x60a5fa },
   { key: 'mouthLeft', label: 'Canto esquerdo da boca', hint: 'Clique no canto ESQUERDO da boca.', color: 0xf472b6 },
   { key: 'mouthRight', label: 'Canto direito da boca', hint: 'Clique no canto DIREITO da boca.', color: 0xf472b6 },
-  { key: 'upperLip', label: 'Lábio superior (centro)', hint: 'Clique no MEIO do lábio de cima — essencial p/ abrir a boca.', color: 0xfb7185 },
-  { key: 'lowerLip', label: 'Lábio inferior (centro)', hint: 'Clique no MEIO do lábio de baixo.', color: 0xfb7185 },
+  { key: 'upperLip', label: 'Lábio superior (centro)', hint: 'Clique no MEIO do lábio de cima. Já vem preenchido a partir dos cantos; corrija se precisar.', color: 0xfb7185 },
+  { key: 'lowerLip', label: 'Lábio inferior (centro)', hint: 'Clique no MEIO do lábio de baixo. Já vem preenchido a partir dos cantos; corrija se precisar.', color: 0xfb7185 },
   { key: 'browLeft', label: 'Sobrancelha esq. (opcional)', hint: 'Clique no centro da sobrancelha esquerda.', optional: true, color: 0xa78bfa },
   { key: 'browRight', label: 'Sobrancelha dir. (opcional)', hint: 'Clique no centro da sobrancelha direita.', optional: true, color: 0xa78bfa },
   { key: 'jaw', label: 'Queixo (opcional)', hint: 'Clique na ponta do queixo — reforça o "abrir a boca".', optional: true, color: 0xfbbf24 },
@@ -187,12 +187,19 @@ export default function FaceRigPanel({
       if (cancelled || !hit) return
       const key = activeKey
       const from = marks[key]
-      setMarks((m) => ({ ...m, [key]: hit.local }))
+      const now = { ...marks, [key]: hit.local }
+      // Com olhos e cantos da boca marcados, o meio dos lábios sai sozinho (dá para corrigir).
+      const { eyeLeft, eyeRight, mouthLeft, mouthRight } = now
+      const lips = eyeLeft && eyeRight && mouthLeft && mouthRight && !now.upperLip && !now.lowerLip
+        ? a.lipsFromCorners({ eyeLeft, eyeRight, mouthLeft, mouthRight })
+        : null
+      Object.assign(now, lips)
+      setMarks((m) => ({ ...m, [key]: hit.local, ...lips }))
       // Os pontos finos acompanham a correção; sem marca anterior não há de onde mover.
       setPoints((p) => (p && from ? movePoints(p, key, from, hit.local) : undefined))
       if (built) setDirty(true)
       // Advance to the next still-missing required point, else stop.
-      const next = REQUIRED.find((k) => k !== key && !marks[k])
+      const next = REQUIRED.find((k) => !now[k])
       setActiveKey(next ?? null)
     })
     return () => {
