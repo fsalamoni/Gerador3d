@@ -176,7 +176,8 @@ export default function FaceRigPanel({
         color: k === activeKey ? 0xffffff : colorOf(k),
       })),
     )
-  }, [marks, activeKey, avatar])
+    // `mat` chega quando o modelo termina de carregar: ao reabrir o painel as marcas vêm antes da malha.
+  }, [marks, activeKey, avatar, mat])
 
   // Arm one-shot pick for the active landmark; store + advance on click.
   useEffect(() => {

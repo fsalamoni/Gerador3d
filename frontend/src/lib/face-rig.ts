@@ -208,7 +208,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   // Um NaN num ponto passaria pelas comparações abaixo e contaminaria todos os morphs.
   const finite = (x: unknown): boolean =>
     typeof x === 'number' ? Number.isFinite(x) : !x || typeof x !== 'object' || Object.values(x).every(finite)
-  if (!finite(lm) || ![f.right, f.up, f.fwd].every((a) => a.lengthSq() >= 0.25)) {
+  // Olhos no mesmo ponto zeram a unidade de medida e os mapas de profundidade estouram a memória.
+  if (!finite(lm) || ![f.right, f.up, f.fwd].every((a) => a.lengthSq() >= 0.25) || !(f.eyeW >= 0.05 * f.mouthW)) {
     throw new Error(
       'Pontos do rosto degenerados (olhos e boca coincidentes/colineares). ' +
         'Remarque com mais separação entre olhos, cantos da boca e lábios.',
@@ -238,6 +239,13 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const here = (p: V3): V3 => toFace(p[0], p[1], p[2])
 
   const names = [...tpl.shapes.keys(), 'tongueOut']
+  // O GLTFLoader guarda os nomes dos morphs só no dicionário da malha. Sem eles nos atributos,
+  // os morphs que o modelo já tinha perderiam o nome e os ARKit antigos ficariam em dobro.
+  if (source === mesh.geometry && mesh.morphTargetDictionary) {
+    for (const [name, at] of Object.entries(mesh.morphTargetDictionary)) {
+      for (const list of Object.values(source.morphAttributes)) if (list[at] && !list[at].name) list[at].name = name
+    }
+  }
   const edit = new EditMesh(source, toFace, new Set(names))
   const P = edit.p
 
@@ -382,7 +390,11 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     // O topo do lábio de baixo costuma entrar por trás do de cima. Cortado, viraria uma tira
     // pendurada no lábio errado: sai, porque a boca nova ocupa esse lugar.
     const cell = (xR - xL + 1) / 239
-    const front = new DepthMap(P, edit.tri, xL - 0.5, Math.min(...seam.map((p) => p[1])) - 1.2, 240, 100, cell)
+    // Altura pelo que o teste abaixo consulta (0,9 acima e abaixo do corte), não fixa: em boca
+    // estreita a célula encolhe e um mapa de 100 linhas acabava logo acima do corte.
+    const seamY = seam.map((p) => p[1])
+    const front = new DepthMap(P, edit.tri, xL - 0.5, Math.min(...seamY) - 1.2, 240,
+      Math.min(2000, Math.ceil((Math.max(...seamY) - Math.min(...seamY) + 2.4) / cell) + 1), cell)
     edit.removeTriangles((a, b, c) => {
       const [x, y, z] = [0, 1, 2].map((k) => (P[a * 3 + k] + P[b * 3 + k] + P[c * 3 + k]) / 3)
       if (!(x > xL && x < xR && Math.abs(y - along(seam, x)[1]) < 0.9 && z > along(seam, x)[2] - 2)) return false
@@ -703,8 +715,13 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const grid = new Map<string, number[]>()
     const side = new Map([...tpl.upperLip.map((i): [number, number] => [i, 1]), ...tpl.lowerLip.map((i): [number, number] => [i, -1])])
     const tris = new Map<number, number[]>()
+    // Caixa da pele do modelo de referência já ajustada, com a folga da busca (4 células). Fora
+    // dela não há o que procurar: poupa a nuca inteira e acompanha bocas mais largas que a humana.
+    const lo: V3 = [Infinity, Infinity, Infinity]
+    const hi: V3 = [-Infinity, -Infinity, -Infinity]
     for (const i of skinVerts) {
       const p = fitted.get(i)!
+      for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], p[c] - 4 * cell); hi[c] = Math.max(hi[c], p[c] + 4 * cell) }
       const k = key(p[0], p[1], p[2])
       const bucket = grid.get(k)
       if (bucket) bucket.push(i); else grid.set(k, [i])
@@ -721,7 +738,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const weight = new Float32Array(m)
     for (let v = 0; v < m; v++) {
       const p: V3 = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]
-      if (Math.abs(p[0]) > 14 || p[1] < -18 || p[1] > 20) continue
+      if (p.some((x, c) => !(x >= lo[c] && x <= hi[c]))) continue
       const s = lip.get(v) ?? 0
       const fits = (i: number) => s === 0 || (side.get(i) ?? s) === s
       let near = -1

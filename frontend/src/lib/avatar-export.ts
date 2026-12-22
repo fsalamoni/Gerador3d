@@ -95,7 +95,8 @@ function turnAround(geo: THREE.BufferGeometry): void {
 export function buildSkinned(mesh: THREE.Mesh, facesBack = false): { scene: THREE.Object3D; skinned: THREE.SkinnedMesh } {
   const geo = (mesh.geometry as THREE.BufferGeometry).clone()
   if (!facesBack) turnAround(geo)
-  const bb = geo.boundingBox!
+  // Só as posições: a caixa do three soma os 52 morphs e deixaria o esqueleto bem maior que a malha.
+  const bb = new THREE.Box3().setFromBufferAttribute(geo.getAttribute('position') as THREE.BufferAttribute)
   const min = bb.min
   const size = new THREE.Vector3()
   bb.getSize(size)

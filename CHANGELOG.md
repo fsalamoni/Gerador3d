@@ -10,7 +10,12 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
 - **52 expressões** (antes 44), transferidas de uma cabeça de referência aberta (ICT-FaceKit,
   USC, MIT) na proporção do rosto do personagem: sorriso, bico, bochecha, sobrancelhas, olhar.
 - **Pontos do rosto detectados sozinhos** em humanos e humanoides. Em animais e criaturas
-  continuam os 9 pontos manuais, com dentes e pupila por espécie.
+  bastam 4 cliques (olhos e cantos da boca), com dentes e pupila por espécie.
+- **Revisão independente do código, 8 correções:** bocas muito mais largas que a humana não
+  ficam mais com degrau nos lábios; modelos que já tinham morphs não os perdem nem duplicam ao
+  montar de novo; a detecção automática não quebra nesses modelos; o esqueleto do .vrm volta a
+  ter o tamanho da malha; olhos marcados no mesmo ponto dão aviso em vez de travar; bocas
+  estreitas, cortes em malha com ossos e a reabertura do painel também foram acertados.
 - **Limites conhecidos** em `docs/AVATAR-AO-VIVO.md` ("Rosto real"). Rostos montados em
   versões anteriores são refeitos pela receita ao abrir.
 

@@ -65,7 +65,6 @@ export async function detectFaceLandmarks(
     key.position.set(0.4, 0.8, 1)
     scene.add(key)
     const copy = new THREE.Mesh(source, mesh.material)
-    copy.morphTargetInfluences = undefined
     copy.matrixAutoUpdate = false
     copy.matrix.copy(upright)
     copy.updateMatrixWorld(true)

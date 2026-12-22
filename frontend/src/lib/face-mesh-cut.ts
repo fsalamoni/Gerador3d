@@ -33,7 +33,7 @@ export class EditMesh {
     }
     for (const [name, a] of Object.entries(geo.attributes)) {
       if (name === 'position' || name === 'tangent') continue
-      this.channels.push({ name, size: a.itemSize, data: read(a), discrete: name.startsWith('skinIndex') })
+      this.channels.push({ name, size: a.itemSize, data: read(a), discrete: /^skin(Index|Weight)/.test(name) })
     }
     for (const kind of ['position', 'normal'] as const) {
       ;(geo.morphAttributes[kind] ?? []).forEach((a, at) => {

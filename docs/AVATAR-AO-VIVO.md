@@ -121,8 +121,16 @@ filhos da malha do rosto, com os mesmos nomes ARKit. Studio e `/obs` usam a mesm
 
 **Pontos do rosto.** Em rosto humano ou humanoide, 68 pontos são detectados sozinhos
 (MediaPipe sobre uma imagem do modelo de frente, tudo local). Em animais, monstros e
-criaturas o detector não acha rosto: o usuário marca 9 pontos e escolhe a espécie
-(dentes e pupila mudam com ela).
+criaturas o detector não acha rosto: o usuário marca 4 pontos (os dois olhos e os dois cantos
+da boca; o meio dos lábios sai deles e pode ser corrigido; sobrancelhas e queixo são
+opcionais) e escolhe a espécie (dentes e pupila mudam com ela).
+
+Achar os pontos de criaturas sozinho, só pelo relevo do modelo, foi tentado e descartado
+(dez/2026): o par de cavidades simétricas mais forte ora é o olho, ora o encontro da orelha
+com a cabeça; o sulco horizontal mais forte ora é a boca, ora a dobra acima do nariz ou o
+pescoço; em busto a largura é a dos ombros. Cada regra nova consertava um modelo e quebrava
+outro. O OmniFaceRig resolve esse passo com um modelo de visão grande e ainda relata erros
+(duas bocas numa raposa). O caminho que existe aqui para isso é "Sugerir pontos por foto (IA)".
 
 **Medido** (Chromium sem GPU, uma execução cada, todas as 52 formas sem NaN):
 
@@ -144,11 +152,18 @@ corpo inteiro: gravar o `.vrm` com acessores esparsos reduziria o arquivo nessa 
   facetada de perto ao levantar a sobrancelha; a pálpebra fechada fica levemente arredondada.
 - Cabeça com olho em casca separada (Suzanne, do Blender): no piscar completo sobra um entalhe
   no terço externo da pálpebra.
-- De perto, a borda dos lábios mostra pequenas sobras e serrilhado; a língua para fora
-  atravessa os dentes de baixo.
+- Boca esculpida com um lábio por cima do outro (Lee Perry-Smith): com a boca aberta, de
+  perto, sobra uma tira fina na borda do lábio de cima. O corte segue uma linha vista de
+  frente; a parte do lábio de baixo que entra por trás do de cima fica do lado errado. O
+  conserto é cortar pela silhueta em 3D, uma mudança no corte que ainda não foi feita por
+  pôr em risco os modelos de sulco raso, que hoje saem limpos. Em repouso não aparece.
+- A língua para fora atravessa os dentes de baixo (o MediaPipe não emite esse sinal).
+- Focinho fino (Suzanne) com lábios estimados: um ponto do interior da boca pode aparecer
+  por trás, visto de 3/4.
 - Intensidade perto de 2 exagera: a boca aberta pode mostrar pele por dentro e a bochecha
   fica ondulada.
-- Criaturas dependem dos 9 pontos manuais; bicos e focinhos muito longos não foram testados.
+- Criaturas dependem dos 4 pontos manuais; bicos, focinhos muito longos e modelos com
+  esqueleto (SkinnedMesh) não foram testados.
 - Não testado: personagem gerado pelo próprio app com textura, OBS real, Windows, webcam real.
 
 **Comparação com o estado da arte (pesquisa de dez/2026).** Os métodos mais novos são redes
