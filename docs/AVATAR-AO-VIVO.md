@@ -152,11 +152,13 @@ corpo inteiro: gravar o `.vrm` com acessores esparsos reduziria o arquivo nessa 
   facetada de perto ao levantar a sobrancelha; a pálpebra fechada fica levemente arredondada.
 - Cabeça com olho em casca separada (Suzanne, do Blender): no piscar completo sobra um entalhe
   no terço externo da pálpebra.
-- Boca esculpida com um lábio por cima do outro (Lee Perry-Smith): com a boca aberta, de
-  perto, sobra uma tira fina na borda do lábio de cima. O corte segue uma linha vista de
-  frente; a parte do lábio de baixo que entra por trás do de cima fica do lado errado. O
-  conserto é cortar pela silhueta em 3D, uma mudança no corte que ainda não foi feita por
-  pôr em risco os modelos de sulco raso, que hoje saem limpos. Em repouso não aparece.
+- Boca esculpida com um lábio por cima do outro (Lee Perry-Smith): a tira de pele que ficava
+  pendurada no lábio de cima com a boca aberta foi resolvida. Ela era o topo do lábio de baixo,
+  que passa por trás do de cima; depois do corte ficava solta do resto do rosto, e agora todo
+  pedaço acima do corte sem ligação com o rosto é retirado (a ligação conta por posição, senão
+  malhas com vértices duplicados, como a Suzanne, perdiam pele boa). De perto a borda do lábio
+  de cima ainda sai serrilhada, com pontas do forro da boca aparecendo: o corte continua sendo
+  uma linha vista de frente, não a silhueta em 3D.
 - A língua para fora atravessa os dentes de baixo (o MediaPipe não emite esse sinal).
 - Focinho fino (Suzanne) com lábios estimados: um ponto do interior da boca pode aparecer
   por trás, visto de 3/4.

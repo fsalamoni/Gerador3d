@@ -405,6 +405,35 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const steep = Math.hypot(nx, ny) / Math.max(Math.abs(nz), 0.05 * Math.hypot(nx, ny, nz), 1e-12)
       return z < front.at(x, y) - 0.05 - 1.5 * cell * steep
     })
+    // Ilhas: pedaços acima do corte que, tirando a própria linha do corte, não se ligam ao resto do
+    // rosto. São o topo do lábio de baixo que passava por trás do de cima e ficou perto demais da
+    // frente para o teste de profundidade pegar. Presos ao lábio de cima, apareciam como tira.
+    {
+      const root = new Int32Array(edit.count)
+      for (let v = 0; v < root.length; v++) root[v] = v
+      const find = (i: number) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i }
+      // Malha com vértices duplicados (costura de UV, sombreamento chapado) só é contínua pela posição.
+      const at = new Map<string, number>()
+      for (let v = 0; v < edit.count; v++) {
+        if (rim.has(v)) continue
+        const k = `${Math.round(P[v * 3] * 1e4)},${Math.round(P[v * 3 + 1] * 1e4)},${Math.round(P[v * 3 + 2] * 1e4)}`
+        const o = at.get(k)
+        if (o === undefined) at.set(k, v); else root[find(v)] = find(o)
+      }
+      for (let t = 0; t < edit.tri.length; t += 3) {
+        const free = [edit.tri[t], edit.tri[t + 1], edit.tri[t + 2]].filter((v) => !rim.has(v))
+        for (let k = 1; k < free.length; k++) root[find(free[k])] = find(free[0])
+      }
+      const anchored = new Set<number>()
+      for (let v = 0; v < edit.count; v++) {
+        const d = above(v)
+        if (!rim.has(v) && !(inSpan(P[v * 3]) && onLipBand(v) && d > 0 && d < 0.9)) anchored.add(find(v))
+      }
+      edit.removeTriangles((a, b, c) => {
+        const free = [a, b, c].filter((v) => !rim.has(v))
+        return free.length > 0 && !anchored.has(find(free[0]))
+      })
+    }
     const twin = new Map<number, number>()
     for (const v of rim) twin.set(v, edit.clone(v))
     for (let t = 0; t < edit.tri.length; t += 3) {
