@@ -381,10 +381,17 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     for (let v = first; v < edit.count; v++) if (inSpan(P[v * 3])) rim.add(v)
     // O topo do lábio de baixo costuma entrar por trás do de cima. Cortado, viraria uma tira
     // pendurada no lábio errado: sai, porque a boca nova ocupa esse lugar.
-    const front = new DepthMap(P, edit.tri, xL - 0.5, Math.min(...seam.map((p) => p[1])) - 1.2, 240, 100, (xR - xL + 1) / 239)
+    const cell = (xR - xL + 1) / 239
+    const front = new DepthMap(P, edit.tri, xL - 0.5, Math.min(...seam.map((p) => p[1])) - 1.2, 240, 100, cell)
     edit.removeTriangles((a, b, c) => {
       const [x, y, z] = [0, 1, 2].map((k) => (P[a * 3 + k] + P[b * 3 + k] + P[c * 3 + k]) / 3)
-      return x > xL && x < xR && Math.abs(y - along(seam, x)[1]) < 0.9 && z < front.at(x, y) - 0.05 && z > along(seam, x)[2] - 2
+      if (!(x > xL && x < xR && Math.abs(y - along(seam, x)[1]) < 0.9 && z > along(seam, x)[2] - 2)) return false
+      // A parede do vinco é íngreme: dentro de uma célula do mapa ela já fica "atrás" de si
+      // mesma. A folga cresce com a inclinação, senão a parede some e a borda vira uma tira solta.
+      const [ux, uy, uz, vx, vy, vz] = [0, 1, 2].map((k) => P[b * 3 + k] - P[a * 3 + k]).concat([0, 1, 2].map((k) => P[c * 3 + k] - P[a * 3 + k]))
+      const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx]
+      const steep = Math.hypot(nx, ny) / Math.max(Math.abs(nz), 0.05 * Math.hypot(nx, ny, nz), 1e-12)
+      return z < front.at(x, y) - 0.05 - 1.5 * cell * steep
     })
     const twin = new Map<number, number>()
     for (const v of rim) twin.set(v, edit.clone(v))
@@ -616,11 +623,11 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
    */
   function findCrease(line: V3[]): V3[] {
     const [a, b] = [line[0][0], line[line.length - 1][0]]
-    const step = 0.03
+    const step = 0.015
     const y0 = Math.min(...line.map((p) => p[1])) - 0.8
     const y1 = Math.max(...line.map((p) => p[1])) + 0.8
     const fine = new DepthMap(P, edit.tri, a, y0, Math.ceil((b - a) / step) + 1, Math.ceil((y1 - y0) / step) + 1, step)
-    const N = 32
+    const N = 64
     const reach = 0.4
     const steps = Math.round((2 * reach) / step)
     // Caminho mais fundo de canto a canto, sem saltos (programação dinâmica).
@@ -637,9 +644,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       for (let j = 0; j <= steps; j++) {
         let k = j
         for (let q = Math.max(0, j - 3); q <= Math.min(steps, j + 3); q++) {
-          if (cost[i - 1][q] + 0.03 * Math.abs(q - j) < cost[i - 1][k] + 0.03 * Math.abs(k - j)) k = q
+          if (cost[i - 1][q] + 2 * step * Math.abs(q - j) < cost[i - 1][k] + 2 * step * Math.abs(k - j)) k = q
         }
-        cost[i][j] += cost[i - 1][k] + 0.03 * Math.abs(k - j)
+        cost[i][j] += cost[i - 1][k] + 2 * step * Math.abs(k - j)
         prev[i][j] = k
       }
     }
