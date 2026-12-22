@@ -205,7 +205,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
 
   // ── Referencial comum ─────────────────────────────────────────────────────
   const f = computeFaceFrame(lm, meshCentroid(srcPos))
-  if (f.right.lengthSq() < 0.25 || f.up.lengthSq() < 0.25 || f.fwd.lengthSq() < 0.25) {
+  // Um NaN num ponto passaria pelas comparações abaixo e contaminaria todos os morphs.
+  const finite = (x: unknown): boolean =>
+    typeof x === 'number' ? Number.isFinite(x) : !x || typeof x !== 'object' || Object.values(x).every(finite)
+  if (!finite(lm) || ![f.right, f.up, f.fwd].every((a) => a.lengthSq() >= 0.25)) {
     throw new Error(
       'Pontos do rosto degenerados (olhos e boca coincidentes/colineares). ' +
         'Remarque com mais separação entre olhos, cantos da boca e lábios.',
