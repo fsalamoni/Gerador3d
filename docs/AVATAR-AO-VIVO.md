@@ -187,11 +187,13 @@ do focinho. Agora, quando as normais dos dois olhos divergem mais de 60°, a fre
 soma delas, a ponta do focinho é o ponto mais longe do meio dos cantos em volta dessa direção
 (51 raios, pesados pelo cosseno para não escolher chifre nem testa) e a linha da boca é o
 primeiro entalhe do perfil abaixo da ponta (61 raios de meio em meio grau). Os raios usam a
-malha reduzida: 4,7 s no kobold, uma vez, depois do quarto clique (20 s na malha inteira). Com
-esses 4 cliques o kobold monta com o corte na linha da boca; marcando os lábios à mão um pouco
-acima, o corte passava por cima da fileira de escamas do lábio de cima. O peso que segura a
-linha da boca perto do plano dos pontos subiu de 0,5 para 3, porque havia dois sulcos
-parecidos e 4% da largura da boca de diferença na ponta trocava um pelo outro. Rosto de olhos
+malha reduzida: 4,7 s no kobold, uma vez, depois do quarto clique (20 s na malha inteira). Esse
+kobold tem dois sulcos parecidos na frente do focinho, um por cima e outro por baixo de uma
+fileira de escamas, e não dá para afirmar pela malha qual é a boca. O peso que segura o corte
+perto do plano dos pontos subiu de 0,5 para 3 para o corte não pular de um para o outro no
+meio do caminho, mas a escolha entre os dois ainda depende do clique: deslocando os cantos da
+boca ou os olhos de 10 a 18 px (4 variações), três cortaram por cima da fileira e uma por
+baixo. Todas montaram, com 36 formas e sem NaN, e a mandíbula abre nas quatro. Rosto de olhos
 para a frente não entra nesse caminho; nele o raio só passou a partir de fora do modelo.
 Testado só no kobold.
 
