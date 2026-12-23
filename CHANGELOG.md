@@ -57,6 +57,10 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
 - **Luz de estúdio para todos os personagens:** ambiente refletido (olhos, dentes e escamas
   ganham reflexo), luz principal de lado, contraluz e tom de imagem neutro, iguais no Studio e
   no OBS. Custa mais por quadro: medido só em desenho por software, de 1,2 a 2,2 vezes o tempo.
+- **Raças prontas:** no painel do rosto modelo, botões Humano, Elfo, Orc e Goblin, e 8 traços de
+  criatura para misturar (orelhas pontudas e grandes, arcada da testa, mandíbula para a frente,
+  presas, nariz chato, nariz comprido, focinho curto). Tudo com as mesmas expressões, dentes e
+  olhos do humano. Animal de focinho de verdade ainda é pelo caminho de importar e montar.
 - **Medidor no OBS:** acrescente `&fps=1` ao link do `/obs` para ver os quadros por segundo.
 - **Construtor de rosto:** sob o rosto modelo, "Sortear rosto", 16 controles com nome (largura do
   rosto, mandíbula, queixo, nariz, boca, lábios, olhos, testa, pescoço), cor da pele, dos olhos e

@@ -16,6 +16,19 @@ const SHAPE_LABELS = [
   'Olhos (tamanho)', 'Sobrancelhas (altura)', 'Testa (altura)', 'Pescoço (largura)',
 ]
 const MODES = SHAPE_LABELS.length
+// Traços de criatura: morphs "id16"… do mesmo arquivo, na ordem de CREATURE em build-model-head.py.
+const CREATURE_LABELS = [
+  'Orelhas pontudas', 'Orelhas (tamanho)', 'Arcada da testa', 'Mandíbula (para a frente)',
+  'Presas', 'Nariz largo e chato', 'Nariz comprido', 'Focinho curto',
+]
+const ALL = MODES + CREATURE_LABELS.length
+/** Raças prontas: pesos de formato (índice → peso) e cores. O que não está na lista volta a zero. */
+const RACES: { name: string; shape: Record<number, number>; skin: string; iris: string; hair: string }[] = [
+  { name: 'Humano', shape: {}, skin: '#deac94', iris: '#704e2e', hair: '#342116' },
+  { name: 'Elfo', shape: { 16: 2.2, 1: -0.8, 4: 0.5, 12: 0.8 }, skin: '#ecd2bd', iris: '#4f8a5b', hair: '#d9c48a' },
+  { name: 'Orc', shape: { 16: 0.8, 18: 2.2, 19: 2, 20: 2.2, 21: 1.8, 3: 1.5, 15: 1.5 }, skin: '#6f8a4a', iris: '#b3541e', hair: '#14110f' },
+  { name: 'Goblin', shape: { 16: 1.6, 17: 2.4, 22: 2, 4: -1, 0: -0.6, 20: 0.8 }, skin: '#8fa353', iris: '#d1a81f', hair: '#1c1a12' },
+]
 const SKIN = '#deac94'
 const IRIS = '#704e2e'
 const HAIR = '#342116'
@@ -30,7 +43,7 @@ export default function ModelHeadPanel({ avatar, modelUrl, onChange }: {
     void loadRecipe(modelUrl).then((r) => r && setRecipe(r))
   }, [modelUrl])
 
-  const shape = Array.from({ length: MODES }, (_, i) => recipe.shape?.[i] ?? 0)
+  const shape = Array.from({ length: ALL }, (_, i) => recipe.shape?.[i] ?? 0)
   const set = (patch: Partial<AvatarRecipe>) => {
     const next = { ...recipe, ...patch, savedAt: Date.now() }
     setRecipe(next)
@@ -46,17 +59,31 @@ export default function ModelHeadPanel({ avatar, modelUrl, onChange }: {
           type="button"
           className="flex-1 rounded border border-white/10 bg-slate-800/60 px-2 py-1 hover:bg-slate-800"
           // Soma de três sorteios: perto de uma curva em sino, rostos extremos ficam raros.
-          onClick={() => set({ shape: shape.map(() => (Math.random() + Math.random() + Math.random() - 1.5) * 1.6) })}
+          onClick={() => set({ shape: shape.map((w, i) => (i < MODES ? (Math.random() + Math.random() + Math.random() - 1.5) * 1.6 : w)) })}
         >
           Sortear rosto
         </button>
         <button
           type="button"
           className="rounded border border-white/10 bg-slate-800/60 px-2 py-1 hover:bg-slate-800"
-          onClick={() => set({ shape: shape.map(() => 0) })}
+          onClick={() => set({ shape: shape.map((w, i) => (i < MODES ? 0 : w)) })}
         >
           Rosto médio
         </button>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1">
+        {RACES.map((race) => (
+          <button
+            key={race.name} type="button"
+            className="rounded border border-white/10 bg-slate-800/60 px-2 py-1 hover:bg-slate-800"
+            onClick={() => set({
+              shape: shape.map((_, i) => race.shape[i] ?? 0),
+              material: { ...recipe.material, color: race.skin }, irisColor: race.iris, hairColor: race.hair,
+            })}
+          >
+            {race.name}
+          </button>
+        ))}
       </div>
       <div className="mt-2 grid grid-cols-2 gap-2">
         <label className="flex items-center justify-between gap-2">
@@ -89,13 +116,13 @@ export default function ModelHeadPanel({ avatar, modelUrl, onChange }: {
         </label>
       </div>
       <details className="mt-2">
-        <summary className="cursor-pointer text-slate-400">Formato do rosto ({MODES} controles)</summary>
+        <summary className="cursor-pointer text-slate-400">Formato do rosto e traços de criatura ({ALL} controles)</summary>
         <div className="mt-1 grid grid-cols-2 gap-x-3">
           {shape.map((w, i) => (
             <label key={i} className="block">
-              <span className="text-slate-400">{SHAPE_LABELS[i]}</span>
+              <span className="text-slate-400">{i < MODES ? SHAPE_LABELS[i] : `Criatura: ${CREATURE_LABELS[i - MODES]}`}</span>
               <input
-                type="range" min={-3} max={3} step={0.05} value={w}
+                type="range" min={i < MODES ? -3 : 0} max={3} step={0.05} value={w}
                 onChange={(e) => set({ shape: shape.map((v, j) => (j === i ? Number(e.target.value) : v)) })}
                 className="w-full accent-brand-500"
               />

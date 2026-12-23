@@ -367,13 +367,13 @@ adivinhar pela forma) e arranjar um modelo de ave para testar, porque não há n
 **Rosto modelo humano: primeira versão feita (2026-12-23).** Em vez de esperar cabeças
 texturizadas de licença livre, o rosto modelo é a própria cabeça do ICT-FaceKit (USC, MIT), a
 mesma que já servia de molde para o rig. `scripts/build-model-head.py` grava
-`frontend/public/models/rosto-modelo.glb` (11,7 MB, 31 mil vértices): pele com cabeça e pescoço,
+`frontend/public/models/rosto-modelo.glb` (12,3 MB, 31 mil vértices): pele com cabeça e pescoço,
 cavidade da boca, gengiva, língua, dentes e globos oculares, com as **51 expressões de fábrica**
 em todas as partes (acessores esparsos). Não passa pelo rig: os morphs já vêm com os nomes que o
 driver ao vivo procura, então não há erro de transferência nem corte. No Studio é o botão "Rosto
 humano modelo"; por ser arquivo do próprio app, o `/obs` abre igual. Conferido com a câmera
 simulada: sorriso com dentes, piscar, olhar, boca aberta, sobrancelha e nariz no Studio e no
-`/obs`. O site e o instalador ficam 11,7 MB maiores.
+`/obs`. O site e o instalador ficam 12,3 MB maiores.
 
 **Pele, cílios e cabelo (2026-12-23).** O ICT-FaceKit não traz nenhuma textura; as daqui são
 feitas pelo próprio script (ruído que se repete nas bordas) e embutidas no arquivo. Pele: cor por
@@ -442,6 +442,23 @@ veias do olho só aparecem de muito perto.
   (formato e cores) ser aplicada; no desenho por software isso leva de 10 a 25 s. Não medido em GPU.
 - *Lição de teste*: a sala do ambiente também é uma `Scene`; o gancho de teste `__scenes` passou
   a filtrar pela cena que tem `environment`.
+
+**Raças e traços de criatura (2026-12-23, noite).** O ICT só tem gente, então os traços são
+fabricados no script como campos de deslocamento no espaço, gravados como morphs `id16`…`id23`
+depois dos 16 de formato: orelhas pontudas, orelhas (tamanho), arcada da testa, mandíbula para a
+frente, presas (os caninos de baixo esticados), nariz largo e chato, nariz comprido, focinho
+curto. Como o campo vale para todo vértice da região, dentes, gengiva e língua vão junto com a
+pele, e as 51 expressões continuam por cima. Vão na mesma lista `shape` da receita, então Studio
+e `/obs` não precisaram de código novo. No painel (`ModelHeadPanel.tsx`) há raças prontas, que
+são só pesos e cores: Humano, Elfo, Orc, Goblin. Conferido em imagem: frente, 3/4, perfil, boca
+aberta e cara de bravo em cada uma. Dois defeitos achados e corrigidos: pontas dos dentes de cima
+eram esticadas junto com as presas (a escolha era pela altura; agora é por quem desce com a
+mandíbula) e a mandíbula do orc fazia um degrau na bochecha.
+Aquém: são humanoides; o "focinho curto" só dá um rosto prognata, não um animal (a raça "Fera"
+foi testada e tirada por isso). Animal, dragão ou monstro de focinho continua sendo importar o
+modelo e montar (rig de focinho). As presas atravessam o lábio de cima em vez de empurrá-lo. A
+cor do lábio é uma razão sobre a pele, então em pele verde ele sai oliva escuro. Sem barba
+(anão), sem chifres.
 
 **Construtor de rosto (2026-12-23).** Os 100 modos de identidade do ICT-FaceKit são componentes
 estatísticas misturadas (um modo mexe em crânio, pescoço e queixo ao mesmo tempo). O script mede

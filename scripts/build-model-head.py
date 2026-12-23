@@ -143,6 +143,39 @@ NAMES += [f"id{i}" for i in range(IDENT)]
 got = np.stack([measures(N + shapes[f"id{i}"]) - measures(N) for i in range(IDENT)]) / spread
 print("controles: efeito na própria medida, em desvios dela", np.diag(got).round(2), "maior vazamento", np.abs(got - np.diag(np.diag(got))).max().round(2))
 
+# ── Traços de criatura: mais controles "idN", depois dos 16 de formato ──
+# O ICT só tem gente. Cada traço aqui é um campo de deslocamento no espaço (cm), aplicado a todos os
+# vértices que estão naquela região; por isso dentes, gengiva e língua acompanham a pele, e as 51
+# expressões continuam valendo por cima. Peso 1 = traço moderado, 3 = extremo.
+# A ordem é a de CREATURE_LABELS em frontend/src/components/ModelHeadPanel.tsx.
+side = np.sign(N[:, 0])[:, None]
+ear = smooth((np.abs(N[:, 0]) - 7.6) / 0.8) * (N[:, 1] > -3.5) * (N[:, 1] < 5.5) * (N[:, 2] < 5) * (np.arange(RAW) < SKIN_V)
+brow_line = np.vstack([np.linspace(N[LMK[i]], N[LMK[i + 1]], 6) for i in (17, 18, 19, 20, 22, 23, 24, 25)] + [N[[LMK[21], LMK[22]]].mean(axis=0)[None]])
+at_nose = np.exp(-(np.linalg.norm(N - N[LMK[30]], axis=1) / 2.2) ** 2)[:, None]
+# Mandíbula: no meio o corte é na fenda da boca (o lábio de baixo vai, o de cima fica); para os lados a
+# passagem é larga, senão fica um degrau atravessando a bochecha.
+to_side = smooth((np.abs(N[:, 0]) - 2.8) / 2.5) * (np.arange(RAW) < SKIN_V)
+below = smooth((-3.2 - N[:, 1]) / 1.2) * (1 - to_side) + smooth((-1.5 - N[:, 1]) / 4.5) * to_side
+low_jaw = (below * smooth((N[:, 2] - 2) / 4) * smooth((N[:, 1] + 14) / 4))[:, None]
+# Dentes de baixo: os que descem com a mandíbula (pela altura, pontas dos de cima entravam junto).
+low_teeth = (np.arange(RAW) >= 17039) & (np.arange(RAW) < 21451) & (np.linalg.norm(shapes["jawOpen"], axis=1) > 0.3)
+canine = np.exp(-((np.abs(N[:, 0]) - 1.85) / 0.3) ** 2) * smooth((N[:, 2] - 8.2) / 0.6) * smooth((N[:, 1] + 5.2) / 1.6) * low_teeth
+muzzle = np.exp(-(np.linalg.norm(N - np.array([0, -2.0, 11.0]), axis=1) / 4.5) ** 2)[:, None]
+CREATURE = [
+    (ear * smooth((N[:, 1] - 0.5) / 3.5) ** 2)[:, None] * (side * [0.6, 0, 0] + [0, 2.0, -0.75]),                 # Orelhas pontudas
+    ear[:, None] * 0.22 * (N - (side * [7.4, 0, 0] + [0, 1.0, 0.0])),                                              # Orelhas (tamanho)
+    np.exp(-(near(N, brow_line) / 1.4) ** 2)[:, None] * [0, -0.18, 0.45],                                          # Arcada da testa
+    low_jaw * (N * [0.04, 0, 0] + [0, 0, 0.6]),                                                                    # Mandíbula (para a frente)
+    canine[:, None] * (side * [0.25, 0, 0] + [0, 1.3, 0.45]),                                                      # Presas
+    at_nose * (N * [0.17, 0, 0] + [0, 0.15, -0.55]),                                                               # Nariz largo e chato
+    at_nose * (N * [0.1, 0, 0] + [0, -0.45, 0.9]),                                                                 # Nariz comprido
+    muzzle * [0, 0, 1.1],                                                                                          # Focinho curto
+]
+for i, delta in enumerate(CREATURE):
+    shapes[f"id{IDENT + i}"] = delta
+    NAMES.append(f"id{IDENT + i}")
+print("traços de criatura:", NAMES[51 + IDENT:], "maior deslocamento (cm)", [float(np.abs(d).max().round(2)) for d in CREATURE])
+
 # ── Normais, soldando por posição (as peças repetem os vértices na emenda) ──
 T_ALL = tris(0, len(faces))
 _, weld = np.unique(np.round(N, 4), axis=0, return_inverse=True)
