@@ -288,6 +288,23 @@ interior da boca, rodando no navegador sem GPU. No RigAnyFace, a transferência 
 erro médio de 2,93 mm contra 1,01 mm do método neural em 12 cabeças humanoides: é a medida
 de quanto ainda se pode ganhar se um deles publicar o modelo.
 
+### Próxima rodada: bico e rosto modelo humano (caminho proposto, nada disto foi escrito nem testado)
+
+**Bico.** Reaproveitar `muzzle-rig.ts`, que já acha a linha da boca esculpida, corta e gira a
+mandíbula num eixo. O que muda num bico: as duas metades são rígidas, então saem as formas de
+lábio (sorriso, bico de beijo, esticar, rosnar) e ficam `jawOpen`, os desvios da mandíbula,
+língua, pálpebra e olhar; o interior não leva dentes. Falta decidir como reconhecer um bico
+(proposta: opção de espécie no painel, como já existe para réptil e felino, em vez de
+adivinhar pela forma) e arranjar um modelo de ave para testar, porque não há nenhum aqui.
+
+**Rosto modelo humano.** A ideia da "maquiagem" sobre rostos modelo precisa de cabeças
+humanas texturizadas e de licença livre para embutir no app; não achei nenhuma nesta rodada.
+O que funciona hoje para humano realista é o caminho do busto do dono: modelo texturizado
+importado, detecção automática e as 52 formas. O que mais separa esse resultado do original
+são os olhos fabricados (globo e íris lisos); melhorar isso rende mais do que uma biblioteca
+de rostos. Passos propostos: (1) íris com textura e pálpebra de baixo no olho fabricado;
+(2) procurar cabeças CC0 texturizadas e medir se montam; (3) só então a tela de escolha.
+
 ## Pronto para entregar
 
 Uma mudança no caminho ao vivo só está pronta quando:
