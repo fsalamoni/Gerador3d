@@ -32,6 +32,11 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   só há pálpebra de cima. Bastam os 4 cliques (olhos e cantos da boca): a ponta do focinho e a
   linha da boca são achadas sozinhas.
 - **Borda do lábio de cima mais lisa** com a boca aberta; sobram pontas pequenas nos cantos.
+- **Correções de uma revisão do código novo:** malha sem índice passa a ser reduzida; remontar
+  não reduz de novo; sem WebAssembly a redução é pulada em vez de travar; expressões que o
+  modelo já tinha mantêm o nome; a cor da íris não muda com o tingimento da pele; no focinho
+  comprido, desligar boca ou olhos não troca mais o tipo de rig, e um clique de olho fora do
+  globo dá aviso.
 - **Limites conhecidos** em `docs/AVATAR-AO-VIVO.md` ("Rosto real"). Rostos montados em
   versões anteriores são refeitos pela receita ao abrir.
 

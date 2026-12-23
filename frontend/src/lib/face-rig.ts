@@ -212,6 +212,13 @@ function install(mesh: THREE.Mesh, source: THREE.BufferGeometry, built: THREE.Bu
 /** Constrói o rosto completo. Troca `mesh.geometry` e devolve os nomes dos morphs. */
 export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTemplate, opts: FaceRigOptions): string[] {
   const source = reduceGeometry(sourceGeometry(mesh), RIG_TARGET_VERTICES)
+  // O GLTFLoader guarda os nomes dos morphs só no dicionário da malha. Sem eles nos atributos,
+  // os morphs que o modelo já tinha perderiam o nome e os ARKit antigos ficariam em dobro.
+  if (mesh.morphTargetDictionary) {
+    for (const [name, at] of Object.entries(mesh.morphTargetDictionary)) {
+      for (const list of Object.values(source.morphAttributes)) if (list[at] && !list[at].name) list[at].name = name
+    }
+  }
   const srcPos = source.getAttribute('position') as THREE.BufferAttribute | undefined
   if (!srcPos) throw new Error('A malha selecionada não tem vértices (position).')
   if (srcPos.count > MAX_RIG_VERTICES) {
@@ -227,16 +234,16 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const muzzle = muzzleFrame(lm)
   const muzzleSkin = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
   const beast = muzzle && buildMuzzleRig(source, muzzle, opts, [lm.eyeLeft, lm.eyeRight], muzzleSkin, MOUTH_INTERIOR_NAME, `${EYE_ANATOMY_NAME}_lids`)
-  if (beast && !beast.lids) beast.geometry.dispose()
+  if (beast && !beast.eyes) beast.geometry.dispose()
   // Um globo achado e o outro não: um dos cliques dos olhos está fora (medido: um clique num
   // chifre punha a boca na testa). Melhor avisar do que montar torto.
-  if (beast && beast.names.includes('eyeBlinkLeft') !== beast.names.includes('eyeBlinkRight')) {
+  if (beast && beast.eyes === 1) {
     beast.geometry.dispose()
     throw new Error('Só achei o globo de um dos olhos. Clique bem no meio de cada olho e monte de novo.')
   }
-  if (beast && beast.lids) {
+  if (beast && beast.eyes) {
     install(mesh, source, beast.geometry)
-    {
+    if (beast.lids) {
       const group = new THREE.Group()
       group.name = EYE_ANATOMY_NAME
       group.add(beast.lids)
@@ -289,13 +296,6 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const here = (p: V3): V3 => toFace(p[0], p[1], p[2])
 
   const names = [...tpl.shapes.keys(), 'tongueOut']
-  // O GLTFLoader guarda os nomes dos morphs só no dicionário da malha. Sem eles nos atributos,
-  // os morphs que o modelo já tinha perderiam o nome e os ARKit antigos ficariam em dobro.
-  if (source === mesh.geometry && mesh.morphTargetDictionary) {
-    for (const [name, at] of Object.entries(mesh.morphTargetDictionary)) {
-      for (const list of Object.values(source.morphAttributes)) if (list[at] && !list[at].name) list[at].name = name
-    }
-  }
   const edit = new EditMesh(source, toFace, new Set(names))
   const P = edit.p
 
@@ -815,7 +815,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       }
     }
     if (ids.length < 8 || cheek.length < 8) return undefined
-    const [iris, skin] = [skinColor(skinMat, source, ids, 2048), skinColor(skinMat, source, cheek, 2048)]
+    // Sem a cor do material: o tingimento da pele muda essa cor depois da montagem, e a íris
+    // sairia diferente entre remontar no Studio e carregar no /obs.
+    const bare = { map: skinMat.map, color: new THREE.Color(1, 1, 1) } as THREE.MeshStandardMaterial
+    const [iris, skin] = [skinColor(bare, source, ids, 2048), skinColor(bare, source, cheek, 2048)]
     // Cabeça com o olho em malha separada: no anel só há pele da pálpebra, e a íris sairia cor de pele.
     return Math.hypot(iris.r - skin.r, iris.g - skin.g, iris.b - skin.b) < 0.1 ? undefined : iris.getHex()
   }

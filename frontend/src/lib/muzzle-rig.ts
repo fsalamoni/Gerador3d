@@ -68,6 +68,8 @@ export interface MuzzleRig {
   mouth: THREE.Mesh | null
   /** Pálpebras, para pendurar na malha do rosto. */
   lids: THREE.Mesh | null
+  /** Quantos globos esculpidos foram achados (0, 1 ou 2). */
+  eyes: number
   names: string[]
 }
 
@@ -143,7 +145,8 @@ export function buildMuzzleRig(
     return (seam[b] + (seam[b + 1] - seam[b]) * (f - b)) * smooth(z / 0.05 + 1)
   }
   const above = (i: number) => P[i * 3 + 1] - seamAt(P[i * 3], P[i * 3 + 2])
-  edit.split((a, b) => {
+  // Sem a opção da boca não se corta (como no caminho humano): a mandíbula só deforma a pele.
+  if (opts.mouth) edit.split((a, b) => {
     const [ya, yb] = [above(a), above(b)]
     if (!(ya * yb < 0)) return 0
     const t = ya / (ya - yb)
@@ -215,7 +218,7 @@ export function buildMuzzleRig(
   const touch = new Int8Array(n0) // bit 1: usado em cima, bit 2: usado embaixo
   for (let t = 0; t < nt; t++) if (sideOf[t]) for (let k = 0; k < 3; k++) touch[edit.tri[t * 3 + k]] |= sideOf[t] > 0 ? 1 : 2
   const twin = new Map<number, number>()
-  for (let i = 0; i < n0; i++) if (touch[i] === 3) twin.set(i, edit.clone(i))
+  for (let i = 0; i < n0; i++) if (touch[i] === 3 && opts.mouth) twin.set(i, edit.clone(i))
   for (let t = 0; t < nt; t++) {
     if (sideOf[t] < 0) for (let k = 0; k < 3; k++) edit.tri[t * 3 + k] = twin.get(edit.tri[t * 3 + k]) ?? edit.tri[t * 3 + k]
   }
@@ -241,7 +244,7 @@ export function buildMuzzleRig(
   }
   const jawRoots = new Set([...lowerRim].map(find))
   const topRoots = new Set([...twin.keys()].map(find))
-  const leak = [...jawRoots].some((x) => topRoots.has(x))
+  const leak = !opts.mouth || [...jawRoots].some((x) => topRoots.has(x))
   const lower = new Uint8Array(n)
   for (let i = 0; i < n; i++) {
     const [x, y, z] = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]
@@ -256,7 +259,7 @@ export function buildMuzzleRig(
   const eyes: Eye[] = []
   const around: number[] = []
   const eyeSpan = Math.hypot(...eyePoints[0].map((q, k) => q - eyePoints[1][k])) / W
-  if (opts.eyes) for (const [e, name] of [[0, 'Left'], [1, 'Right']] as const) {
+  for (const [e, name] of [[0, 'Left'], [1, 'Right']] as const) {
     const E = toFace(...eyePoints[e])
     const near: number[] = []
     for (let i = 0; i < n; i++) if (Math.hypot(P[i * 3] - E[0], P[i * 3 + 1] - E[1], P[i * 3 + 2] - E[2]) < 0.3 * eyeSpan) near.push(i)
@@ -307,6 +310,7 @@ export function buildMuzzleRig(
     const R = Math.max(...tried.filter((q) => q[1] >= score - 0.03).map((q) => q[0]))
     const c = [0, 1, 2].map((k) => E[k] - R * nn[k]) as V3
     // Eixos do olho: `a` para o lado, `b` para cima, os dois na superfície do globo.
+    if (Math.hypot(nn[0], nn[2]) < 1e-3) continue // olho virado direto para cima: sem eixo de lado, o olhar daria NaN
     const a = nrm([nn[2], 0, -nn[0]]) // (0,1,0) × n
     const b: V3 = [nn[1] * a[2] - nn[2] * a[1], nn[2] * a[0] - nn[0] * a[2], nn[0] * a[1] - nn[1] * a[0]]
     const els: number[] = []
@@ -466,13 +470,13 @@ export function buildMuzzleRig(
     return { name, position }
   })
   morphs.push({ name: 'tongueOut', position: new Float32Array(n * 3) })
-  const lids = eyes.length ? buildLids() : null
-  const names = [...morphs.map((q) => q.name), ...eyes.flatMap((eye) => [`eyeBlink${eye.name}`, `eyeSquint${eye.name}`])]
+  const lids = eyes.length && opts.eyes ? buildLids() : null
+  const names = [...morphs.map((q) => q.name), ...(lids ? eyes : []).flatMap((eye) => [`eyeBlink${eye.name}`, `eyeSquint${eye.name}`])]
   const geometry = edit.toGeometry(toMesh, morphs, new Float32Array(n * 3), n)
   if (!source.getAttribute('normal')) geometry.computeVertexNormals()
 
   // ── Interior da boca ──────────────────────────────────────────────────────
-  if (!opts.mouth || twin.size < 8) return { geometry, mouth: null, lids, names }
+  if (!opts.mouth || twin.size < 8) return { geometry, mouth: null, lids, names, eyes: eyes.length }
   const o2 = opts.mouthOptions ?? {}
   const pos: number[] = []
   const col: number[] = []
@@ -659,7 +663,7 @@ export function buildMuzzleRig(
   const mouth = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, side: THREE.DoubleSide }))
   mouth.name = `${groupName}_muzzle`
   mouth.updateMorphTargets()
-  return { geometry, mouth, lids, names }
+  return { geometry, mouth, lids, names, eyes: eyes.length }
 }
 
 /** Cor média da pele nos vértices `ids`: textura (ou cor por vértice) vezes a cor do material. */

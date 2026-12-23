@@ -185,7 +185,12 @@ Studio, só pela mesma função (`applyRecipe`). Testado em **um** modelo real (
 foi feito. Cliques ruins no kobold (4 casos): olhos trocados ou cantos da boca trocados montam
 igual; um clique de olho fora do globo dá aviso ("Só achei o globo de um dos olhos"), porque
 antes a boca ia parar na testa; os dois cliques de olho fora do globo caem no caminho da
-cabeça de referência, que nesse modelo dá um resultado inutilizável e não avisa.
+cabeça de referência, que nesse modelo dá um resultado inutilizável e não avisa. Com a opção da boca desligada o
+focinho não é cortado: a mandíbula só estica a pele. Com a opção dos olhos desligada o focinho
+continua no caminho próprio, só sem pálpebras. Limite conhecido (lido no código, não visto em
+modelo real): se outra casca da mesma malha cruza a linha da boca (dentes ou língua já
+esculpidos, cabeça e focinho em cascas separadas), o interior fabricado pode seguir o contorno
+errado.
 
 **Os 4 cliques num focinho de olhos de lado.** `lipsFromCorners` (agora em `face-frame.ts`)
 estimava o meio dos lábios com a frente tirada da linha olhos-boca. No kobold os cantos da

@@ -10,7 +10,10 @@ import * as THREE from 'three'
 import { MeshoptSimplifier } from 'meshoptimizer'
 
 /** Esperar antes de chamar `reduceGeometry` (o simplificador é WebAssembly). */
-export const reduceReady: Promise<void> = MeshoptSimplifier.ready.catch(() => undefined)
+let ok = false
+export const reduceReady: Promise<void> = MeshoptSimplifier.supported
+  ? MeshoptSimplifier.ready.then(() => { ok = true }, () => undefined)
+  : Promise.resolve()
 
 const done = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>()
 
@@ -22,13 +25,19 @@ const done = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>()
 export function reduceGeometry(geo: THREE.BufferGeometry, target: number): THREE.BufferGeometry {
   const pos = geo.getAttribute('position') as THREE.BufferAttribute | undefined
   // ponytail: malha com grupos de material não é reduzida; refazer os grupos se aparecer esse caso.
-  if (!pos || pos.count <= target || geo.groups.length > 1 || !MeshoptSimplifier.supported) return geo
   const kept = done.get(geo)
   if (kept) return kept
+  if (!pos || pos.count <= target || geo.groups.length > 1 || !ok) return geo
 
+  // Malha sem índice (triângulos soltos): cada canto aponta para o primeiro vértice na mesma
+  // posição. Com 0..n o simplificador vê tudo como borda e não tira nada (medido: 717 mil ficavam 716 mil).
+  const first = new Map<string, number>()
   const index = geo.index
     ? Uint32Array.from(geo.index.array)
-    : Uint32Array.from({ length: pos.count - (pos.count % 3) }, (_, i) => i)
+    : Uint32Array.from({ length: pos.count - (pos.count % 3) }, (_, i) => {
+        const key = `${pos.getX(i)},${pos.getY(i)},${pos.getZ(i)}`
+        return first.get(key) ?? (first.set(key, i), i)
+      })
   const xyz = new Float32Array(pos.count * 3)
   for (let i = 0; i < pos.count; i++) xyz.set([pos.getX(i), pos.getY(i), pos.getZ(i)], i * 3)
   // O erro permitido é folgado (5% do tamanho): quem manda é a contagem pedida.
@@ -55,5 +64,6 @@ export function reduceGeometry(geo: THREE.BufferGeometry, target: number): THREE
   out.setIndex(new THREE.BufferAttribute(tris, 1))
   if (geo.groups.length) out.addGroup(0, tris.length, geo.groups[0].materialIndex)
   done.set(geo, out)
+  done.set(out, out) // montar de novo parte do resultado: não reduzir outra vez
   return out
 }
