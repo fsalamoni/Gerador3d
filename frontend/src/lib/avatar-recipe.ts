@@ -96,6 +96,8 @@ export function tintRecipe(mesh: THREE.Mesh, r: AvatarRecipe): void {
     if (!m.isMesh) return
     for (const mat of standardMaterials(m)) {
       if (mat.name === 'rm_iris' && r.irisColor !== undefined) mat.color.set(r.irisColor)
+      // "rm_pele" é o resto da pele (cabeça e pescoço), que não leva a textura do rosto.
+      if (mat.name === 'rm_pele' && r.material?.color !== undefined) mat.color.set(r.material.color)
       if (mat.name !== 'rm_cabelo') continue
       m.visible = r.hair
       if (r.hairColor !== undefined) mat.color.set(r.hairColor)

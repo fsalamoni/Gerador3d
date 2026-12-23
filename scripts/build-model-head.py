@@ -1,12 +1,16 @@
 """Gera frontend/public/models/rosto-modelo.glb: a cabeça humana do ICT-FaceKit (USC, licença MIT)
 inteira, com as 51 expressões ARKit de fábrica em todas as partes (pele, cavidade da boca,
-gengiva, língua, dentes, globos oculares). É o "rosto modelo" do app: não passa pelo rig,
+gengiva, língua, dentes, globos oculares, cílios). É o "rosto modelo" do app: não passa pelo rig,
 já vem com os morphs nomeados como o driver ao vivo espera.
 
-O ICT-FaceKit não traz textura de pele: as cores aqui são por vértice, pintadas por este script
-(tom de pele, lábios, sobrancelhas, íris e pupila). É o que mais separa o resultado de uma foto.
+O ICT-FaceKit traz geometria, expressões, modos de identidade e coordenadas de textura, mas
+nenhuma textura. Tudo o que é cor, relevo e brilho aqui é pintado por este script: textura do
+rosto (lábios, pelos de sobrancelha, linha dos cílios, sardas), mapa de brilho, poros, olhos
+(veias, íris com fibras), sombra de reentrâncias calculada na malha, cabelo e cílios em fios.
+Não há foto nem escaneamento de pele: é o que ainda separa o resultado de uma pessoa filmada.
 
-Uso: python scripts/build-model-head.py <pasta FaceXModel do ICT-FaceKit>   (requer numpy e Pillow)
+Uso: python scripts/build-model-head.py <pasta FaceXModel do ICT-FaceKit>
+Requer numpy, scipy, Pillow, trimesh e embreex (raios para a sombra de reentrâncias).
 Fonte: https://github.com/USC-ICT/ICT-FaceKit/tree/master/FaceXModel
 """
 import io
@@ -16,13 +20,23 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+import trimesh
+from PIL import Image, ImageDraw, ImageFilter
+from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator, splev, splprep
 
 SRC = Path(sys.argv[1])
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "frontend/public/models/rosto-modelo.glb"
 IDX = json.loads((SRC / "vertex_indices.json").read_text())
+LMK = IDX["idx_to_landmark_verts"]  # 68 pontos, ordem iBUG
 CM = 0.01  # o ICT está em centímetros
+rng = np.random.default_rng(7)
+
+# Peças do ICT-FaceKit (README do projeto): faixas de vértices e de polígonos.
+SKIN_V, FACE_V = 11248, 9409  # pele = rosto [0, 9409) + cabeça e pescoço [9409, 11248)
+P_FACE, P_HEAD, P_SOCKETS, P_MOUTH = (0, 9230), (9230, 11144), (11144, 14034), (14034, 21496)
+P_SCLERA, P_SHADOW, P_LASHES = ((21496, 22296), (23094, 23894)), (25048, 25304), ((25304, 25844), (25844, 26384))
+EYE_V = (21451, 23021)  # cada globo: esclera [a, a+770), disco da íris [a+770, a+1570)
 
 
 def verts(name):
@@ -30,16 +44,12 @@ def verts(name):
 
 
 N = verts("generic_neutral_mesh")
-faces = [
-    [int(x.split("/")[0]) - 1 for x in l.split()[1:]]
-    for l in open(SRC / "generic_neutral_mesh.obj") if l.startswith("f ")
-]
-
-
-faces_t = [
-    [int(x.split("/")[1]) - 1 for x in l.split()[1:]]
-    for l in open(SRC / "generic_neutral_mesh.obj") if l.startswith("f ")
-]
+RAW = len(N)
+faces, faces_t = [], []
+for l in open(SRC / "generic_neutral_mesh.obj"):
+    if l.startswith("f "):
+        faces.append([int(x.split("/")[0]) - 1 for x in l.split()[1:]])
+        faces_t.append([int(x.split("/")[1]) - 1 for x in l.split()[1:]])
 VT = np.array([l.split()[1:3] for l in open(SRC / "generic_neutral_mesh.obj") if l.startswith("vt ")], float)
 
 
@@ -55,6 +65,29 @@ def our_name(n):
     return n[:-2] + ("Right" if n[-1] == "L" else "Left") if n[-2] == "_" else swap.get(n, n)
 
 
+def lin(r, g, b):
+    c = np.array([r, g, b]) / 255
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def srgb8(c):
+    c = np.clip(c, 0, 1)
+    return np.round(255 * np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)).astype(np.uint8)
+
+
+def smooth(t):
+    t = np.clip(t, 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def near(points, targets):
+    """Distância de cada ponto ao alvo mais próximo."""
+    out = np.full(len(points), np.inf)
+    for i in range(0, len(points), 4096):
+        out[i:i + 4096] = np.linalg.norm(points[i:i + 4096, None, :] - targets[None, :, :], axis=2).min(axis=1)
+    return out
+
+
 shapes = {}
 for e in IDX["expressions"]:
     shapes[our_name(e)] = shapes.get(our_name(e), 0) + (verts(e) - N)
@@ -67,13 +100,15 @@ NAMES = sorted(shapes)
 # rosto e segura as outras (mínimos quadrados com amortecimento: soltar um pouco as outras rende mais efeito).
 # O driver ao vivo só toca nos nomes ARKit, então estes morphs ficam onde a receita os puser.
 # A ordem é a mesma de SHAPE_LABELS em frontend/src/components/ModelHeadPanel.tsx.
-MODES = np.stack([verts(f"identity{i:03d}") - N for i in range(100)])
-LMK = IDX["idx_to_landmark_verts"]  # 68 pontos, ordem iBUG
-NECK = np.flatnonzero(N[:11248, 1] < -14)
+cache = SRC / "_identity.npy"  # ler os 100 .obj leva mais de um minuto
+if not cache.exists():
+    np.save(cache, np.stack([verts(f"identity{i:03d}") - N for i in range(100)]).astype(np.float32))
+MODES = np.load(cache).astype(float)
+NECK = np.flatnonzero(N[:SKIN_V, 1] < -14)
 
 
 def measures(V):
-    L, skin = V[LMK], V[:11248]
+    L, skin = V[LMK], V[:SKIN_V]
     eye_y = L[[37, 38, 43, 44], 1].mean()
     return np.array([
         np.linalg.norm(skin - skin.mean(axis=0), axis=1).mean(),      # Cabeça (tamanho)
@@ -108,64 +143,74 @@ NAMES += [f"id{i}" for i in range(IDENT)]
 got = np.stack([measures(N + shapes[f"id{i}"]) - measures(N) for i in range(IDENT)]) / spread
 print("controles: efeito na própria medida, em desvios dela", np.diag(got).round(2), "maior vazamento", np.abs(got - np.diag(np.diag(got))).max().round(2))
 
-# ── Normais, soldando por posição (as partes repetem os vértices na emenda) ──
+# ── Normais, soldando por posição (as peças repetem os vértices na emenda) ──
 T_ALL = tris(0, len(faces))
 _, weld = np.unique(np.round(N, 4), axis=0, return_inverse=True)
 weld = weld.ravel()
-fn = np.cross(N[T_ALL[:, 1]] - N[T_ALL[:, 0]], N[T_ALL[:, 2]] - N[T_ALL[:, 0]])
-acc = np.zeros((weld.max() + 1, 3))
-for k in range(3):
-    np.add.at(acc, weld[T_ALL[:, k]], fn)
-NORMAL = acc[weld]
-NORMAL /= np.maximum(np.linalg.norm(NORMAL, axis=1, keepdims=True), 1e-12)
 
 
-def lin(r, g, b):
-    c = np.array([r, g, b]) / 255
-    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+def normals(V):
+    fn = np.cross(V[T_ALL[:, 1]] - V[T_ALL[:, 0]], V[T_ALL[:, 2]] - V[T_ALL[:, 0]])
+    acc = np.zeros((weld.max() + 1, 3))
+    for k in range(3):
+        np.add.at(acc, weld[T_ALL[:, k]], fn)
+    out = acc[weld]
+    return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)
 
 
-def smooth(t):
-    t = np.clip(t, 0, 1)
-    return t * t * (3 - 2 * t)
+NORMAL = normals(N)
+# As normais acompanham cada forma (sorriso marca o sulco, bochecha cheia pega luz): sem isso a
+# luz fica a do rosto parado.
+nshapes = {n: normals(N + shapes[n]) - NORMAL for n in NAMES}
+
+# ── Sombra de reentrâncias (narinas, dobras da orelha, canto do olho): o app não tem luz ambiente
+# com oclusão, então ela vai gravada na cor dos vértices da pele. ──
+T_SOLID = tris(0, P_MOUTH[1])
+hemi = rng.standard_normal((48, 3))
+hemi[:, 2] = np.abs(hemi[:, 2]) + 0.35
+hemi /= np.linalg.norm(hemi, axis=1, keepdims=True)
 
 
-def near(points, targets):
-    """Distância de cada ponto ao alvo mais próximo."""
-    out = np.full(len(points), np.inf)
-    for i in range(0, len(targets), 256):
-        d = np.linalg.norm(points[:, None, :] - targets[None, i:i + 256, :], axis=2).min(axis=1)
-        out = np.minimum(out, d)
-    return out
+def exposure(V):
+    """Fração do céu que cada vértice da pele enxerga (1 = aberto), olhando até 3 cm."""
+    n = normals(V)[:SKIN_V]
+    ref = np.where(np.abs(n[:, [1]]) < 0.9, [[0.0, 1.0, 0.0]], [[1.0, 0.0, 0.0]])
+    t = np.cross(n, ref)
+    t /= np.linalg.norm(t, axis=1, keepdims=True)
+    b = np.cross(n, t)
+    dirs = (hemi[None, :, [0]] * t[:, None] + hemi[None, :, [1]] * b[:, None] + hemi[None, :, [2]] * n[:, None]).reshape(-1, 3)
+    start = np.repeat(V[:SKIN_V] + n * 0.03, len(hemi), axis=0)
+    hit, ray, _ = trimesh.Trimesh(V, T_SOLID, process=False).ray.intersects_location(start, dirs, multiple_hits=False)
+    blocked = np.zeros(len(start))
+    blocked[ray] = np.clip(1 - np.linalg.norm(hit - start[ray], axis=1) / 3.0, 0, 1)
+    return 1 - blocked.reshape(SKIN_V, -1).mean(axis=1)
 
 
+# Com a boca fechada um lábio tapa o outro: vale a pose em que cada ponto está mais descoberto.
+OPEN = np.maximum(exposure(N), exposure(N + shapes["jawOpen"]))
+T_SKIN = tris(0, P_HEAD[1])
+total, count = np.zeros(SKIN_V), np.zeros(SKIN_V)
+for k in range(3):  # uma passada de média com os vizinhos tira o granulado dos 48 raios
+    np.add.at(total, T_SKIN[:, k], OPEN[T_SKIN].mean(axis=1))
+    np.add.at(count, T_SKIN[:, k], 1)
+OPEN = 0.5 * OPEN + 0.5 * total / np.maximum(count, 1)
+print("sombra de reentrâncias: mínimo", OPEN.min().round(2), "média", OPEN.mean().round(2))
+
+# ── Cores por vértice (o que é suave: rubor, sombra da órbita, reentrâncias, cavidades) ──
 SKIN, IRIS = lin(222, 172, 148), lin(112, 78, 46)
-# Linha do cabelo: altura mínima (cm) em função da profundidade z, da nuca à testa; orelhas ficam de fora.
-HAIRLINE_Z, HAIRLINE_Y = [-10, -4, -2, 2.4, 4, 5.5, 7.5, 13], [-4, -4, 5.5, 5.5, 4.5, 8.5, 10.3, 11.5]
-EAR_X, EAR_TOP, HAIR_CM = 9.6, 7.0, 1.0
-COL = np.tile(SKIN, (len(N), 1))  # pele
-SKIN_V = np.arange(0, 11248)
-# Lábios: perto da borda da cavidade da boca (os vértices da pele que os polígonos da cavidade usam).
-border = N[np.intersect1d(np.unique(tris(11144, 13226)), np.arange(9409))]
-assert len(border) > 20, len(border)
-lip = 1 - smooth((near(N[SKIN_V], border) - 0.6) / 0.8)
-COL[SKIN_V] += (lin(168, 84, 84) - COL[SKIN_V]) * (0.9 * lip)[:, None]
-# Sobrancelhas: faixa em volta dos pontos 17–21 e 22–26 (ordem iBUG) do molde já embutido no app.
-buf = (ROOT / "frontend/src/assets/ict-face.bin").read_bytes()
-LM = json.loads(buf[4:4 + struct.unpack("<I", buf[:4])[0]])["landmarks"]
-for a, b in ((17, 22), (22, 27)):
-    line = np.concatenate([np.linspace(N[LM[i]], N[LM[i + 1]], 12) for i in range(a, b - 1)])
-    brow = 1 - smooth((near(N[SKIN_V], line) - 0.15) / 0.35)
-    COL[SKIN_V] += (lin(48, 33, 25) - COL[SKIN_V]) * (0.9 * brow)[:, None]
-# Um pouco de rubor nas bochechas e sombra na órbita.
+COL = np.tile(SKIN, (RAW, 1))
 for s in (-1, 1):
     eye = N[21451:23021].mean(axis=0) if s > 0 else N[23021:24591].mean(axis=0)
     cheek = eye + np.array([s * 1.0, -4.0, -0.5])
-    blush = np.exp(-(np.linalg.norm(N[SKIN_V] - cheek, axis=1) / 2.2) ** 2)
-    COL[SKIN_V] += (lin(214, 140, 128) - COL[SKIN_V]) * (0.35 * blush)[:, None]
-    shade = np.exp(-(np.linalg.norm(N[SKIN_V] - eye, axis=1) / 2.0) ** 2)
-    COL[SKIN_V] *= (1 - 0.18 * shade)[:, None]
-# Cavidade da boca escurece para o fundo; órbitas rosadas.
+    blush = np.exp(-(np.linalg.norm(N[:SKIN_V] - cheek, axis=1) / 2.2) ** 2)
+    COL[:SKIN_V] += (lin(214, 140, 128) - COL[:SKIN_V]) * (0.35 * blush)[:, None]
+    shade = np.exp(-(np.linalg.norm(N[:SKIN_V] - eye, axis=1) / 2.0) ** 2)
+    COL[:SKIN_V] *= (1 - 0.08 * shade)[:, None]
+nose = np.exp(-(np.linalg.norm(N[:SKIN_V] - N[LMK[30]], axis=1) / 1.6) ** 2)
+ears = smooth((np.abs(N[:SKIN_V, 0]) - 8.6) / 1.5) * (N[:SKIN_V, 1] < 8)
+COL[:SKIN_V] += (lin(216, 138, 124) - COL[:SKIN_V]) * (0.22 * nose + 0.3 * ears)[:, None]
+# A sombra puxa para o vermelho, como a luz que atravessa a pele.
+COL[:SKIN_V] *= (0.42 + 0.58 * OPEN[:, None]) ** np.array([0.8, 1.0, 1.05])
 z = N[11248:13294, 2]
 COL[11248:13294] = lin(120, 44, 48)[None, :] * (0.25 + 0.75 * smooth((z - z.min()) / (z.max() - z.min())))[:, None]
 COL[13294:14062] = lin(150, 88, 88)
@@ -173,58 +218,273 @@ COL[13294:14062] = lin(150, 88, 88)
 COL[:14062] /= SKIN
 COL[14062:17039] = lin(196, 98, 108)  # gengiva e língua
 COL[17039:21451] = lin(236, 230, 214)  # dentes
-IRIS_COL = np.ones((len(N), 3))
-iris_v = np.zeros(len(N), bool)
-for a in (21451, 23021):  # globos: esclera [a, a+770), disco da íris [a+770, a+1570)
-    # A esclera é uma esfera fechada que cobre o disco da íris (no ICT a córnea é translúcida):
-    # íris e pupila vão pintadas na própria esclera, pelo ângulo até o eixo do olho.
-    sclera, disc = N[a:a + 770], N[a + 770:a + 1570]
-    centre = sclera.mean(axis=0)
-    axis = disc.mean(axis=0) - centre
-    axis /= np.linalg.norm(axis)
-    v = sclera - centre
-    along = v @ axis
-    side = v - along[:, None] * axis
-    radial = 0.48 * np.linalg.norm(v, axis=1).mean()  # íris humana: quase metade do raio do globo
-    r = np.where(along > 0, np.linalg.norm(side, axis=1) / radial, 9)
-    fibre = 0.9 + 0.1 * np.cos(np.arctan2(side[:, 1], side[:, 0]) * 40)
-    white = lin(236, 232, 226)[None, :] * (1 - 0.25 * smooth((r - 1.6) / 1.2))[:, None]
-    # A íris é uma peça à parte, com a cor no material (trocável no app); na esclera, a borda
-    # da íris fica como o anel escuro do limbo.
-    ratio = np.repeat((fibre * (1 - 0.6 * smooth((r - 0.75) / 0.25)))[:, None], 3, axis=1)
-    ratio[r < 0.33] = 0.03
-    IRIS_COL[a:a + 770] = ratio
-    iris_v[a:a + 770] = r < 1
-    COL[a:a + 770] = np.where((r < 1)[:, None], lin(40, 34, 30)[None, :], white)
-    COL[a + 770:a + 1570] = lin(8, 6, 6)
-# Fora: fluido lacrimal, "eye blend" e oclusão (no ICT são peças para material translúcido).
-EYES = tris(21496, 24692)
-in_iris = iris_v[EYES].all(axis=1)
+COL[21451:] = 1
 
-# ── Cabelo: uma casca sobre o couro cabeludo; cada vértice herda as formas do vértice de origem ──
-SCALP = N[:11248]
-hairline = np.interp(SCALP[:, 2], HAIRLINE_Z, HAIRLINE_Y)
-above = (SCALP[:, 1] - hairline) * ((np.abs(SCALP[:, 0]) < EAR_X) | (SCALP[:, 1] > EAR_TOP))  # cm acima da linha do cabelo
-SKIN_T, SKIN_TT = tris(0, 11144), tris(0, 11144, faces_t)
+# ── Texturas ──
+
+
+def band(size, lo, hi):
+    """Ruído que se repete nas bordas, só com ondas entre `lo` e `hi` ciclos por lado."""
+    f = np.fft.fftfreq(size) * size
+    r = np.hypot(*np.meshgrid(f, f))
+    x = np.fft.ifft2(np.fft.fft2(rng.standard_normal((size, size))) * ((r >= lo) & (r <= hi))).real
+    return x / x.std()
+
+
+def streaks(size, lo, hi, across):
+    """Ruído esticado na vertical da imagem: fios, vincos."""
+    f = np.fft.fftfreq(size) * size
+    fx, fy = np.meshgrid(f, f)
+    x = np.fft.ifft2(np.fft.fft2(rng.standard_normal((size, size))) * ((np.abs(fx) > lo) & (np.abs(fx) < hi) & (np.abs(fy) < across))).real
+    return x / x.std()
+
+
+def encode(pixels, mode, jpeg=False):
+    out = io.BytesIO()
+    Image.fromarray(pixels, mode).save(out, "JPEG" if jpeg else "PNG", **({"quality": 90} if jpeg else {"optimize": True}))
+    return np.frombuffer(out.getvalue(), np.uint8)
+
+
+def normal_map(height):
+    gx = np.roll(height, -1, 1) - np.roll(height, 1, 1)
+    gy = np.roll(height, -1, 0) - np.roll(height, 1, 0)
+    n = np.dstack([-gx / gx.std(), -gy / gy.std(), np.full_like(height, 2.0)])
+    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    return encode(np.round((n * 0.5 + 0.5) * 255).astype(np.uint8), "RGB")
+
+
+PORES = normal_map(band(512, 30, 70) + 0.35 * band(512, 8, 16))  # poros finos + leve ondulação da pele
+
+# Rosto: as coordenadas de textura do ICT são uma planificação frontal limpa (ladrilho 0–1).
+# Pintamos em pixels: coluna = u·W, linha = v·W (o glTF lê assim, sem inverter).
+W = 2048
+vuv = np.zeros((FACE_V, 2))
+for f, t in zip(faces[P_FACE[0]:P_FACE[1]], faces_t[P_FACE[0]:P_FACE[1]]):
+    vuv[f] = VT[t]
+grid = np.stack(np.meshgrid((np.arange(512) + 0.5) / 512, (np.arange(512) + 0.5) / 512), axis=-1).reshape(-1, 2)
+where = LinearNDInterpolator(vuv, N[:FACE_V])(grid)
+gap = np.isnan(where[:, 0])
+where[gap] = NearestNDInterpolator(vuv, N[:FACE_V])(grid[gap])
+
+
+def enlarge(values):
+    return np.asarray(Image.fromarray(values.astype(np.float32), "F").resize((W, W), Image.BILINEAR))
+
+
+POS = np.dstack([enlarge(where[:, k].reshape(512, 512)) for k in range(3)])  # posição 3D (cm) de cada pixel da textura
+PX = lambda i: vuv[LMK[i]] * W  # noqa: E731  ponto iBUG em pixels
+
+
+def curve(points, closed, n=400):
+    tck, _ = splprep(np.array(points).T, s=0, per=closed, k=min(3, len(points) - 1))
+    return np.array(splev(np.linspace(0, 1, n), tck)).T
+
+
+def stamp(draw_fn, blur):
+    """Desenha em 2× e reduz: máscara suave de 0 a 1."""
+    big = Image.new("L", (2 * W, 2 * W), 0)
+    draw_fn(ImageDraw.Draw(big), 2)
+    return np.asarray(big.resize((W, W), Image.LANCZOS).filter(ImageFilter.GaussianBlur(blur)), float) / 255
+
+
+edge = np.minimum.reduce([*np.meshgrid(np.arange(W), np.arange(W)), *np.meshgrid(W - 1 - np.arange(W), W - 1 - np.arange(W))]) / W
+inside = smooth((edge - 0.01) / 0.06)[:, :, None]  # na borda a textura vira pele lisa, para emendar com a cabeça
+
+# Lábios: o contorno externo são os pontos 48–59; a cor acompanha o relevo esculpido.
+lips_outline = curve([PX(i) for i in range(48, 60)] + [PX(48)], True)
+LIPS = stamp(lambda d, k: d.polygon([tuple(p * k) for p in lips_outline], fill=255), 2.5)
+mouth_edge = N[np.intersect1d(np.unique(tris(11144, 13226)), np.arange(FACE_V))]
+SEAM = enlarge(near(POS[::4, ::4].reshape(-1, 3), mouth_edge).reshape(W // 4, W // 4))  # cm até a fenda da boca
+upper = POS[:, :, 1] > N[[LMK[48], LMK[54]], 1].mean()
+creases = streaks(W, 50, 220, 10)
+lip_tone = lin(170, 82, 84) / SKIN
+lip_colour = lip_tone[None, None, :] * (0.78 + 0.22 * smooth(SEAM / 0.45) - 0.03 * upper + 0.05 * np.clip(creases, -2, 2))[:, :, None]
+
+# Sobrancelhas: pelos desenhados um a um ao longo dos pontos 17–21 e 22–26.
+px_cm = np.linalg.norm(PX(26) - PX(22)) / np.linalg.norm(N[LMK[26]] - N[LMK[22]])
+
+
+def brow(d, k):
+    for ids in ((21, 20, 19, 18, 17), (22, 23, 24, 25, 26)):  # do nariz para a têmpora
+        path = curve([PX(i) for i in ids], False, 200)
+        for _ in range(800):
+            i = int(rng.integers(0, 196))
+            along = i / 196
+            tangent = path[i + 3] - path[i]
+            tangent /= np.linalg.norm(tangent)
+            up = np.array([-tangent[1], tangent[0]])
+            up *= 1 if up[1] > 0 else -1  # +v é para a testa
+            off = rng.uniform(-1, 1)
+            thick = px_cm * (0.42 - 0.26 * along) * (0.55 + 0.45 * min(1, along * 5))
+            start = path[i] + up * off * thick - up * 0.1 * px_cm
+            lift = np.radians(-off * 32 + 55 * max(0, 1 - along * 3.5))  # no começo os pelos sobem
+            way = tangent * np.cos(lift) + up * np.sin(lift)
+            end = start + way * px_cm * rng.uniform(0.28, 0.5) * (1 - 0.3 * along)
+            d.line([tuple(start * k), tuple(end * k)], fill=int(rng.uniform(190, 255)), width=4)
+
+
+BROWS = stamp(brow, 0.7)
+BROW_SHADE = np.asarray(Image.fromarray((BROWS * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(9)), float) / 255
+
+# Linha dos cílios: um traço escuro na borda das pálpebras (pontos 36–41 e 42–47).
+eye_lines = [curve([PX(i) for i in ids] + [PX(ids[0])], True) for ids in (range(36, 42), range(42, 48))]
+LINER = stamp(lambda d, k: [d.line([tuple(p * k) for p in line], fill=255, width=7) for line in eye_lines], 1.6)
+
+# Sardas e pintas, mais no nariz e nas maçãs.
+mid = np.exp(-((POS[:, :, 1] - N[LMK[30], 1]) / 3.0) ** 2) * (np.abs(POS[:, :, 0]) < 6.5)
+chance = (mid / mid.sum()).ravel()
+
+
+def freckle(d, k):
+    for at in rng.choice(W * W, 260, p=chance):
+        y, x = divmod(int(at), W)
+        r = rng.uniform(1.2, 3.2) * k
+        d.ellipse([x * k - r, y * k - r, x * k + r, y * k + r], fill=int(rng.uniform(60, 170)))
+
+
+SPOTS = stamp(freckle, 0.8)
+
+# Zonas de cor de retrato: testa mais amarela, queixo e buço mais frios; manchas pequenas de pigmento.
+high = smooth((POS[:, :, 1] - N[LMK[19], 1] - 0.5) / 3.0)[:, :, None]
+low = smooth((N[LMK[33], 1] - POS[:, :, 1]) / 3.0)[:, :, None]
+zones = 1 + high * np.array([0.02, 0.0, -0.05]) + low * np.array([-0.035, -0.02, 0.0])
+pigment = 1 - 0.02 * np.clip(band(W, 30, 90), -2, 2)[:, :, None] * np.array([0.3, 1.0, 1.1]) - 0.012 * np.clip(band(W, 4, 12), -2, 2)[:, :, None]
+face = 1 + ((zones * pigment) - 1) * inside
+face *= 1 - (0.30 * SPOTS)[:, :, None] * np.array([0.5, 1.0, 1.0])
+face += (lip_colour - face) * (0.92 * LIPS)[:, :, None]
+face *= 1 - (0.16 * BROW_SHADE)[:, :, None]
+face += (lin(46, 31, 24) / SKIN - face) * (0.9 * BROWS)[:, :, None]
+face *= 1 - (0.55 * LINER)[:, :, None]
+FACE = encode(srgb8(face * 0.97), "RGB", jpeg=True)
+
+# Brilho por região (canal G = aspereza): lábios úmidos, nariz e testa mais oleosos, pelos foscos.
+tzone = np.exp(-(POS[:, :, 0] / 2.6) ** 2) * smooth((POS[:, :, 1] - N[LMK[33], 1]) / 2.0)
+rough = 0.6 - 0.1 * tzone * inside[:, :, 0] - 0.28 * LIPS + 0.03 * LIPS * np.clip(creases, -2, 2) + 0.2 * BROWS + 0.03 * np.clip(band(W, 40, 120), -2, 2)
+GLOSS = encode(np.dstack([np.full((W, W), 255, np.uint8), np.round(255 * np.clip(rough, 0.05, 1)).astype(np.uint8), np.zeros((W, W), np.uint8)]), "RGB", jpeg=True)
+
+# Olhos: a esclera do ICT tem planificação polar (o centro da textura é o polo da frente).
+E = 1024
+SCLERA_T, SCLERA_TT = (np.vstack([tris(a, b, of) for a, b in P_SCLERA]) for of in (faces, faces_t))
+RHO = np.zeros(RAW)  # distância de cada vértice da esclera ao centro da textura
+RHO[SCLERA_T.ravel()] = np.linalg.norm(VT[SCLERA_TT.ravel()] - 0.5, axis=1)
+fits = []
+for a in EYE_V:
+    sclera = N[a:a + 770]
+    v = sclera - sclera.mean(axis=0)
+    axis = v[np.argmin(RHO[a:a + 770])]  # o polo: o vértice no centro da textura
+    angle = np.arccos(np.clip(v @ axis / np.linalg.norm(v, axis=1) / np.linalg.norm(axis), -1, 1))
+    fits.append(np.polyfit(angle[angle < 1], RHO[a:a + 770][angle < 1], 1)[0])
+    print("olho: eixo", (axis / np.linalg.norm(axis)).round(2), "textura por radiano", fits[-1].round(4))
+IRIS_RHO = float(np.mean(fits) * np.arcsin(0.48))  # íris humana: quase metade do raio do globo
+polar = RHO / IRIS_RHO  # em raios de íris (1 = borda da íris); geometria e textura medem igual
+yy, xx = np.mgrid[0:E, 0:E]
+radius = np.hypot(xx + 0.5 - E / 2, yy + 0.5 - E / 2) / E / IRIS_RHO  # em raios de íris
+white = np.tile(lin(238, 233, 228), (E, E, 1)) * (1 - 0.3 * smooth((radius - 1.8) / 2.5))[:, :, None]
+white[:, :, 1:] *= (1 - 0.1 * smooth((radius - 1.6) / 2.0))[:, :, None]  # para a borda, mais rosado
+
+
+def veins(d, k):
+    for _ in range(46):
+        angle, r = rng.uniform(0, 2 * np.pi), rng.uniform(2.6, 4.4)
+        points = []
+        for _ in range(int(rng.integers(14, 30))):
+            points.append(((E / 2 + np.cos(angle) * r * IRIS_RHO * E) * k, (E / 2 + np.sin(angle) * r * IRIS_RHO * E) * k))
+            angle += rng.normal(0, 0.05)
+            r -= rng.uniform(0.04, 0.1)
+        d.line(points, fill=int(rng.uniform(90, 230)), width=int(rng.integers(4, 9)))
+
+
+big = Image.new("L", (2 * E, 2 * E), 0)
+veins(ImageDraw.Draw(big), 2)
+VEINS = np.asarray(big.resize((E, E), Image.LANCZOS).filter(ImageFilter.GaussianBlur(0.6)), float) / 255
+VEINS *= smooth((radius - 1.25) / 0.8)
+white += (lin(176, 60, 54) - white) * (0.8 * VEINS)[:, :, None]
+limbus = smooth((1.12 - radius) / 0.16)
+white += (lin(46, 40, 38) - white) * limbus[:, :, None]
+EYEBALL = encode(srgb8(white), "RGB")
+
+# Íris: uma película sobre a esclera, com a cor no material (trocável no app). A textura é quase
+# branca (fibras, anel claro perto da pupila, borda escura) e a pupila é preta.
+I = 512
+yy, xx = np.mgrid[0:I, 0:I]
+ir = np.hypot(xx + 0.5 - I / 2, yy + 0.5 - I / 2) / (I / 2) / 0.9  # 1 = borda da íris (a 90% da textura)
+theta = np.arctan2(yy + 0.5 - I / 2, xx + 0.5 - I / 2)
+ring = streaks(1024, 30, 300, 3)  # varia depressa no ângulo, devagar no raio
+fibres = ring[np.clip((ir * 400).astype(int), 0, 1023), ((theta + np.pi) / (2 * np.pi) * 1023).astype(int)]
+value = 0.7 + 0.24 * np.clip(fibres, -2, 2)
+collar = np.exp(-((ir - 0.4) / 0.09) ** 2)
+tint = value[:, :, None] * (1 + collar[:, :, None] * np.array([0.25, 0.12, -0.2]))
+tint *= (1 - 0.72 * smooth((ir - 0.78) / 0.22))[:, :, None]
+tint *= smooth((ir - 0.27) / 0.035)[:, :, None]  # pupila
+IRIS_TEX = encode(np.dstack([srgb8(tint), np.round(255 * smooth((1.03 - ir) / 0.06)).astype(np.uint8)]), "RGBA")
+
+# Cabelo e cílios.
+strands = streaks(512, 25, 90, 4)
+STRANDS = normal_map(strands)
+lit = np.clip(0.8 + 0.12 * strands, 0.5, 1)
+HAIR = encode(np.round(255 * np.dstack([lit, lit, lit, np.clip(0.78 + 0.16 * strands, 0.5, 1)])).astype(np.uint8), "RGBA")
+big = Image.new("L", (2048, 512), 0)
+pen = ImageDraw.Draw(big)
+for i in range(64):
+    x = (i + rng.random()) / 64 * 2048
+    tip, lean = 512 * (0.55 + 0.45 * rng.random()), 70 * (rng.random() - 0.5)
+    for wrap in (-2048, 0, 2048):
+        pen.polygon([(x - 7 + wrap, 0), (x + 7 + wrap, 0), (x + lean + wrap, tip)], fill=255)
+LASHES = encode(np.dstack([np.full((128, 512, 3), 255, np.uint8), np.asarray(big.resize((512, 128), Image.LANCZOS))]), "RGBA")
+IMAGES = {"pores": (PORES, "png"), "face": (FACE, "jpeg"), "gloss": (GLOSS, "jpeg"), "eyeball": (EYEBALL, "png"),
+          "iris": (IRIS_TEX, "png"), "strands": (STRANDS, "png"), "hair": (HAIR, "png"), "lashes": (LASHES, "png")}
+print("texturas, kB:", {k: len(v[0]) // 1000 for k, v in IMAGES.items()})
+
+# ── Peças que nascem de outras: cada vértice novo herda formas e normais do vértice de origem ──
+
+
+def grow(src, lift):
+    """Copia os vértices `src`, afastados `lift` cm pela normal; devolve o mapa antigo → novo."""
+    global N, NORMAL
+    new = np.full(len(N), -1)
+    new[src] = np.arange(len(N), len(N) + len(src))
+    N = np.vstack([N, N[src] + NORMAL[src] * np.reshape(lift, (-1, 1))])
+    NORMAL = np.vstack([NORMAL, NORMAL[src]])
+    for n in NAMES:
+        shapes[n] = np.vstack([shapes[n], shapes[n][src]])
+        nshapes[n] = np.vstack([nshapes[n], nshapes[n][src]])
+    return new
+
+
+# Cabelo: uma casca sobre o couro cabeludo. Linha do cabelo: altura mínima (cm) em função da
+# profundidade z, da nuca à testa; as orelhas ficam de fora.
+HAIRLINE_Z, HAIRLINE_Y = [-10, -4, -2, 2.4, 4, 5.5, 7.5, 13], [-4, -4, 5.5, 5.5, 4.5, 8.5, 10.3, 11.5]
+EAR_X, EAR_TOP, HAIR_CM = 9.6, 7.0, 1.0
+SCALP = N[:SKIN_V]
+above = (SCALP[:, 1] - np.interp(SCALP[:, 2], HAIRLINE_Z, HAIRLINE_Y)) * ((np.abs(SCALP[:, 0]) < EAR_X) | (SCALP[:, 1] > EAR_TOP))
+SKIN_T, SKIN_TT = tris(0, P_HEAD[1]), tris(0, P_HEAD[1], faces_t)
 haired = (above[SKIN_T] > 0).any(axis=1)
 src = np.unique(SKIN_T[haired])
-new = np.full(11248, -1)
-new[src] = np.arange(len(N), len(N) + len(src))
-N = np.vstack([N, SCALP[src] + NORMAL[src] * (0.03 + HAIR_CM * smooth(above[src] / 1.5))[:, None]])
-NORMAL = np.vstack([NORMAL, NORMAL[src]])
+to_hair = grow(src, 0.03 + HAIR_CM * smooth(above[src] / 1.5))
 # A franja: o material corta onde (alfa do vértice × alfa dos fios) < 0,5, então a borda sai em fios
 # e não no serrilhado dos triângulos.
-HAIR_COL = np.ones((len(N), 4))
-HAIR_COL[new[src], 3] = np.clip(0.5 + 0.5 * above[src], 0, 1)
-COL = np.vstack([COL, np.ones((len(src), 3))])
-IRIS_COL = np.vstack([IRIS_COL, np.ones((len(src), 3))])
-for n in NAMES:
-    shapes[n] = np.vstack([shapes[n], shapes[n][src]])
+hair_alpha = np.clip(0.5 + 0.5 * above[src], 0, 1)
 
-# ── Cílios: as 6 tiras de cada olho, com a textura de fios atravessada da raiz à ponta ──
+# Película da íris.
+on_iris = (polar[SCLERA_T] < 1.25).any(axis=1)
+src_iris = np.unique(SCLERA_T[on_iris])
+to_iris = grow(src_iris, 0.004)
+
+# Sombra da pálpebra sobre o olho: a peça de oclusão do ICT, preta, opaca na borda e sumindo para o meio.
+SHADOW_T = tris(*P_SHADOW)
+count = {}
+for t in SHADOW_T:
+    for i in range(3):
+        key = tuple(sorted((int(weld[t[i]]), int(weld[t[i - 1]]))))
+        count[key] = count.get(key, 0) + 1
+rim = np.unique([k for k, c in count.items() if c == 1])
+shadow_v = np.unique(SHADOW_T)
+depth = near(N[shadow_v], N[:RAW][np.isin(weld, rim)])
+shadow_alpha = 0.62 * (1 - smooth(depth / (0.55 * depth.max())))
+
+# Cílios: as 6 tiras de cada olho, com a textura de fios atravessada da raiz à ponta.
 UV = VT.copy()
-COL[25351:26719] = 1
-for (a, b), eye in (((25304, 25844), N[21451:22221].mean(axis=0)), ((25844, 26384), N[23021:23791].mean(axis=0))):
+for (a, b), eye in zip(P_LASHES, (N[21451:22221].mean(axis=0), N[23021:23791].mean(axis=0))):
     root = {}
 
     def find(x):
@@ -249,69 +509,43 @@ for (a, b), eye in (((25304, 25844), N[21451:22221].mean(axis=0)), ((25844, 2638
             across = 1 - across  # a raiz é a borda mais perto do globo
         UV[t] = np.stack([(along - along.min()) / (along.max() - along.min()), across], axis=1)
 
-# ── Texturas, feitas aqui mesmo (o ICT-FaceKit não traz nenhuma) ──
-rng = np.random.default_rng(7)
+# Cores finais, já com os vértices novos.
+RGB = np.ones((len(N), 3))
+RGB[:RAW] = COL
+RGBA = np.ones((len(N), 4))
+RGBA[to_hair[src], 3] = hair_alpha
+BLACK = np.zeros((len(N), 4))
+BLACK[shadow_v, 3] = shadow_alpha
+
+# ── Materiais ──
+TEX = {k: i for i, k in enumerate(IMAGES)}
+# Brilho aveludado nas bordas do rosto, que a pele tem e o plástico não.
+SHEEN = {"KHR_materials_sheen": {"sheenColorFactor": [0.32, 0.16, 0.12], "sheenRoughnessFactor": 0.5}}
+WET = {"KHR_materials_clearcoat": {"clearcoatFactor": 1.0, "clearcoatRoughnessFactor": 0.03}}
 
 
-def band(size, lo, hi):
-    """Ruído que se repete nas bordas, só com ondas entre `lo` e `hi` ciclos por lado."""
-    f = np.fft.fftfreq(size) * size
-    r = np.hypot(*np.meshgrid(f, f))
-    x = np.fft.ifft2(np.fft.fft2(rng.standard_normal((size, size))) * ((r >= lo) & (r <= hi))).real
-    return x / x.std()
+def tiled(name, times, **kw):
+    return {"index": TEX[name], "extensions": {"KHR_texture_transform": {"scale": [times, times]}}, **kw}
 
 
-def png(pixels, mode):
-    out = io.BytesIO()
-    Image.fromarray(pixels, mode).save(out, "PNG", optimize=True)
-    return np.frombuffer(out.getvalue(), np.uint8)
-
-
-def normal_map(height):
-    gx = np.roll(height, -1, 1) - np.roll(height, 1, 1)
-    gy = np.roll(height, -1, 0) - np.roll(height, 1, 0)
-    n = np.dstack([-gx / gx.std(), -gy / gy.std(), np.full_like(height, 2.0)])
-    n /= np.linalg.norm(n, axis=2, keepdims=True)
-    return png(np.round((n * 0.5 + 0.5) * 255).astype(np.uint8), "RGB")
-
-
-PORES = normal_map(band(512, 30, 70) + 0.35 * band(512, 8, 16))  # poros finos + leve ondulação da pele
-# Fios: ruído esticado numa direção (as coordenadas de textura da cabeça correm de cima para baixo).
-f = np.fft.fftfreq(512) * 512
-fx, fy = np.meshgrid(f, f)
-strands = np.fft.ifft2(np.fft.fft2(rng.standard_normal((512, 512))) * ((np.abs(fx) > 25) & (np.abs(fx) < 90) & (np.abs(fy) < 4))).real
-strands /= strands.std()
-STRANDS = normal_map(strands)
-lit = np.clip(0.8 + 0.12 * strands, 0.5, 1)
-HAIR = png(np.round(255 * np.dstack([lit, lit, lit, np.clip(0.78 + 0.16 * strands, 0.5, 1)])).astype(np.uint8), "RGBA")
-blotch = np.clip(band(256, 8, 24), -2, 2)[:, :, None]
-MOTTLE = png(np.round(255 * (0.94 - 0.022 * blotch * np.array([0.3, 1.0, 1.1]))).astype(np.uint8), "RGB")
-big = Image.new("L", (2048, 512), 0)
-pen = ImageDraw.Draw(big)
-for i in range(64):
-    x = (i + rng.random()) / 64 * 2048
-    tip, lean = 512 * (0.55 + 0.45 * rng.random()), 70 * (rng.random() - 0.5)
-    for wrap in (-2048, 0, 2048):
-        pen.polygon([(x - 7 + wrap, 0), (x + 7 + wrap, 0), (x + lean + wrap, tip)], fill=255)
-alpha = np.asarray(big.resize((512, 128), Image.LANCZOS))
-LASHES = png(np.dstack([np.full((128, 512, 3), 255, np.uint8), alpha]), "RGBA")
-IMAGES = [PORES, MOTTLE, LASHES, STRANDS, HAIR]
-
-
-def tiled(index, times, **kw):
-    return {"index": index, "extensions": {"KHR_texture_transform": {"scale": [times, times]}}, **kw}
-
-
+# A película da íris usa as coordenadas da esclera, ampliadas para a íris encher a textura.
+zoom = 0.45 / IRIS_RHO
+iris_map = {"index": len(IMAGES), "extensions": {"KHR_texture_transform": {"scale": [zoom, zoom], "offset": [0.5 - 0.5 * zoom, 0.5 - 0.5 * zoom]}}}
 PARTS = [
-    dict(name="pele", T=tris(0, 14034), TT=tris(0, 14034, faces_t), rough=0.55, col=COL, base=SKIN.tolist(),
-         colour=tiled(1, 3), normal=tiled(0, 6, scale=0.3)),
-    dict(name="boca", T=tris(14034, 21496), rough=0.35, col=COL),
-    dict(name="olhos", T=EYES[~in_iris], rough=0.12, col=COL),
-    dict(name="rm_iris", T=EYES[in_iris], rough=0.12, col=IRIS_COL, base=IRIS.tolist()),
-    dict(name="rm_cabelo", T=new[SKIN_T[haired]], TT=SKIN_TT[haired], rough=0.5, col=HAIR_COL, base=lin(52, 33, 22).tolist(),
-         colour=tiled(4, 3), normal=tiled(3, 3, scale=1.0), cut=True),
-    dict(name="rm_cilios", T=tris(25304, 26384), TT=tris(25304, 26384, faces_t), rough=0.6, col=COL,
-         base=[0.012, 0.009, 0.007], colour={"index": 2}, blend=True),
+    dict(name="pele", T=tris(*P_FACE), TT=tris(*P_FACE, faces_t), col=RGB, base=SKIN.tolist(), rough=1.0,
+         colour={"index": TEX["face"]}, gloss={"index": TEX["gloss"]}, normal=tiled("pores", 9, scale=0.2), ext=SHEEN),
+    dict(name="rm_pele", T=tris(P_HEAD[0], P_SOCKETS[1]), TT=tris(P_HEAD[0], P_SOCKETS[1], faces_t), col=RGB, base=SKIN.tolist(),
+         rough=0.6, normal=tiled("pores", 9, scale=0.2), ext=SHEEN),
+    dict(name="boca", T=tris(*P_MOUTH), col=RGB, rough=0.3, ext={"KHR_materials_clearcoat": {"clearcoatFactor": 0.7, "clearcoatRoughnessFactor": 0.12}}),
+    dict(name="olhos", T=SCLERA_T, TT=SCLERA_TT, col=RGB, rough=0.3, colour={"index": TEX["eyeball"]}, ext=WET),
+    dict(name="rm_cabelo", T=to_hair[SKIN_T[haired]], TT=SKIN_TT[haired], col=RGBA, base=lin(52, 33, 22).tolist(), rough=0.5,
+         colour=tiled("hair", 3), normal=tiled("strands", 3, scale=1.0), mode="MASK"),
+    # As peças translúcidas são desenhadas nesta ordem: íris, sombra por cima, cílios por último.
+    dict(name="rm_iris", T=to_iris[SCLERA_T[on_iris]], TT=SCLERA_TT[on_iris], col=RGB, base=IRIS.tolist(), rough=0.3,
+         colour=iris_map, ext=WET, mode="BLEND"),
+    dict(name="rm_sombra", T=SHADOW_T, col=BLACK, rough=1.0, mode="BLEND"),
+    dict(name="rm_cilios", T=np.vstack([tris(a, b) for a, b in P_LASHES]), TT=np.vstack([tris(a, b, faces_t) for a, b in P_LASHES]),
+         col=RGB, base=[0.012, 0.009, 0.007], rough=0.6, colour={"index": len(IMAGES) + 1}, mode="BLEND", both=True),
 ]
 
 # ── glTF ──
@@ -331,15 +565,32 @@ def accessor(**kw):
     return len(accessors) - 1
 
 
+def delta(d, kind, steps):
+    """Deslocamento de um morph como inteiros normalizados (KHR_mesh_quantization), só onde não é zero."""
+    q = np.round(np.clip(d, -1, 1) * steps).astype(kind)
+    moved = np.flatnonzero(np.abs(q).max(axis=1) > 0)
+    acc = {"componentType": 5122 if kind is np.int16 else 5120, "normalized": True, "count": len(q), "type": "VEC3"}
+    if len(moved):
+        wide = len(q) > 65535
+        acc["sparse"] = {
+            "count": len(moved),
+            "indices": {"bufferView": view(moved.astype(np.uint32 if wide else np.uint16)), "componentType": 5125 if wide else 5123},
+            "values": {"bufferView": view(q[moved])},
+        }
+    if kind is np.int16:
+        acc["min"], acc["max"] = (q.min(axis=0) / steps).tolist(), (q.max(axis=0) / steps).tolist()
+    return accessor(**acc)
+
+
 for p in PARTS:
     T = p["T"]
+    assert T.min() >= 0, p["name"]
     if "TT" in p:  # um vértice por par (posição, coordenada de textura): as emendas repetem a posição
         key, inv = np.unique(T.astype(np.int64) * len(UV) + p["TT"], return_inverse=True)
-        used, I = key // len(UV), inv.reshape(T.shape)
+        used = key // len(UV)
     else:
         used, inv = np.unique(T, return_inverse=True)
-        I = inv.reshape(T.shape)
-    I = I.astype(np.uint16 if len(used) < 65536 else np.uint32)
+    order = inv.reshape(T.shape).astype(np.uint16 if len(used) < 65536 else np.uint32)
     xyz = (N[used] * CM).astype(np.float32)
     attrs = {
         "POSITION": accessor(bufferView=view(xyz, 34962), componentType=5126, count=len(used), type="VEC3",
@@ -350,46 +601,44 @@ for p in PARTS:
     }
     if "TT" in p:
         attrs["TEXCOORD_0"] = accessor(bufferView=view(UV[key % len(UV)].astype(np.float32), 34962), componentType=5126, count=len(used), type="VEC2")
-    targets = []
-    for n in NAMES:
-        # Inteiros de 16 bits normalizados (KHR_mesh_quantization): passo de 30 µm, metade do tamanho.
-        d = np.round(shapes[n][used] * CM * 32767).astype(np.int16)
-        moved = np.flatnonzero(np.abs(d).max(axis=1) > 0)
-        acc = {"componentType": 5122, "normalized": True, "count": len(used), "type": "VEC3", "min": [0.0, 0.0, 0.0], "max": [0.0, 0.0, 0.0]}
-        if len(moved):
-            wide = len(used) > 65535
-            acc["sparse"] = {
-                "count": len(moved),
-                "indices": {"bufferView": view(moved.astype(np.uint32 if wide else np.uint16)), "componentType": 5125 if wide else 5123},
-                "values": {"bufferView": view(d[moved])},
-            }
-            acc["min"], acc["max"] = (d.min(axis=0) / 32767).tolist(), (d.max(axis=0) / 32767).tolist()
-        targets.append({"POSITION": accessor(**acc)})
+    # Posição: passo de 30 µm (16 bits). Normal: passo de 1/127 (8 bits), só onde vira mais de 2 graus.
+    targets = [{"POSITION": delta(shapes[n][used] * CM, np.int16, 32767),
+                "NORMAL": delta(np.where(np.abs(nshapes[n][used]).max(axis=1, keepdims=True) > 0.035, nshapes[n][used], 0), np.int8, 127)} for n in NAMES]
     pbr = {"baseColorFactor": p.get("base", [1.0, 1.0, 1.0]) + [1.0], "metallicFactor": 0, "roughnessFactor": p["rough"]}
     if "colour" in p:
         pbr["baseColorTexture"] = p["colour"]
+    if "gloss" in p:
+        pbr["metallicRoughnessTexture"] = p["gloss"]
     materials.append({
         "name": p["name"], "pbrMetallicRoughness": pbr,
         **({"normalTexture": p["normal"]} if "normal" in p else {}),
-        **({"alphaMode": "BLEND", "doubleSided": True} if p.get("blend") else {}),
-        **({"alphaMode": "MASK", "alphaCutoff": 0.5} if p.get("cut") else {}),
+        **({"extensions": p["ext"]} if "ext" in p else {}),
+        **({"alphaMode": p["mode"]} if "mode" in p else {}),
+        **({"alphaCutoff": 0.5} if p.get("mode") == "MASK" else {}),
+        **({"doubleSided": True} if p.get("both") else {}),
     })
     prims.append({
         "attributes": attrs, "targets": targets, "material": len(materials) - 1,
-        "indices": accessor(bufferView=view(I, 34963), componentType=5123 if I.dtype == np.uint16 else 5125, count=I.size, type="SCALAR"),
+        "indices": accessor(bufferView=view(order, 34963), componentType=5123 if order.dtype == np.uint16 else 5125, count=order.size, type="SCALAR"),
     })
 
-images = [{"bufferView": view(i), "mimeType": "image/png"} for i in IMAGES]
+images = [{"bufferView": view(data), "mimeType": f"image/{kind}"} for data, kind in IMAGES.values()]
 blob = b"".join(chunks)
 gltf = {
     "asset": {"version": "2.0", "generator": "Gerador3D build-model-head.py",
               "copyright": "Geometria e expressões: ICT-FaceKit, USC Institute for Creative Technologies, licença MIT"},
-    "extensionsUsed": ["KHR_mesh_quantization", "KHR_texture_transform"], "extensionsRequired": ["KHR_mesh_quantization"],
+    "extensionsUsed": ["KHR_mesh_quantization", "KHR_texture_transform", "KHR_materials_sheen", "KHR_materials_clearcoat"],
+    "extensionsRequired": ["KHR_mesh_quantization"],
     # Enquadramento: é um busto, então o app o mostra um pouco menor e mais baixo (cabe o cabelo).
-    "scene": 0, "scenes": [{"nodes": [0], "extras": {"fit": 1.25, "lift": -0.13}}], "nodes": [{"mesh": 0, "name": "RostoModelo"}],
+    "scene": 0, "scenes": [{"nodes": [0], "extras": {"fit": 1.25, "lift": -0.13}}],
+    "nodes": [{"mesh": 0, "name": "RostoModelo"}],
     "meshes": [{"name": "RostoModelo", "primitives": prims, "weights": [0.0] * len(NAMES), "extras": {"targetNames": NAMES}}],
-    "materials": materials, "images": images, "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
-    "textures": [{"source": i, "sampler": 0} for i in range(len(images))], "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(blob)}],
+    "materials": materials, "images": images,
+    # 0: repete (ladrilhos e rosto); 1: não repete (película da íris e cílios: a borda transparente não pode emendar na oposta).
+    "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497},
+                 {"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}],
+    "textures": [{"source": i, "sampler": 0} for i in range(len(images))] + [{"source": TEX[k], "sampler": 1} for k in ("iris", "lashes")],
+    "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(blob)}],
 }
 js = json.dumps(gltf, separators=(",", ":")).encode()
 js += b" " * (-len(js) % 4)
@@ -398,6 +647,5 @@ with open(OUT, "wb") as f:
     f.write(struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(js) + 8 + len(blob)))
     f.write(struct.pack("<I4s", len(js), b"JSON") + js)
     f.write(struct.pack("<I4s", len(blob), b"BIN\0") + blob)
-assert MOTTLE is not None and np.isfinite(N).all() and np.isfinite(COL).all() and np.isfinite(NORMAL).all()
+assert np.isfinite(N).all() and np.isfinite(RGB).all() and np.isfinite(NORMAL).all() and np.isfinite(face).all()
 print(OUT, f"{OUT.stat().st_size / 1e6:.1f} MB", len(NAMES), "formas", [(p["name"], len(np.unique(p["T"]))) for p in PARTS])
-print("controles de formato, maior deslocamento em cm:", [round(float(np.abs(shapes[f"id{i}"]).max()), 2) for i in range(IDENT)])

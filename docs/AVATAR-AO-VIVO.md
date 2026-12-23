@@ -367,13 +367,13 @@ adivinhar pela forma) e arranjar um modelo de ave para testar, porque não há n
 **Rosto modelo humano: primeira versão feita (2026-12-23).** Em vez de esperar cabeças
 texturizadas de licença livre, o rosto modelo é a própria cabeça do ICT-FaceKit (USC, MIT), a
 mesma que já servia de molde para o rig. `scripts/build-model-head.py` grava
-`frontend/public/models/rosto-modelo.glb` (8,8 MB, 28 mil vértices): pele com cabeça e pescoço,
+`frontend/public/models/rosto-modelo.glb` (10,7 MB, 28 mil vértices): pele com cabeça e pescoço,
 cavidade da boca, gengiva, língua, dentes e globos oculares, com as **51 expressões de fábrica**
 em todas as partes (acessores esparsos). Não passa pelo rig: os morphs já vêm com os nomes que o
 driver ao vivo procura, então não há erro de transferência nem corte. No Studio é o botão "Rosto
 humano modelo"; por ser arquivo do próprio app, o `/obs` abre igual. Conferido com a câmera
 simulada: sorriso com dentes, piscar, olhar, boca aberta, sobrancelha e nariz no Studio e no
-`/obs`. O site e o instalador ficam 8,8 MB maiores.
+`/obs`. O site e o instalador ficam 10,7 MB maiores.
 
 **Pele, cílios e cabelo (2026-12-23).** O ICT-FaceKit não traz nenhuma textura; as daqui são
 feitas pelo próprio script (ruído que se repete nas bordas) e embutidas no arquivo. Pele: cor por
@@ -389,6 +389,33 @@ O que fica aquém, com clareza: não há foto nem escaneamento de pele, então d
 um boneco bem acabado, não uma pessoa; sem espalhamento de luz na pele; um só corte de cabelo
 (curto, penteado para trás, com a lateral alta) e ele é uma casca, não fios; as sobrancelhas são
 pintadas e não seguem a cor do cabelo; falta `tongueOut` (o ICT não tem); sem barba.
+
+**Rodada de qualidade (2026-12-23, tarde).** O que mudou no arquivo, tudo feito pelo script e
+embutido (o app só ganhou uma linha, a cor de pele em `rm_pele`):
+- *Textura do rosto* (2048, JPEG): pintada nas coordenadas de textura do ICT, que no rosto são uma
+  planificação frontal limpa. Cada pixel sabe sua posição 3D (interpolação dos vértices), então
+  lábios saem do contorno dos pontos 48–59 com vincos e mais escuros junto à fenda, sobrancelhas
+  são 800 pelos desenhados um a um ao longo dos pontos 17–26, há linha dos cílios (36–47), sardas
+  e zonas de cor. Na borda a textura vira pele lisa para emendar com cabeça e pescoço, que são
+  outro material (`rm_pele`) sem essa textura. Mapa de brilho: lábio úmido, nariz e testa oleosos.
+- *Sombra de reentrâncias*: 48 raios por vértice da pele (trimesh + embree), no máximo entre
+  boca fechada e aberta, gravada na cor do vértice. O app não tem oclusão ambiente.
+- *Olhos*: esclera com textura polar (veias, borda rosada, anel escuro em volta da íris); a íris é
+  uma película transparente 0,04 mm acima (`rm_iris`, cor trocável) com fibras, anel claro perto
+  da pupila e pupila preta; verniz (`KHR_materials_clearcoat`) para o brilho úmido; a peça de
+  oclusão do ICT entrou como sombra preta com transparência (`rm_sombra`), opaca junto à pálpebra.
+- *Pele e boca*: `KHR_materials_sheen` na pele (brilho aveludado na borda), verniz em dentes,
+  gengiva e língua.
+- *Normais por expressão*: cada forma leva também o deslocamento das normais (8 bits, esparso),
+  então a luz marca o sulco do sorriso e a bochecha cheia. Antes a luz era a do rosto parado.
+Conferido em closes no Studio (câmera simulada) e Studio = `/obs` pelo link. Não medido: custo
+por quadro das normais por expressão e dos materiais com verniz (o shader fica mais pesado); sem
+medição em máquina real não se afirma que a fluidez ficou igual.
+Continua aquém: nenhuma foto ou escaneamento (os poros são ruído, não poros de verdade); a luz
+não atravessa a pele (orelha e narina não avermelham contra a luz); a iluminação do app é
+simples, sem ambiente refletido, e é ela que hoje mais limita o realismo, mas mexer nela muda
+todos os avatares; sobrancelha pintada no rosto não segue a cor do cabelo nem o controle de
+altura além do que a pele estica; cabelo ainda é casca; as veias do olho só aparecem de muito perto.
 
 **Construtor de rosto (2026-12-23).** Os 100 modos de identidade do ICT-FaceKit são componentes
 estatísticas misturadas (um modo mexe em crânio, pescoço e queixo ao mesmo tempo). O script mede

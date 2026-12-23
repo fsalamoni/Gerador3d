@@ -49,6 +49,10 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
 - **Rosto humano modelo:** novo botão no Studio. É a cabeça humana do ICT-FaceKit (USC, MIT)
   com as 51 expressões de fábrica, dentes, língua e olhos; funciona na hora, sem montar nada, no
   Studio e no OBS. Pele com relevo de poros, cílios e cabelo curto.
+- **Rosto modelo de perto:** o rosto ganhou textura própria (lábios com vincos, sobrancelha em
+  pelos, linha dos cílios, sardas, brilho por região), sombra nas reentrâncias (narinas, orelhas,
+  canto dos olhos), olho com íris em fibras, veias, brilho úmido e a sombra da pálpebra, e a luz
+  acompanha cada expressão. Tudo pintado pelo script, sem foto: de perto ainda não é pele filmada.
 - **Construtor de rosto:** sob o rosto modelo, "Sortear rosto", 16 controles com nome (largura do
   rosto, mandíbula, queixo, nariz, boca, lábios, olhos, testa, pescoço), cor da pele, dos olhos e
   do cabelo. Depois de mexer, copie o link do OBS de novo (o rosto viaja no link).
