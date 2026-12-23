@@ -169,7 +169,7 @@ Esse rig é outro e não usa a cabeça de referência:
 - a mandíbula gira em dobradiça na linha dos cantos; lábio de cima, rosnar, sorriso e os
   outros movimentos da boca são deformações em volta dessa linha;
 - fabrica céu da boca, assoalho, dentes em cone (com presas) e língua;
-- acha o globo ocular esculpido e fabrica uma pálpebra de cima que desce sobre ele, com a cor
+- acha o globo ocular esculpido e fabrica duas pálpebras (a de cima desce uns dois terços do caminho e a de baixo sobe o resto) sobre ele, com a cor
   média da pele em volta;
 - sobrancelhas sobem e descem por deformação;
 - olhar: a superfície do globo esculpido gira em torno do centro (até 20°), inteira no meio da
@@ -178,7 +178,7 @@ Esse rig é outro e não usa a cabeça de referência:
 São 36 formas ARKit, não 52. Montou em cerca de 3 s no kobold reduzido, sem NaN. Se o globo
 esculpido não é encontrado, o modelo segue o caminho da cabeça de referência (é o caso dos
 focinhos sintéticos, que montam igual a antes). Limites: o olhar é curto (20°) e é
-deformação da pele do globo, não um globo separado; só há pálpebra de cima e ela é lisa, de uma cor só; os dentes são genéricos e
+deformação da pele do globo, não um globo separado; as pálpebras são lisas, de uma cor só; os dentes são genéricos e
 não seguem os dentes esculpidos, se houver; a língua é uma faixa simples; o kobold exportado tem 90 MB
 (.glb) e 93 MB (.vrm), 3 malhas, 36 formas, sem NaN ao reler; não foi montado pela tela do
 Studio, só pela mesma função (`applyRecipe`). Testado em **um** modelo real (o kobold do dono). Bico não

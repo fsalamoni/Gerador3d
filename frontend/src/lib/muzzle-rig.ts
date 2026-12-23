@@ -388,7 +388,7 @@ export function buildMuzzleRig(
       [`eyeLookUp${eye.name}`, gaze(eye, eye.b)], [`eyeLookDown${eye.name}`, gaze(eye, neg(eye.b))])
   }
 
-  /** Pálpebra de cima: uma casca sobre o globo que desce da margem de cima até fechar. */
+  /** Pálpebras: duas cascas sobre o globo; a de cima desce a maior parte, a de baixo sobe o resto. */
   function buildLids(): THREE.Mesh {
     const [ROWS, COLS] = [6, 14]
     const at: number[] = []
@@ -401,16 +401,19 @@ export function buildMuzzleRig(
       const Rl = eye.R * Math.min(1.16, 1.04 / Math.cos(gap / 2))
       const spot = (az: number, el: number): V3 => [0, 1, 2].map((k) =>
         eye.c[k] + Rl * (Math.cos(el) * (Math.cos(az) * eye.n[k] + Math.sin(az) * eye.a[k]) + Math.sin(el) * eye.b[k])) as V3
-      const base = at.length / 3
+      const base0 = at.length / 3
       const move: number[] = []
+      // [margem de onde sai, fração do caminho que percorre (negativa: sobe)]
+      for (const [edge, share] of [[eye.top + 0.06, 0.72], [eye.bottom - 0.06, -0.33]]) {
+      const base = at.length / 3
       for (let j = 0; j <= ROWS; j++) {
         for (let k = 0; k <= COLS; k++) {
           const f = k / COLS
           const az = eye.az[0] - 0.25 + (eye.az[1] - eye.az[0] + 0.5) * f
           // Lente: nos cantos do olho a pálpebra quase não anda.
           const travel = (gap + 0.25) * (1 - 0.9 * (2 * f - 1) ** 6)
-          const open = spot(az, eye.top + 0.06)
-          const closed = spot(az, eye.top + 0.06 - (travel * j) / ROWS)
+          const open = spot(az, edge)
+          const closed = spot(az, edge - (share * travel * j) / ROWS)
           at.push(...open)
           move.push(closed[0] - open[0], closed[1] - open[1], closed[2] - open[2])
         }
@@ -421,14 +424,15 @@ export function buildMuzzleRig(
       }
       // A frente dos triângulos tem de ficar para fora do globo (a pele costuma ter uma face só).
       const mid = COLS + 1 + (COLS >> 1)
-      const [p0, p1, p2] = [mid, mid + COLS + 1, mid + 1].map((q) => [0, 1, 2].map((k) => at[(base + q) * 3 + k] + move[q * 3 + k]))
+      const [p0, p1, p2] = [mid, mid + COLS + 1, mid + 1].map((q) => [0, 1, 2].map((k) => at[(base + q) * 3 + k] + move[(base - base0 + q) * 3 + k]))
       const e1 = [0, 1, 2].map((k) => p1[k] - p0[k])
       const e2 = [0, 1, 2].map((k) => p2[k] - p0[k])
       const face = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]
       const outward = face[0] * eye.n[0] + face[1] * eye.n[1] + face[2] * eye.n[2] > 0
       if (outward === m.mirrored) for (let t = index.length - ROWS * COLS * 6; t < index.length; t += 3) [index[t + 1], index[t + 2]] = [index[t + 2], index[t + 1]]
+      }
       const full = new Array<number>(0)
-      full.length = base * 3
+      full.length = base0 * 3
       full.fill(0)
       shut.set(eye.name, [...full, ...move])
     }
@@ -441,7 +445,7 @@ export function buildMuzzleRig(
     // A normal vale para a pálpebra fechada (aberta ela não tem área): aponta para fora do globo.
     const normal = new Float32Array(count * 3)
     eyes.forEach((eye, e) => {
-      const per = (ROWS + 1) * (COLS + 1)
+      const per = 2 * (ROWS + 1) * (COLS + 1)
       for (let i = e * per; i < (e + 1) * per; i++) {
         const d = [0, 1, 2].map((k) => at[i * 3 + k] + shut.get(eye.name)![i * 3 + k] - eye.c[k])
         normal.set(new THREE.Vector3(...turn(d[0], d[1], d[2])).normalize().toArray(), i * 3)
@@ -492,8 +496,8 @@ export function buildMuzzleRig(
   const dark = new THREE.Color(0x2a0a0c)
   const tooth = new THREE.Color(o2.teethColor ?? 0xeee6d2)
   const tongue = new THREE.Color(o2.tongueColor ?? 0xc0606a)
-  /** Mais escuro no meio e no fundo da boca, onde a luz não chega. */
-  const depth = (rho: number, z: number) => dark.clone().lerp(gum, (0.25 + 0.75 * rho * rho) * (0.3 + 0.7 * smooth(z / (0.7 * Lz))))
+  /** Mais escuro no fundo da boca e logo atrás do beiço (sombra dele): claro ali, aparecia como um risco vermelho no sorriso. */
+  const depth = (rho: number, z: number) => dark.clone().lerp(gum, (0.15 + 0.5 * rho * rho) * (1 - 0.8 * smooth((rho - 0.3) / 0.4)) * (0.3 + 0.7 * smooth(z / (0.7 * Lz))))
 
   // Contorno da boca: a borda do corte, do canto esquerdo à ponta e ao canto direito.
   // A ordem é a das próprias arestas da borda: ordenar por ângulo erra onde o contorno dobra.
@@ -568,7 +572,8 @@ export function buildMuzzleRig(
   const RINGS = [0.92, 0.75, 0.5, 0.25, 0]
   for (const isLower of [false, true]) {
     // O primeiro anel é a própria borda do corte: não sobra fresta entre a pele e o interior.
-    let prev = rim.map((p) => add(p.x, p.y, p.z, gum, isLower))
+    // A beirada é escura: em cor de gengiva ela aparecia como um risco vermelho quando o beiço sobe.
+    let prev = rim.map((p) => add(p.x, p.y, p.z, dark.clone().lerp(gum, 0.12), isLower))
     for (const rho of RINGS) {
       const ring = rim.map((p) => { const q = inset(p.x, p.y, p.z, rho, isLower); return add(q[0], q[1], q[2], depth(rho, q[2]), isLower) })
       for (let i = 0; i + 1 < rim.length; i++) quad(prev[i], prev[i + 1], ring[i + 1], ring[i], isLower)

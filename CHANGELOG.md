@@ -40,7 +40,10 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
 - **Modelo que olha de lado vira para a câmera** depois de montar o rosto, no Studio e em
   `/obs` (visto no kobold: de frente e com a cabeça inteira no quadro).
 - **Focinho: o interior da boca acompanha o beiço e o canto**, não só a mandíbula. Antes,
-  sorrindo de boca fechada, a casca de dentro aparecia por fora.
+  sorrindo de boca fechada, a casca de dentro aparecia por fora. O chão da boca logo atrás do
+  beiço ficou escuro (era um risco vermelho no sorriso).
+- **Focinho: pálpebra de baixo.** O olho fecha com as duas pálpebras, como num réptil ou
+  mamífero, em vez de só a de cima.
 - **Olho fabricado mais natural:** branco sombreado, pupila menor, íris com fibras e borda
   escura.
 - **Espécie "Ave (bico)"**: no focinho comprido, mandíbula rígida sem dentes nem beiço. Não
