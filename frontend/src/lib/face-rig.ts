@@ -1195,7 +1195,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     for (const eye of eyes) {
       const R = eye.radius
       const inward = eye.side === 'Left' ? 1 : -1 // direção do nariz
-      const irisAt = Math.asin(o.irisFrac ?? 0.44)
+      // 0,34 do raio: o globo fabricado é maior que o real (0,62 da largura do olho, para cobrir a
+      // abertura), e a íris humana tem uns 0,42 dessa largura de diâmetro.
+      const irisAt = Math.asin(o.irisFrac ?? 0.34)
       const narrow = o.pupilNarrow ?? 0.28
       const [w0, w1] = o.pupilShape === 'slit-vertical' ? [narrow, 1.7] : o.pupilShape === 'slit-horizontal' ? [1.7, narrow] : [1, 1]
       const size = Math.min(o.pupilFrac ?? 0.13, Math.sin(irisAt) * 0.55)

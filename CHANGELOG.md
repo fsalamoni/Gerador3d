@@ -50,6 +50,11 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   testada em modelo de ave.
 - **Montagem automática sem rosto reconhecido** não monta mais no chute: mostra os pontos,
   avisa e espera a conferência. Bolinhas dos pontos com metade do tamanho.
+- **Focinho: a boca fica na boca de verdade.** A linha do corte agora segue o vinco entre os
+  dois beiços; antes subia para cima da boca na ponta do focinho. Beiço e canto andam menos,
+  e a boca fechada não abre mais uma faixa escura ao sorrir.
+- **Bolinhas dos pontos giram junto** quando o modelo vira para a câmera. Íris fabricada menor
+  (proporção humana).
 - **Limites conhecidos** em `docs/AVATAR-AO-VIVO.md` ("Rosto real"). Rostos montados em
   versões anteriores são refeitos pela receita ao abrir.
 

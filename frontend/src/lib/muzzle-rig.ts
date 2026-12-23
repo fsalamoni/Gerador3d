@@ -116,18 +116,28 @@ export function buildMuzzleRig(
     const from: number[][] = []
     for (let b = 0; b <= BINS; b++) {
       const cell = outer[b]
-      const top = cell.reduce((mx, q) => (q > mx ? q : mx), 0)
       // Perto dos cantos e na ponta a linha passa pelos pontos marcados.
-      const pin = b === 0 || b === BINS ? 1e3 : Math.abs(b - BINS / 2) < 1.5 ? 6 : 3
-      cost.push(Array.from(cell, (q, row) => (Number.isNaN(q) ? 0 : q - top) + pin * ((row - HALF) * STEP) ** 2))
+      const pin = b === 0 || b === BINS ? 1e3 : 1.5
+      // Vinco = a pele mais funda que os dois lados dela (beiço de cima e de baixo). Medir só a
+      // fundura puxava a linha para onde o focinho afina, acima da boca (visto pelo dono no kobold).
+      const crease = (row: number) => {
+        const q = cell[row]
+        let [lo, hi] = [-Infinity, -Infinity]
+        for (let k = 1; k <= 4; k++) {
+          if (cell[row - k] > lo) lo = cell[row - k]
+          if (cell[row + k] > hi) hi = cell[row + k]
+        }
+        return Number.isNaN(q) || !Number.isFinite(lo) || !Number.isFinite(hi) ? 0 : Math.max(0, Math.min(lo, hi) - q)
+      }
+      cost.push(Array.from(cell, (_q, row) => pin * ((row - HALF) * STEP) ** 2 - crease(row)))
       from.push([])
       if (!b) continue
       for (let row = 0; row <= 2 * HALF; row++) {
         let best = row
         for (let q = Math.max(0, row - 2); q <= Math.min(2 * HALF, row + 2); q++) {
-          if (cost[b - 1][q] + 0.02 * Math.abs(q - row) < cost[b - 1][best] + 0.02 * Math.abs(best - row)) best = q
+          if (cost[b - 1][q] + 0.006 * Math.abs(q - row) < cost[b - 1][best] + 0.006 * Math.abs(best - row)) best = q
         }
-        cost[b][row] += cost[b - 1][best] + 0.02 * Math.abs(best - row)
+        cost[b][row] += cost[b - 1][best] + 0.006 * Math.abs(best - row)
         from[b][row] = best
       }
     }
@@ -195,12 +205,15 @@ export function buildMuzzleRig(
     ...(['Left', 'Right'] as const).flatMap((name): [string, Delta][] => {
       const s = name === 'Left' ? -1 : 1
       return [
-        [`noseSneer${name}`, lip(s, true, 0.09 * soft)],
-        [`mouthUpperUp${name}`, lip(s, true, 0.06 * soft)],
-        [`mouthLowerDown${name}`, lip(s, false, 0.06 * soft)],
-        [`mouthSmile${name}`, sum(corner(s, 0.07 * soft, 0.05 * soft), lip(s, true, 0.02 * soft))],
-        [`mouthFrown${name}`, corner(s, 0, -0.05 * soft)],
-        [`mouthStretch${name}`, corner(s, 0.06 * soft, 0)],
+        // Beiço e canto andam pouco: somados (sorriso + beiço de cima) têm de abrir menos que a
+        // altura de um dente (0,065), senão a boca fechada mostra uma faixa escura (visto pelo dono
+        // no kobold).
+        [`noseSneer${name}`, lip(s, true, 0.045 * soft)],
+        [`mouthUpperUp${name}`, lip(s, true, 0.025 * soft)],
+        [`mouthLowerDown${name}`, lip(s, false, 0.025 * soft)],
+        [`mouthSmile${name}`, sum(corner(s, 0.04 * soft, 0.03 * soft), lip(s, true, 0.008 * soft))],
+        [`mouthFrown${name}`, corner(s, 0, -0.03 * soft)],
+        [`mouthStretch${name}`, corner(s, 0.035 * soft, 0)],
       ]
     }),
   ]

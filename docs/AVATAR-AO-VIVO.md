@@ -178,7 +178,7 @@ Esse rig é outro e não usa a cabeça de referência:
 São 36 formas ARKit, não 52. Montou em cerca de 3 s no kobold reduzido, sem NaN. Se o globo
 esculpido não é encontrado, o modelo segue o caminho da cabeça de referência (é o caso dos
 focinhos sintéticos, que montam igual a antes). Limites: o olhar é curto (20°) e é
-deformação da pele do globo, não um globo separado; as pálpebras são lisas, de uma cor só; os dentes são genéricos e
+deformação da pele do globo, não um globo separado; as pálpebras são lisas, de uma cor só; beiço e canto andam pouco (0,025 a 0,045), para o sorriso de boca fechada não abrir uma faixa escura, então rosnar mostra pouco dente; os dentes são genéricos e
 não seguem os dentes esculpidos, se houver; a língua é uma faixa simples; o kobold exportado tem 90 MB
 (.glb) e 93 MB (.vrm), 3 malhas, 36 formas, sem NaN ao reler; não foi montado pela tela do
 Studio, só pela mesma função (`applyRecipe`). Testado em **um** modelo real (o kobold do dono). Bico não
@@ -246,7 +246,15 @@ fileira de escamas, e não dá para afirmar pela malha qual é a boca. O peso qu
 perto do plano dos pontos subiu de 0,5 para 3 para o corte não pular de um para o outro no
 meio do caminho, mas a escolha entre os dois ainda depende do clique: deslocando os cantos da
 boca ou os olhos de 10 a 18 px (4 variações), três cortaram por cima da fileira e uma por
-baixo. Todas montaram, com 36 formas e sem NaN, e a mandíbula abre nas quatro. Rosto de olhos
+baixo. Todas montaram, com 36 formas e sem NaN, e a mandíbula abre nas quatro.
+**Corrigido em 2026-12-23, a pedido do dono ("a boca está acima do que realmente é a boca"):**
+a busca media só a fundura da pele em cada altura, e por isso subia para onde o focinho afina,
+acima da boca. Agora mede o vinco: quanto a pele fica mais funda que os dois lados dela (os
+dois beiços), em janelas de 4 passos. O peso do plano dos pontos caiu para 1,5 e o custo de
+mudar de altura para 0,006, porque a escala do vinco é menor que a da fundura. No kobold o
+corte passou a ficar embaixo da fileira de escamas de cima, com os 7 pontos e com só os 4
+cliques, e de lado segue a linha esculpida. Conferido só nesse modelo e nos focinhos
+sintéticos da bateria; as 4 variações de clique não foram repetidas. Rosto de olhos
 para a frente não entra nesse caminho; nele o raio só passou a partir de fora do modelo.
 Testado só no kobold.
 

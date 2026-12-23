@@ -252,7 +252,16 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       const mesh = faceMeshRef.current
       if (!mesh) throw new Error('Nenhuma malha de rosto carregada.')
       const names = applyRecipe(mesh, r, await loadFaceTemplate())
-      if (rootRef.current) turnToCamera(rootRef.current, mesh, r.landmarks, baseTurnRef.current)
+      const root = rootRef.current
+      if (root) {
+        // As bolinhas dos pontos ficam na cena, não no modelo: giram junto, senão sobram no ar.
+        root.updateWorldMatrix(true, false)
+        const before = root.matrixWorld.clone().invert()
+        turnToCamera(root, mesh, r.landmarks, baseTurnRef.current)
+        root.updateWorldMatrix(true, false)
+        const moved = root.matrixWorld.clone().multiply(before)
+        for (const c of markersRef.current?.children ?? []) c.position.applyMatrix4(moved)
+      }
       return names
     },
     tintFaceRig: (r) => {
