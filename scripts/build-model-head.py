@@ -162,6 +162,12 @@ low_jaw = (below * smooth((N[:, 2] - 2) / 4) * smooth((N[:, 1] + 14) / 4))[:, No
 low_teeth = (np.arange(RAW) >= 17039) & (np.arange(RAW) < 21451) & (np.linalg.norm(shapes["jawOpen"], axis=1) > 0.3)
 canine = np.exp(-((np.abs(N[:, 0]) - 1.85) / 0.3) ** 2) * smooth((N[:, 2] - 8.2) / 0.6) * smooth((N[:, 1] + 5.2) / 1.6) * low_teeth
 muzzle = np.exp(-(np.linalg.norm(N - np.array([0, -2.0, 11.0]), axis=1) / 4.5) ** 2)[:, None]
+# Chifres: dois pontos do alto da testa puxados para cima; a pele vira o chifre.
+skin_only = np.arange(RAW) < SKIN_V
+horn = np.zeros(RAW)
+for sx in (-1, 1):
+    base = N[np.argmin(np.linalg.norm(N[:SKIN_V] - [sx * 4.3, 12.0, 4.0], axis=1))]
+    horn += np.exp(-(np.linalg.norm(N - base, axis=1) / 1.5) ** 2) * skin_only
 CREATURE = [
     (ear * smooth((N[:, 1] - 0.5) / 3.5) ** 2)[:, None] * (side * [0.6, 0, 0] + [0, 2.0, -0.75]),                 # Orelhas pontudas
     ear[:, None] * 0.22 * (N - (side * [7.4, 0, 0] + [0, 1.0, 0.0])),                                              # Orelhas (tamanho)
@@ -171,10 +177,13 @@ CREATURE = [
     at_nose * (N * [0.17, 0, 0] + [0, 0.15, -0.55]),                                                               # Nariz largo e chato
     at_nose * (N * [0.1, 0, 0] + [0, -0.45, 0.9]),                                                                 # Nariz comprido
     muzzle * [0, 0, 1.1],                                                                                          # Focinho curto
+    ear[:, None] * (side * [-0.9, 0, 0] + [0, 2.6, -0.3]),                                                         # Orelhas no alto
+    (horn ** 1.5)[:, None] * (side * [0.5, 0, 0] + [0, 2.3, -0.7]),                                                # Chifres
 ]
 for i, delta in enumerate(CREATURE):
     shapes[f"id{IDENT + i}"] = delta
     NAMES.append(f"id{IDENT + i}")
+HORNS = f"id{IDENT + len(CREATURE) - 1}"
 print("traços de criatura:", NAMES[51 + IDENT:], "maior deslocamento (cm)", [float(np.abs(d).max().round(2)) for d in CREATURE])
 
 # ── Normais, soldando por posição (as peças repetem os vértices na emenda) ──
@@ -545,10 +554,11 @@ for root in rng.choice(np.flatnonzero(above > 0.35), CARDS):
             CARD_T += [[j - 2, j, j - 1], [j - 1, j, j + 1]]  # de frente para fora
         at = at + flow * long / CARD_STEPS
 card_first = len(N)
+shapes[HORNS][RAW:] = 0  # o chifre sai de dentro do cabelo; a casca não sobe com ele
 N = np.vstack([N, card_pos])
 NORMAL = np.vstack([NORMAL, NORMAL[card_src]])
 for n in NAMES:
-    shapes[n] = np.vstack([shapes[n], shapes[n][card_src]])
+    shapes[n] = np.vstack([shapes[n], shapes[n][card_src] * (n != HORNS)])
     nshapes[n] = np.vstack([nshapes[n], np.zeros((len(card_src), 3))])  # a luz do cabelo não precisa seguir a expressão
 CARD_T = np.array(CARD_T) + card_first
 # A franja: o material corta onde (alfa do vértice × alfa dos fios) < 0,5, então a borda sai em fios

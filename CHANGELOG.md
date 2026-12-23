@@ -54,6 +54,12 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   canto dos olhos), olho com íris em fibras, veias, brilho úmido e a sombra da pálpebra, e a luz
   acompanha cada expressão. Tudo pintado pelo script, sem foto: de perto ainda não é pele filmada.
   A sobrancelha segue a cor do cabelo, o cabelo é feito de mechas e orelha e nariz ganham tom quente.
+- **Criaturas prontas no Studio: Lobo e Dragão.** Cabeças esculpidas do zero por script
+  (`scripts/build-creature-heads.py`; não achei modelo de licença livre que se possa redistribuir).
+  Abrem já montadas, sem clique: mandíbula de dobradiça, dentes, língua e pálpebras, iguais no `/obs`.
+  São esculturas simples, de desenho animado, não bicho realista. No rosto humano entram chifres,
+  orelhas no alto e a raça Tiefling.
+- **Correção:** a cor da pele das raças não chegava ao rosto (só ao pescoço) desde o cabelo em camadas.
 - **Luz de estúdio para todos os personagens:** ambiente refletido (olhos, dentes e escamas
   ganham reflexo), luz principal de lado, contraluz e tom de imagem neutro, iguais no Studio e
   no OBS. Custa mais por quadro: medido só em desenho por software, de 1,2 a 2,2 vezes o tempo.

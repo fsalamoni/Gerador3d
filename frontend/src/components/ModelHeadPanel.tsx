@@ -19,7 +19,7 @@ const MODES = SHAPE_LABELS.length
 // Traços de criatura: morphs "id16"… do mesmo arquivo, na ordem de CREATURE em build-model-head.py.
 const CREATURE_LABELS = [
   'Orelhas pontudas', 'Orelhas (tamanho)', 'Arcada da testa', 'Mandíbula (para a frente)',
-  'Presas', 'Nariz largo e chato', 'Nariz comprido', 'Focinho curto',
+  'Presas', 'Nariz largo e chato', 'Nariz comprido', 'Focinho curto', 'Orelhas no alto', 'Chifres',
 ]
 const ALL = MODES + CREATURE_LABELS.length
 /** Raças prontas: pesos de formato (índice → peso) e cores. O que não está na lista volta a zero. */
@@ -27,6 +27,7 @@ const RACES: { name: string; shape: Record<number, number>; skin: string; iris: 
   { name: 'Humano', shape: {}, skin: '#deac94', iris: '#704e2e', hair: '#342116' },
   { name: 'Elfo', shape: { 16: 2.2, 1: -0.8, 4: 0.5, 12: 0.8 }, skin: '#ecd2bd', iris: '#4f8a5b', hair: '#d9c48a' },
   { name: 'Orc', shape: { 16: 0.8, 18: 2.2, 19: 2, 20: 2.2, 21: 1.8, 3: 1.5, 15: 1.5 }, skin: '#6f8a4a', iris: '#b3541e', hair: '#14110f' },
+  { name: 'Tiefling', shape: { 25: 2.4, 16: 1.6, 18: 0.8, 20: 0.6 }, skin: '#a8443c', iris: '#e0b423', hair: '#14110f' },
   { name: 'Goblin', shape: { 16: 1.6, 17: 2.4, 22: 2, 4: -1, 0: -0.6, 20: 0.8 }, skin: '#8fa353', iris: '#d1a81f', hair: '#1c1a12' },
 ]
 const SKIN = '#deac94'

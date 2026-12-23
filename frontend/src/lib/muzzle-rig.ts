@@ -626,7 +626,7 @@ export function buildMuzzleRig(
       const rho = isLower ? 0.78 : 0.84
       // Presas: os dentes a um terço do caminho entre a ponta e o canto, de cada lado.
       const fang = o2.fangs ? Math.exp(-((Math.abs(a - Math.PI / 2) - 0.6) ** 2) / 0.02) : 0
-      const size = (0.065 + 0.06 * fang) * Math.min(1, outline(a) / 0.5 + 0.4)
+      const size = (0.065 + 0.06 * fang) * (o2.toothScale ?? 1) * Math.min(1, outline(a) / 0.5 + 0.4)
       const base = shell(a, rho, isLower)
       // A base fica na altura da linha da boca: mais alta, furaria a pele inclinada do focinho.
       base[1] = seamAt(Math.cos(a), Math.sin(a)) * rho * rho + (isLower ? -0.004 : 0.004)

@@ -35,6 +35,8 @@ export interface MouthOptions {
   fangs?: boolean
   /** Bico: as duas metades são rígidas (sem beiço, sem sorriso) e não há dentes. Só no rig de focinho. */
   beak?: boolean
+  /** Tamanho dos dentes do focinho (1 = o do réptil pequeno; lobo pede mais). */
+  toothScale?: number
   teethColor?: number
   tongueColor?: number
   gumColor?: number

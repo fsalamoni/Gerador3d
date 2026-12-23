@@ -38,7 +38,7 @@ export const CREATURE_PRESETS: CreaturePreset[] = [
     id: 'canine',
     label: 'Canino (lobo)',
     eye: { irisColor: 0x7a5a2a },
-    mouth: { fangs: true },
+    mouth: { fangs: true, toothScale: 1.6 },
   },
   {
     id: 'bird',

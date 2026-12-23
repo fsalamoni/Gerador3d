@@ -97,7 +97,7 @@ export function tintRecipe(mesh: THREE.Mesh, r: AvatarRecipe): void {
     for (const mat of standardMaterials(m)) {
       if (mat.name === 'rm_iris' && r.irisColor !== undefined) mat.color.set(r.irisColor)
       // "rm_pele" é o resto da pele (cabeça e pescoço), que não leva a textura do rosto.
-      if (mat.name === 'rm_pele' && r.material?.color !== undefined) mat.color.set(r.material.color)
+      if ((mat.name === 'rm_pele' || mat.name === 'pele') && r.material?.color !== undefined) mat.color.set(r.material.color)
       if (mat.name === 'rm_sobrancelha' && r.hairColor !== undefined) mat.color.set(r.hairColor)
       if (mat.name !== 'rm_cabelo') continue
       m.visible = r.hair
@@ -211,6 +211,10 @@ export async function loadRecipe(url: string): Promise<AvatarRecipe | null> {
   if (!url) return null
   const mine = readLocal(url)
   const job = localJobId(url)
+  // Criatura pronta ("/models/lobo.glb"): a receita de fábrica vem ao lado, em "lobo.rig.json".
+  if (!job && !mine && url.startsWith('/models/')) {
+    return fetch(url.replace(/\.glb$/, '.rig.json')).then((r) => r.json()).then(parseRecipe).catch(() => null)
+  }
   if (!job) return mine
   const stored = await localGetRecipe(job).then(parseRecipe).catch(() => null)
   if (!stored) return mine
