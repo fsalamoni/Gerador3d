@@ -663,7 +663,7 @@ export function buildMuzzleRig(
 }
 
 /** Cor média da pele nos vértices `ids`: textura (ou cor por vértice) vezes a cor do material. */
-function skinColor(material: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, ids: number[]): THREE.Color {
+export function skinColor(material: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, ids: number[], S = 256): THREE.Color {
   const out = material.color?.clone() ?? new THREE.Color(0x888888)
   const uv = geo.getAttribute('uv')
   const tint = geo.getAttribute('color')
@@ -672,7 +672,6 @@ function skinColor(material: THREE.MeshStandardMaterial, geo: THREE.BufferGeomet
   let count = 0
   if (uv && image && typeof document !== 'undefined') {
     try {
-      const S = 256
       const canvas = document.createElement('canvas')
       canvas.width = canvas.height = S
       const ctx = canvas.getContext('2d', { willReadFrequently: true })!

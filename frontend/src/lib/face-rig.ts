@@ -17,7 +17,7 @@ import { dist, fitWarp, rbfField, type Warp } from './face-warp'
 import type { FaceTemplate, TemplatePart, V3 } from './face-template'
 import { EditMesh } from './face-mesh-cut'
 import { reduceGeometry } from './mesh-reduce'
-import { buildMuzzleRig, muzzleFrame } from './muzzle-rig'
+import { buildMuzzleRig, muzzleFrame, skinColor } from './muzzle-rig'
 import { computeFaceFrame, faceForward, meshCentroid, type FaceLandmarks } from './face-frame'
 
 export const MOUTH_INTERIOR_NAME = 'GR3D_MouthInterior'
@@ -706,7 +706,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
 
   // ── 4. Anatomia ───────────────────────────────────────────────────────────
   if (opts.mouth) mesh.add(buildMouth(opts.mouthOptions ?? {}))
-  if (eyes.length) mesh.add(buildEyes(opts.eyeOptions ?? {}))
+  const eyeOptions = opts.eyeOptions ?? {}
+  if (eyes.length) mesh.add(buildEyes(eyeOptions.irisColor === undefined ? { ...eyeOptions, irisColor: seenIris() } : eyeOptions))
   return names
 
   // ── Auxiliares (usam o encaixe acima) ─────────────────────────────────────
@@ -781,6 +782,36 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       if (i) j = prev[i][j]
     }
     return out.map((p, i) => [p[0], p[1], mid(out[Math.max(0, i - 1)], p, out[Math.min(N, i + 1)])[2]])
+  }
+
+  /**
+   * Cor da íris pintada na textura do personagem, quando o rosto foi detectado de olhos abertos
+   * e ninguém escolheu outra: média da textura num anel em volta do centro de cada olho (fora
+   * da pupila, dentro da íris), só a metade de baixo, que a pálpebra não cobre.
+   */
+  function seenIris(): number | undefined {
+    const pts = lm.points
+    const skinMat = muzzleSkin as THREE.MeshStandardMaterial
+    if (!pts || !skinMat?.map) return undefined
+    const pos = source.getAttribute('position')
+    const ids: number[] = []
+    const cheek: number[] = []
+    for (const k of [36, 42]) {
+      const pt = (i: number) => here(pts[k + i])
+      const wide = dist(pt(0), pt(3))
+      const c = mid(pt(1), pt(2), pt(4), pt(5))
+      if (pt(1)[1] + pt(2)[1] - pt(4)[1] - pt(5)[1] < 0.4 * wide) return undefined // olho fechado
+      for (let i = 0; i < pos.count; i++) {
+        const q = toFace(pos.getX(i), pos.getY(i), pos.getZ(i))
+        const d = Math.hypot(q[0] - c[0], q[1] - c[1])
+        if (d > 0.06 * wide && d < 0.13 * wide && q[1] < c[1] && Math.abs(q[2] - c[2]) < 0.3 * wide) ids.push(i)
+        else if (d > 0.5 * wide && d < 0.7 * wide && q[1] < c[1] && Math.abs(q[2] - c[2]) < 0.5 * wide) cheek.push(i)
+      }
+    }
+    if (ids.length < 8 || cheek.length < 8) return undefined
+    const [iris, skin] = [skinColor(skinMat, source, ids, 2048), skinColor(skinMat, source, cheek, 2048)]
+    // Cabeça com o olho em malha separada: no anel só há pele da pálpebra, e a íris sairia cor de pele.
+    return Math.hypot(iris.r - skin.r, iris.g - skin.g, iris.b - skin.b) < 0.1 ? undefined : iris.getHex()
   }
 
   function fitEye(e: 0 | 1): EyeFit {

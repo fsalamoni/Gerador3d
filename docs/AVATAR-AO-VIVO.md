@@ -151,9 +151,13 @@ para 133 mil, pontos achados sozinhos, 52 formas sem NaN, rig em 13 a 26 s confo
 cresce com os vértices e não foi atacado). O olho saía arregalado: na cabeça de referência os
 pontos das pálpebras ficam por dentro do contorno do corte, então, encaixados nas pálpebras
 detectadas, o contorno caía fora delas (1,17 de altura para pálpebras a 0,75). Agora, com
-pontos detectados e olho aberto, a altura do corte é a das pálpebras do personagem. A íris sai
-castanha por padrão (o personagem tem olho azul): a cor se troca no painel, não é lida da
-textura.
+pontos detectados e olho aberto, a altura do corte é a das pálpebras do personagem. A cor
+da íris, quando ninguém escolheu outra, vem da textura: média num anel em volta do centro do
+olho detectado, só a metade de baixo. No busto (olho azul-acinzentado) saiu cinza-claro em vez
+do castanho padrão: a média perde saturação. Se a cor do anel fica a menos de 0,1 da cor da
+bochecha (cabeça com o olho em malha separada, onde ali só há pálpebra), vale o castanho; a
+cabeça do readyplayer.me continuou castanha. O seletor de cor do painel ainda mostra castanho
+nesse caso, embora o olho esteja com a cor lida.
 
 **Focinho comprido com olho esculpido (`muzzle-rig.ts`).** Quando o meio dos lábios fica mais
 de 0,6 da largura da boca à frente dos cantos, a boca humana não serve: num kobold de teste a
