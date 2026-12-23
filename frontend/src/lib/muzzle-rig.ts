@@ -182,6 +182,8 @@ export function buildMuzzleRig(
     return out
   }
   const g = opts.gain
+  // Bico não tem beiço: as formas de lábio e canto ficam com o nome (o driver as procura) e sem movimento.
+  const soft = opts.mouthOptions?.beak ? 0 : g
   const moves: [string, Delta][] = [
     ['jawOpen', open(GAPE * g)],
     ['jawLeft', (_x, _y, z, lower) => (lower ? [-0.1 * g * z * hinge(z), 0, 0] : null)],
@@ -193,12 +195,12 @@ export function buildMuzzleRig(
     ...(['Left', 'Right'] as const).flatMap((name): [string, Delta][] => {
       const s = name === 'Left' ? -1 : 1
       return [
-        [`noseSneer${name}`, lip(s, true, 0.09 * g)],
-        [`mouthUpperUp${name}`, lip(s, true, 0.06 * g)],
-        [`mouthLowerDown${name}`, lip(s, false, 0.06 * g)],
-        [`mouthSmile${name}`, sum(corner(s, 0.07 * g, 0.05 * g), lip(s, true, 0.02 * g))],
-        [`mouthFrown${name}`, corner(s, 0, -0.05 * g)],
-        [`mouthStretch${name}`, corner(s, 0.06 * g, 0)],
+        [`noseSneer${name}`, lip(s, true, 0.09 * soft)],
+        [`mouthUpperUp${name}`, lip(s, true, 0.06 * soft)],
+        [`mouthLowerDown${name}`, lip(s, false, 0.06 * soft)],
+        [`mouthSmile${name}`, sum(corner(s, 0.07 * soft, 0.05 * soft), lip(s, true, 0.02 * soft))],
+        [`mouthFrown${name}`, corner(s, 0, -0.05 * soft)],
+        [`mouthStretch${name}`, corner(s, 0.06 * soft, 0)],
       ]
     }),
   ]
@@ -588,7 +590,7 @@ export function buildMuzzleRig(
     }
   }
   for (const isLower of [false, true]) {
-    for (let k = 0; k < TEETH; k++) {
+    for (let k = 0; k < TEETH && !o2.beak; k++) {
       const a = ((24 + ((k + (isLower ? 0.5 : 0)) * 132) / TEETH) * Math.PI) / 180
       const rho = isLower ? 0.78 : 0.84
       // Presas: os dentes a um terço do caminho entre a ponta e o canto, de cada lado.

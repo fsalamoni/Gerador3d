@@ -33,6 +33,8 @@ const MAX_NORMAL_VERTICES = 40_000
 export interface MouthOptions {
   /** Caninos longos e pontudos (criaturas). */
   fangs?: boolean
+  /** Bico: as duas metades são rígidas (sem beiço, sem sorriso) e não há dentes. Só no rig de focinho. */
+  beak?: boolean
   teethColor?: number
   tongueColor?: number
   gumColor?: number

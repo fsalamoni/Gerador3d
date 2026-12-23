@@ -43,6 +43,8 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   sorrindo de boca fechada, a casca de dentro aparecia por fora.
 - **Olho fabricado mais natural:** branco sombreado, pupila menor, íris com fibras e borda
   escura.
+- **Espécie "Ave (bico)"**: no focinho comprido, mandíbula rígida sem dentes nem beiço. Não
+  testada em modelo de ave.
 - **Limites conhecidos** em `docs/AVATAR-AO-VIVO.md` ("Rosto real"). Rostos montados em
   versões anteriores são refeitos pela receita ao abrir.
 

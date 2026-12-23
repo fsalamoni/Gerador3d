@@ -304,6 +304,14 @@ de quanto ainda se pode ganhar se um deles publicar o modelo.
 
 ### Próxima rodada: bico e rosto modelo humano (caminho proposto, nada disto foi escrito nem testado)
 
+**Bico: primeiro passo feito (2026-12-23).** Espécie "Ave (bico)" no painel (`beak` nas
+opções da boca). No rig de focinho ela tira os dentes e zera as formas de beiço e de canto;
+ficam mandíbula, língua, pálpebra e olhar. Conferido só no kobold usado como forma de teste
+(abre sem dentes, o sorriso não mexe nada, 36 formas, sem NaN). **Não testado em nenhuma ave**:
+não achei modelo de ave de licença livre que desse para baixar aqui. Só age no rig de focinho
+(focinho comprido com globo esculpido); numa ave sem olho esculpido cai no caminho humano e a
+opção não faz nada. O texto abaixo é o plano original.
+
 **Bico.** Reaproveitar `muzzle-rig.ts`, que já acha a linha da boca esculpida, corta e gira a
 mandíbula num eixo. O que muda num bico: as duas metades são rígidas, então saem as formas de
 lábio (sorriso, bico de beijo, esticar, rosnar) e ficam `jawOpen`, os desvios da mandíbula,

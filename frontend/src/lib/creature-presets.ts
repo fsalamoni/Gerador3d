@@ -41,6 +41,12 @@ export const CREATURE_PRESETS: CreaturePreset[] = [
     mouth: { fangs: true },
   },
   {
+    id: 'bird',
+    label: 'Ave (bico)',
+    eye: { pupilShape: 'round', irisColor: 0xd9901a },
+    mouth: { beak: true },
+  },
+  {
     id: 'bigeye',
     label: 'Olhos grandes (anime)',
     eye: { size: 1.4, irisFrac: 0.55, pupilFrac: 0.3 },
