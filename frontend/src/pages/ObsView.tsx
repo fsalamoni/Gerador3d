@@ -32,9 +32,30 @@ export default function ObsView() {
     void start()
   }, [start])
 
+  // Medidor: `&fps=1` no link mostra os quadros por segundo desta página (o navegador chama o
+  // desenho do personagem no mesmo passo), para medir na máquina real. Escreve na tela 1 vez por segundo.
+  const fpsRef = useRef<HTMLDivElement>(null)
+  const showFps = params.get('fps') === '1'
+  useEffect(() => {
+    if (!showFps) return
+    let frames = 0, since = performance.now(), raf = 0
+    const tick = (now: number) => {
+      frames++
+      if (now - since >= 1000) {
+        if (fpsRef.current) fpsRef.current.textContent = `${Math.round((frames * 1000) / (now - since))} fps`
+        frames = 0
+        since = now
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [showFps])
+
   return (
     <div className="h-screen w-screen bg-transparent">
       <AvatarCanvas ref={avatarRef} modelUrl={model} modelKind={kind} recipe={recipe} transparent />
+      {showFps && <div ref={fpsRef} className="absolute right-2 top-2 rounded bg-black/70 px-2 py-1 text-sm text-white" />}
       {/* Hidden webcam element (tracking input only). */}
       <video ref={videoRef} className="hidden" playsInline muted />
       {status === 'error' && (

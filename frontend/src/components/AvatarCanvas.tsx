@@ -23,6 +23,7 @@ import {
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm'
 import type { FaceFrame } from '../lib/face-tracking'
 import { applyFaceToProcedural, applyFaceToVrm, applyFaceToGlbMorphs } from '../lib/avatar-mapping'
@@ -392,11 +393,25 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
     container.appendChild(renderer.domElement)
     rendererRef.current = renderer
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x444455, 1.2)
+    // Luz de estúdio: um ambiente refletido (sala neutra do three.js, calculado uma vez aqui, nada
+    // por quadro) dá reflexo a olhos, dentes e pele; a luz principal vem de cima e de lado para
+    // modelar o rosto, e uma contraluz fraca destaca o contorno. O tom "neutro" (Khronos PBR
+    // Neutral) segura os estouros de branco sem lavar as cores do personagem.
+    renderer.toneMapping = THREE.NeutralToneMapping
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    const room = new RoomEnvironment()
+    scene.environment = pmrem.fromScene(room, 0.04).texture
+    scene.environmentIntensity = 0.3
+    room.dispose()
+    pmrem.dispose()
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x444455, 0.15)
     scene.add(hemi)
-    const key = new THREE.DirectionalLight(0xffffff, 1.3)
-    key.position.set(1, 2, 2)
+    const key = new THREE.DirectionalLight(0xfff4e8, 1.35)
+    key.position.set(1.2, 1.6, 2)
     scene.add(key)
+    const rim = new THREE.DirectionalLight(0xdfe8ff, 0.4)
+    rim.position.set(-1.5, 1, -2)
+    scene.add(rim)
 
     const markers = new THREE.Group()
     scene.add(markers)

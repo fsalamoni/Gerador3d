@@ -194,6 +194,19 @@ for k in range(3):  # uma passada de média com os vizinhos tira o granulado dos
     np.add.at(total, T_SKIN[:, k], OPEN[T_SKIN].mean(axis=1))
     np.add.at(count, T_SKIN[:, k], 1)
 OPEN = 0.5 * OPEN + 0.5 * total / np.maximum(count, 1)
+# Pele fina (orelha, asa do nariz, pálpebra): numa pessoa a luz atravessa e ela avermelha. O app não
+# calcula isso, então a espessura (raio para dentro até sair do outro lado) vira um tom quente fixo
+# na cor do vértice. É uma imitação: não muda com a direção da luz.
+inward = -normals(N)[:SKIN_V]
+hit, ray, _ = trimesh.Trimesh(N, T_SOLID, process=False).ray.intersects_location(N[:SKIN_V] + inward * 0.05, inward, multiple_hits=False)
+THIN = np.zeros(SKIN_V)
+THIN[ray] = 1 - smooth(np.linalg.norm(hit - N[:SKIN_V][ray], axis=1) / 0.9)
+total, count = np.zeros(SKIN_V), np.zeros(SKIN_V)
+for k in range(3):
+    np.add.at(total, T_SKIN[:, k], THIN[T_SKIN].mean(axis=1))
+    np.add.at(count, T_SKIN[:, k], 1)
+THIN = total / np.maximum(count, 1)
+print("pele fina: vértices acima de 0,5:", int((THIN > 0.5).sum()))
 print("sombra de reentrâncias: mínimo", OPEN.min().round(2), "média", OPEN.mean().round(2))
 
 # ── Cores por vértice (o que é suave: rubor, sombra da órbita, reentrâncias, cavidades) ──
@@ -211,6 +224,7 @@ ears = smooth((np.abs(N[:SKIN_V, 0]) - 8.6) / 1.5) * (N[:SKIN_V, 1] < 8)
 COL[:SKIN_V] += (lin(216, 138, 124) - COL[:SKIN_V]) * (0.22 * nose + 0.3 * ears)[:, None]
 # A sombra puxa para o vermelho, como a luz que atravessa a pele.
 COL[:SKIN_V] *= (0.42 + 0.58 * OPEN[:, None]) ** np.array([0.8, 1.0, 1.05])
+COL[:SKIN_V] *= 1 + THIN[:, None] * np.array([0.10, -0.14, -0.14])
 z = N[11248:13294, 2]
 COL[11248:13294] = lin(120, 44, 48)[None, :] * (0.25 + 0.75 * smooth((z - z.min()) / (z.max() - z.min())))[:, None]
 COL[13294:14062] = lin(150, 88, 88)
@@ -351,15 +365,14 @@ zones = 1 + high * np.array([0.02, 0.0, -0.05]) + low * np.array([-0.035, -0.02,
 pigment = 1 - 0.02 * np.clip(band(W, 30, 90), -2, 2)[:, :, None] * np.array([0.3, 1.0, 1.1]) - 0.012 * np.clip(band(W, 4, 12), -2, 2)[:, :, None]
 face = 1 + ((zones * pigment) - 1) * inside
 face *= 1 - (0.30 * SPOTS)[:, :, None] * np.array([0.5, 1.0, 1.0])
-face += (lip_colour - face) * (0.92 * LIPS)[:, :, None]
+face += (lip_colour - face) * (0.8 * LIPS)[:, :, None]
 face *= 1 - (0.16 * BROW_SHADE)[:, :, None]
-face += (lin(46, 31, 24) / SKIN - face) * (0.9 * BROWS)[:, :, None]
 face *= 1 - (0.55 * LINER)[:, :, None]
 FACE = encode(srgb8(face * 0.97), "RGB", jpeg=True)
 
 # Brilho por região (canal G = aspereza): lábios úmidos, nariz e testa mais oleosos, pelos foscos.
 tzone = np.exp(-(POS[:, :, 0] / 2.6) ** 2) * smooth((POS[:, :, 1] - N[LMK[33], 1]) / 2.0)
-rough = 0.6 - 0.1 * tzone * inside[:, :, 0] - 0.28 * LIPS + 0.03 * LIPS * np.clip(creases, -2, 2) + 0.2 * BROWS + 0.03 * np.clip(band(W, 40, 120), -2, 2)
+rough = 0.6 - 0.1 * tzone * inside[:, :, 0] - 0.28 * LIPS + 0.03 * LIPS * np.clip(creases, -2, 2) + 0.03 * np.clip(band(W, 40, 120), -2, 2)
 GLOSS = encode(np.dstack([np.full((W, W), 255, np.uint8), np.round(255 * np.clip(rough, 0.05, 1)).astype(np.uint8), np.zeros((W, W), np.uint8)]), "RGB", jpeg=True)
 
 # Olhos: a esclera do ICT tem planificação polar (o centro da textura é o polo da frente).
@@ -431,7 +444,8 @@ for i in range(64):
     for wrap in (-2048, 0, 2048):
         pen.polygon([(x - 7 + wrap, 0), (x + 7 + wrap, 0), (x + lean + wrap, tip)], fill=255)
 LASHES = encode(np.dstack([np.full((128, 512, 3), 255, np.uint8), np.asarray(big.resize((512, 128), Image.LANCZOS))]), "RGBA")
-IMAGES = {"pores": (PORES, "png"), "face": (FACE, "jpeg"), "gloss": (GLOSS, "jpeg"), "eyeball": (EYEBALL, "png"),
+BROW_TEX = encode(np.dstack([np.full((W, W, 3), 255, np.uint8), np.round(255 * np.clip(BROWS * 0.9, 0, 1)).astype(np.uint8)]), "RGBA")
+IMAGES = {"brows": (BROW_TEX, "png"), "pores": (PORES, "png"), "face": (FACE, "jpeg"), "gloss": (GLOSS, "jpeg"), "eyeball": (EYEBALL, "png"),
           "iris": (IRIS_TEX, "png"), "strands": (STRANDS, "png"), "hair": (HAIR, "png"), "lashes": (LASHES, "png")}
 print("texturas, kB:", {k: len(v[0]) // 1000 for k, v in IMAGES.items()})
 
@@ -460,10 +474,19 @@ above = (SCALP[:, 1] - np.interp(SCALP[:, 2], HAIRLINE_Z, HAIRLINE_Y)) * ((np.ab
 SKIN_T, SKIN_TT = tris(0, P_HEAD[1]), tris(0, P_HEAD[1], faces_t)
 haired = (above[SKIN_T] > 0).any(axis=1)
 src = np.unique(SKIN_T[haired])
-to_hair = grow(src, 0.03 + HAIR_CM * smooth(above[src] / 1.5))
+# Três cascas: a de baixo fechada, as de cima só com os fios mais fortes da textura (o corte do
+# material deixa passar menos), o que dá volume e contorno irregular em vez de uma tampa lisa.
+SHELLS = [(0.0, 1.0), (0.2, 0.64), (0.4, 0.56)]  # (cm a mais, fração do alfa)
+to_hair = [grow(src, 0.03 + (HAIR_CM + extra) * smooth(above[src] / 1.5)) for extra, _ in SHELLS]
 # A franja: o material corta onde (alfa do vértice × alfa dos fios) < 0,5, então a borda sai em fios
 # e não no serrilhado dos triângulos.
 hair_alpha = np.clip(0.5 + 0.5 * above[src], 0, 1)
+
+# Sobrancelhas: película sobre a pele, com os pelos na transparência e a cor no material (segue o cabelo).
+FACE_T, FACE_TT = tris(*P_FACE), tris(*P_FACE, faces_t)
+by_brow = near(N[:FACE_V], np.vstack([np.linspace(N[LMK[i]], N[LMK[i + 1]], 8) for i in (17, 18, 19, 20, 22, 23, 24, 25)])) < 1.4
+browed = by_brow[FACE_T].all(axis=1)
+to_brow = grow(np.unique(FACE_T[browed]), 0.012)
 
 # Película da íris.
 on_iris = (polar[SCLERA_T] < 1.25).any(axis=1)
@@ -480,7 +503,7 @@ for t in SHADOW_T:
 rim = np.unique([k for k, c in count.items() if c == 1])
 shadow_v = np.unique(SHADOW_T)
 depth = near(N[shadow_v], N[:RAW][np.isin(weld, rim)])
-shadow_alpha = 0.62 * (1 - smooth(depth / (0.55 * depth.max())))
+shadow_alpha = 0.48 * (1 - smooth(depth / (0.55 * depth.max())))
 
 # Cílios: as 6 tiras de cada olho, com a textura de fios atravessada da raiz à ponta.
 UV = VT.copy()
@@ -513,7 +536,8 @@ for (a, b), eye in zip(P_LASHES, (N[21451:22221].mean(axis=0), N[23021:23791].me
 RGB = np.ones((len(N), 3))
 RGB[:RAW] = COL
 RGBA = np.ones((len(N), 4))
-RGBA[to_hair[src], 3] = hair_alpha
+for to, (_, keep) in zip(to_hair, SHELLS):
+    RGBA[to[src], 3] = hair_alpha * keep
 BLACK = np.zeros((len(N), 4))
 BLACK[shadow_v, 3] = shadow_alpha
 
@@ -538,9 +562,12 @@ PARTS = [
          rough=0.6, normal=tiled("pores", 9, scale=0.2), ext=SHEEN),
     dict(name="boca", T=tris(*P_MOUTH), col=RGB, rough=0.3, ext={"KHR_materials_clearcoat": {"clearcoatFactor": 0.7, "clearcoatRoughnessFactor": 0.12}}),
     dict(name="olhos", T=SCLERA_T, TT=SCLERA_TT, col=RGB, rough=0.3, colour={"index": TEX["eyeball"]}, ext=WET),
-    dict(name="rm_cabelo", T=to_hair[SKIN_T[haired]], TT=SKIN_TT[haired], col=RGBA, base=lin(52, 33, 22).tolist(), rough=0.5,
+    dict(name="rm_cabelo", T=np.vstack([to[SKIN_T[haired]] for to in to_hair]), TT=np.tile(SKIN_TT[haired], (len(SHELLS), 1)), col=RGBA,
+         base=lin(52, 33, 22).tolist(), rough=0.75,
          colour=tiled("hair", 3), normal=tiled("strands", 3, scale=1.0), mode="MASK"),
     # As peças translúcidas são desenhadas nesta ordem: íris, sombra por cima, cílios por último.
+    dict(name="rm_sobrancelha", T=to_brow[FACE_T[browed]], TT=FACE_TT[browed], col=RGB, base=lin(52, 33, 22).tolist(), rough=0.7,
+         colour={"index": len(IMAGES) + 2}, mode="BLEND"),
     dict(name="rm_iris", T=to_iris[SCLERA_T[on_iris]], TT=SCLERA_TT[on_iris], col=RGB, base=IRIS.tolist(), rough=0.3,
          colour=iris_map, ext=WET, mode="BLEND"),
     dict(name="rm_sombra", T=SHADOW_T, col=BLACK, rough=1.0, mode="BLEND"),
@@ -637,7 +664,7 @@ gltf = {
     # 0: repete (ladrilhos e rosto); 1: não repete (película da íris e cílios: a borda transparente não pode emendar na oposta).
     "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497},
                  {"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}],
-    "textures": [{"source": i, "sampler": 0} for i in range(len(images))] + [{"source": TEX[k], "sampler": 1} for k in ("iris", "lashes")],
+    "textures": [{"source": i, "sampler": 0} for i in range(len(images))] + [{"source": TEX[k], "sampler": 1} for k in ("iris", "lashes", "brows")],
     "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(blob)}],
 }
 js = json.dumps(gltf, separators=(",", ":")).encode()

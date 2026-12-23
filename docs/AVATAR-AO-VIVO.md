@@ -367,13 +367,13 @@ adivinhar pela forma) e arranjar um modelo de ave para testar, porque não há n
 **Rosto modelo humano: primeira versão feita (2026-12-23).** Em vez de esperar cabeças
 texturizadas de licença livre, o rosto modelo é a própria cabeça do ICT-FaceKit (USC, MIT), a
 mesma que já servia de molde para o rig. `scripts/build-model-head.py` grava
-`frontend/public/models/rosto-modelo.glb` (10,7 MB, 28 mil vértices): pele com cabeça e pescoço,
+`frontend/public/models/rosto-modelo.glb` (11,7 MB, 31 mil vértices): pele com cabeça e pescoço,
 cavidade da boca, gengiva, língua, dentes e globos oculares, com as **51 expressões de fábrica**
 em todas as partes (acessores esparsos). Não passa pelo rig: os morphs já vêm com os nomes que o
 driver ao vivo procura, então não há erro de transferência nem corte. No Studio é o botão "Rosto
 humano modelo"; por ser arquivo do próprio app, o `/obs` abre igual. Conferido com a câmera
 simulada: sorriso com dentes, piscar, olhar, boca aberta, sobrancelha e nariz no Studio e no
-`/obs`. O site e o instalador ficam 10,7 MB maiores.
+`/obs`. O site e o instalador ficam 11,7 MB maiores.
 
 **Pele, cílios e cabelo (2026-12-23).** O ICT-FaceKit não traz nenhuma textura; as daqui são
 feitas pelo próprio script (ruído que se repete nas bordas) e embutidas no arquivo. Pele: cor por
@@ -412,10 +412,36 @@ Conferido em closes no Studio (câmera simulada) e Studio = `/obs` pelo link. N�
 por quadro das normais por expressão e dos materiais com verniz (o shader fica mais pesado); sem
 medição em máquina real não se afirma que a fluidez ficou igual.
 Continua aquém: nenhuma foto ou escaneamento (os poros são ruído, não poros de verdade); a luz
-não atravessa a pele (orelha e narina não avermelham contra a luz); a iluminação do app é
-simples, sem ambiente refletido, e é ela que hoje mais limita o realismo, mas mexer nela muda
-todos os avatares; sobrancelha pintada no rosto não segue a cor do cabelo nem o controle de
-altura além do que a pele estica; cabelo ainda é casca; as veias do olho só aparecem de muito perto.
+não atravessa a pele de verdade (ver abaixo); cabelo ainda é casca, agora em três camadas; as
+veias do olho só aparecem de muito perto.
+
+**Luz de estúdio e segunda rodada do rosto (2026-12-23, noite).**
+- *Iluminação (todos os personagens, `AvatarCanvas.tsx`, logo igual no Studio e em `/obs`)*:
+  ambiente refletido (`RoomEnvironment` do three.js, passado pelo `PMREMGenerator` uma vez na
+  montagem da cena; nada por quadro), intensidade 0,3; luz principal levemente quente de cima e
+  de lado; contraluz fraca; luz de preenchimento reduzida; tom de imagem `NeutralToneMapping`
+  (Khronos PBR Neutral), que segura o estouro de branco sem lavar a cor. Comparado antes e depois
+  no rosto modelo, na ave de teste, no busto e no kobold: mais contraste e reflexo, tom de pele
+  mantido. As duas primeiras tentativas (ambiente 0,55 e 0,4) lavavam a pele e foram descartadas.
+- *Custo por quadro, medido*: só há aqui desenho por software (Chromium sem GPU, 1280×720, média
+  de 6 s em `/obs`, ruído de uns 10%). Tempo entre quadros antes → depois: ave 77 → 139 ms, busto
+  286 → 383 ms, kobold 914 → 1130 ms. Rosto modelo: 101 ms (arquivo e luz antigos) → 223 ms
+  (arquivo e luz novos); no arquivo, o que mais pesa são as normais por expressão e o relevo de
+  poros (uns 15 ms cada), `sheen` e verniz uns 5 ms cada. Desenho por software é limitado pelo
+  preenchimento de pixels e exagera o custo de material; **não vale como número de GPU**. Para
+  medir na máquina real: `&fps=1` no link do `/obs` mostra os quadros por segundo no canto.
+  Se cair abaixo da taxa da transmissão, o primeiro corte é o ambiente refletido.
+- *Sobrancelha*: saiu da textura do rosto e virou uma película sobre a pele (`rm_sobrancelha`),
+  com os pelos na transparência e a cor no material; `tintRecipe` dá a ela a cor do cabelo.
+- *Pele fina*: espessura medida com um raio para dentro; orelha, asa do nariz e pálpebra ganham
+  tom quente fixo na cor do vértice. É imitação: não muda com a direção da luz. Luz atravessando
+  de verdade pede outro material (transmissão, com um passe extra de desenho) e não foi feito.
+- *Cabelo*: três cascas, as de cima só com os fios mais fortes; dá volume e contorno irregular.
+  Na têmpora, de perto, as camadas ainda aparecem como lâminas.
+- *Visto no teste*: ao abrir o Studio ou o `/obs`, o rosto padrão aparece antes de a receita
+  (formato e cores) ser aplicada; no desenho por software isso leva de 10 a 25 s. Não medido em GPU.
+- *Lição de teste*: a sala do ambiente também é uma `Scene`; o gancho de teste `__scenes` passou
+  a filtrar pela cena que tem `environment`.
 
 **Construtor de rosto (2026-12-23).** Os 100 modos de identidade do ICT-FaceKit são componentes
 estatísticas misturadas (um modo mexe em crânio, pescoço e queixo ao mesmo tempo). O script mede
