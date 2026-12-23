@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 import trimesh
 from PIL import Image, ImageDraw, ImageFilter
+from scipy.spatial import cKDTree
 from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator, splev, splprep
 
 SRC = Path(sys.argv[1])
@@ -507,10 +508,49 @@ above = (SCALP[:, 1] - np.interp(SCALP[:, 2], HAIRLINE_Z, HAIRLINE_Y)) * ((np.ab
 SKIN_T, SKIN_TT = tris(0, P_HEAD[1]), tris(0, P_HEAD[1], faces_t)
 haired = (above[SKIN_T] > 0).any(axis=1)
 src = np.unique(SKIN_T[haired])
-# Três cascas: a de baixo fechada, as de cima só com os fios mais fortes da textura (o corte do
-# material deixa passar menos), o que dá volume e contorno irregular em vez de uma tampa lisa.
-SHELLS = [(0.0, 1.0), (0.2, 0.64), (0.4, 0.56)]  # (cm a mais, fração do alfa)
+SHELLS = [(0.0, 1.0)]  # (cm a mais, fração do alfa): só a casca de baixo, fechada, que tapa o couro cabeludo
 to_hair = [grow(src, 0.03 + (HAIR_CM + extra) * smooth(above[src] / 1.5)) for extra, _ in SHELLS]
+
+# Mechas: fitas penteadas para trás por cima da casca, como nos jogos ("hair cards"). Cada fita nasce
+# num ponto do couro cabeludo, segue a superfície na direção do penteado e se afasta dela até a ponta;
+# a textura de fios, cortada pela transparência, faz de cada fita um punhado de fios. Cada vértice
+# herda formas e normal do vértice de pele mais próximo: acompanha o formato da cabeça e pega a luz
+# como a cabeça, sem parecer uma lâmina.
+CARDS, CARD_STEPS, CARD_CM, CARD_WIDE = 1200, 4, 4.2, 0.58
+scalp_tree = cKDTree(N[:SKIN_V])
+comb = np.array([0.0, -0.45, -1.0])
+card_src, card_pos, card_uv, card_alpha, CARD_T = [], [], [], [], []
+for root in rng.choice(np.flatnonzero(above > 0.35), CARDS):
+    at = N[root] + rng.normal(0, 0.25, 3)
+    u0, wide, long = rng.random(), CARD_WIDE * rng.uniform(0.7, 1.3), CARD_CM * rng.uniform(0.6, 1.2)
+    sway = rng.normal(0, 0.25)
+    first = len(card_src)
+    for k in range(CARD_STEPS + 1):
+        i = int(scalp_tree.query(at)[1])
+        n = NORMAL[i]
+        at = at - ((at - N[i]) @ n) * n  # de volta ao plano da pele mais próxima
+        flow = comb + sway * np.cross(n, comb)
+        flow = flow - (flow @ n) * n
+        flow /= np.linalg.norm(flow)
+        across = np.cross(n, flow)
+        t = k / CARD_STEPS
+        centre = at + n * (0.1 + HAIR_CM * smooth(above[i] / 1.5) + 0.7 * t ** 1.5)  # sempre por cima da casca
+        for e in (-1, 1):
+            card_src.append(i)
+            card_pos.append(centre + across * e * wide * (1 - 0.45 * t))
+            card_uv.append([u0 + e * 0.035, t * long / 12])
+            card_alpha.append(0.66 - 0.12 * t ** 2 if k else 0.5)
+        if k:
+            j = first + 2 * k
+            CARD_T += [[j - 2, j, j - 1], [j - 1, j, j + 1]]  # de frente para fora
+        at = at + flow * long / CARD_STEPS
+card_first = len(N)
+N = np.vstack([N, card_pos])
+NORMAL = np.vstack([NORMAL, NORMAL[card_src]])
+for n in NAMES:
+    shapes[n] = np.vstack([shapes[n], shapes[n][card_src]])
+    nshapes[n] = np.vstack([nshapes[n], np.zeros((len(card_src), 3))])  # a luz do cabelo não precisa seguir a expressão
+CARD_T = np.array(CARD_T) + card_first
 # A franja: o material corta onde (alfa do vértice × alfa dos fios) < 0,5, então a borda sai em fios
 # e não no serrilhado dos triângulos.
 hair_alpha = np.clip(0.5 + 0.5 * above[src], 0, 1)
@@ -539,7 +579,8 @@ depth = near(N[shadow_v], N[:RAW][np.isin(weld, rim)])
 shadow_alpha = 0.48 * (1 - smooth(depth / (0.55 * depth.max())))
 
 # Cílios: as 6 tiras de cada olho, com a textura de fios atravessada da raiz à ponta.
-UV = VT.copy()
+UV = np.vstack([VT, card_uv])  # as mechas trazem as próprias coordenadas, uma por vértice
+CARD_TT = CARD_T - card_first + len(VT)
 for (a, b), eye in zip(P_LASHES, (N[21451:22221].mean(axis=0), N[23021:23791].mean(axis=0))):
     root = {}
 
@@ -571,6 +612,7 @@ RGB[:RAW] = COL
 RGBA = np.ones((len(N), 4))
 for to, (_, keep) in zip(to_hair, SHELLS):
     RGBA[to[src], 3] = hair_alpha * keep
+RGBA[card_first:card_first + len(card_alpha), 3] = card_alpha
 BLACK = np.zeros((len(N), 4))
 BLACK[shadow_v, 3] = shadow_alpha
 
@@ -595,7 +637,7 @@ PARTS = [
          rough=0.6, normal=tiled("pores", 9, scale=0.2), ext=SHEEN),
     dict(name="boca", T=tris(*P_MOUTH), col=RGB, rough=0.3, ext={"KHR_materials_clearcoat": {"clearcoatFactor": 0.7, "clearcoatRoughnessFactor": 0.12}}),
     dict(name="olhos", T=SCLERA_T, TT=SCLERA_TT, col=RGB, rough=0.3, colour={"index": TEX["eyeball"]}, ext=WET),
-    dict(name="rm_cabelo", T=np.vstack([to[SKIN_T[haired]] for to in to_hair]), TT=np.tile(SKIN_TT[haired], (len(SHELLS), 1)), col=RGBA,
+    dict(name="rm_cabelo", T=np.vstack([to_hair[0][SKIN_T[haired]], CARD_T]), TT=np.vstack([SKIN_TT[haired], CARD_TT]), col=RGBA,
          base=lin(52, 33, 22).tolist(), rough=0.75,
          colour=tiled("hair", 3), normal=tiled("strands", 3, scale=1.0), mode="MASK"),
     # As peças translúcidas são desenhadas nesta ordem: íris, sombra por cima, cílios por último.

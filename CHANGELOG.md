@@ -53,7 +53,7 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   pelos, linha dos cílios, sardas, brilho por região), sombra nas reentrâncias (narinas, orelhas,
   canto dos olhos), olho com íris em fibras, veias, brilho úmido e a sombra da pálpebra, e a luz
   acompanha cada expressão. Tudo pintado pelo script, sem foto: de perto ainda não é pele filmada.
-  A sobrancelha segue a cor do cabelo, o cabelo tem três camadas e orelha e nariz ganham tom quente.
+  A sobrancelha segue a cor do cabelo, o cabelo é feito de mechas e orelha e nariz ganham tom quente.
 - **Luz de estúdio para todos os personagens:** ambiente refletido (olhos, dentes e escamas
   ganham reflexo), luz principal de lado, contraluz e tom de imagem neutro, iguais no Studio e
   no OBS. Custa mais por quadro: medido só em desenho por software, de 1,2 a 2,2 vezes o tempo.

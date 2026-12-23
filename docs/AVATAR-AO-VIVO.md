@@ -367,13 +367,13 @@ adivinhar pela forma) e arranjar um modelo de ave para testar, porque não há n
 **Rosto modelo humano: primeira versão feita (2026-12-23).** Em vez de esperar cabeças
 texturizadas de licença livre, o rosto modelo é a própria cabeça do ICT-FaceKit (USC, MIT), a
 mesma que já servia de molde para o rig. `scripts/build-model-head.py` grava
-`frontend/public/models/rosto-modelo.glb` (12,3 MB, 31 mil vértices): pele com cabeça e pescoço,
+`frontend/public/models/rosto-modelo.glb` (14,0 MB, 40 mil vértices): pele com cabeça e pescoço,
 cavidade da boca, gengiva, língua, dentes e globos oculares, com as **51 expressões de fábrica**
 em todas as partes (acessores esparsos). Não passa pelo rig: os morphs já vêm com os nomes que o
 driver ao vivo procura, então não há erro de transferência nem corte. No Studio é o botão "Rosto
 humano modelo"; por ser arquivo do próprio app, o `/obs` abre igual. Conferido com a câmera
 simulada: sorriso com dentes, piscar, olhar, boca aberta, sobrancelha e nariz no Studio e no
-`/obs`. O site e o instalador ficam 12,3 MB maiores.
+`/obs`. O site e o instalador ficam 14,0 MB maiores.
 
 **Pele, cílios e cabelo (2026-12-23).** O ICT-FaceKit não traz nenhuma textura; as daqui são
 feitas pelo próprio script (ruído que se repete nas bordas) e embutidas no arquivo. Pele: cor por
@@ -436,8 +436,15 @@ veias do olho só aparecem de muito perto.
 - *Pele fina*: espessura medida com um raio para dentro; orelha, asa do nariz e pálpebra ganham
   tom quente fixo na cor do vértice. É imitação: não muda com a direção da luz. Luz atravessando
   de verdade pede outro material (transmissão, com um passe extra de desenho) e não foi feito.
-- *Cabelo*: três cascas, as de cima só com os fios mais fortes; dá volume e contorno irregular.
-  Na têmpora, de perto, as camadas ainda aparecem como lâminas.
+- *Cabelo*: primeiro três cascas (na têmpora as camadas apareciam como lâminas); trocadas por
+  **mechas** ("hair cards", o método dos jogos): uma casca fechada tapa o couro cabeludo e por cima
+  vão 1.200 fitas de 4 trechos, cada uma nascendo num ponto do couro cabeludo, seguindo a
+  superfície na direção do penteado e se afastando até a ponta; a textura de fios cortada pela
+  transparência faz de cada fita um punhado de fios. Cada vértice herda as formas do vértice de
+  pele mais próximo (acompanha o formato da cabeça) e a normal da pele (pega a luz como a cabeça).
+  Custo medido por software: 236 ms por quadro contra 223 ms antes das mechas, dentro do ruído.
+  Erro achado: as fitas saíram viradas para dentro e ficavam pretas; a ordem dos triângulos foi
+  trocada. Aquém: um só penteado (curto, para trás), as mechas não balançam, sem cabelo comprido.
 - *Visto no teste*: ao abrir o Studio ou o `/obs`, o rosto padrão aparece antes de a receita
   (formato e cores) ser aplicada; no desenho por software isso leva de 10 a 25 s. Não medido em GPU.
 - *Lição de teste*: a sala do ambiente também é uma `Scene`; o gancho de teste `__scenes` passou
