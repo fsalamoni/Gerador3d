@@ -175,8 +175,9 @@ São 36 formas ARKit, não 52. Montou em cerca de 3 s no kobold reduzido, sem Na
 esculpido não é encontrado, o modelo segue o caminho da cabeça de referência (é o caso dos
 focinhos sintéticos, que montam igual a antes). Limites: o olhar é curto (20°) e é
 deformação da pele do globo, não um globo separado; só há pálpebra de cima e ela é lisa, de uma cor só; os dentes são genéricos e
-não seguem os dentes esculpidos, se houver; a língua é uma faixa simples; o texto do Studio
-para criaturas não foi atualizado. Testado em **um** modelo real (o kobold do dono). Bico não
+não seguem os dentes esculpidos, se houver; a língua é uma faixa simples; o kobold exportado tem 90 MB
+(.glb) e 93 MB (.vrm), 3 malhas, 36 formas, sem NaN ao reler; não foi montado pela tela do
+Studio, só pela mesma função (`applyRecipe`). Testado em **um** modelo real (o kobold do dono). Bico não
 foi feito.
 
 **Os 4 cliques num focinho de olhos de lado.** `lipsFromCorners` (agora em `face-frame.ts`)
