@@ -17,6 +17,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import AvatarCanvas, { type AvatarCanvasHandle } from '../components/AvatarCanvas'
 import FaceRigPanel from '../components/FaceRigPanel'
+import ModelHeadPanel from '../components/ModelHeadPanel'
 import { useFaceTracking } from '../hooks/useFaceTracking'
 import { subscribeJobs } from '../lib/jobs-store'
 import { obsPath } from '../lib/avatar-recipe'
@@ -105,7 +106,8 @@ export default function StudioPage() {
 
   // rigMode entra na conta porque sair do painel é quando a receita acabou de mudar.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const obsUrl = useMemo(() => obsPath(source.kind === 'none' ? null : source), [source, rigMode])
+  const [edits, setEdits] = useState(0) // o link do OBS carrega a receita: refaz a cada ajuste
+  const obsUrl = useMemo(() => obsPath(source.kind === 'none' ? null : source), [source, rigMode, edits])
 
   const running = status === 'running'
 
@@ -259,6 +261,9 @@ export default function StudioPage() {
                 label="Rosto humano modelo"
                 onClick={() => setSource({ kind: 'glb', url: MODEL_HEAD, label: 'Rosto humano modelo' })}
               />
+              {source.kind === 'glb' && source.url === MODEL_HEAD && (
+                <ModelHeadPanel avatar={avatarRef} modelUrl={MODEL_HEAD} onChange={() => setEdits((n) => n + 1)} />
+              )}
 
               <button
                 type="button"

@@ -37,6 +37,8 @@ export interface AvatarRecipe {
   material?: MaterialPatch
   hairColor?: string
   irisColor?: string
+  /** Formato do rosto: pesos dos morphs "id0", "id1"… (só o rosto humano modelo os tem). */
+  shape?: number[]
   /** Date.now() da edição: decide entre a cópia local e a do motor. */
   savedAt: number
 }
@@ -87,6 +89,17 @@ export function tintRecipe(mesh: THREE.Mesh, r: AvatarRecipe): void {
     if (r.material?.metalness !== undefined) m.metalness = r.material.metalness
     if (r.material?.roughness !== undefined) m.roughness = r.material.roughness
   }
+  // Modelo que já traz as peças prontas (rosto humano modelo): a íris é um material "iris" ao
+  // lado da pele, e o formato do rosto são morphs "idN" em todas as peças.
+  ;(mesh.parent ?? mesh).traverse((o) => {
+    const m = o as THREE.Mesh
+    if (!m.isMesh) return
+    if (r.irisColor !== undefined) for (const mat of standardMaterials(m)) if (mat.name === 'iris') mat.color.set(r.irisColor)
+    r.shape?.forEach((w, i) => {
+      const k = m.morphTargetDictionary?.[`id${i}`]
+      if (k !== undefined && m.morphTargetInfluences) m.morphTargetInfluences[k] = w
+    })
+  })
   for (const part of mesh.children.filter((c) => ANATOMY.includes(c.name))) {
     part.traverse((o) => {
       const color = o.name.endsWith('_iris') ? r.irisColor
@@ -140,6 +153,7 @@ export function parseRecipe(raw: unknown): AvatarRecipe | null {
     material: { color: hex(mat.color), metalness: num(mat.metalness, 0, 1), roughness: num(mat.roughness, 0, 1) },
     hairColor: hex(o.hairColor),
     irisColor: hex(o.irisColor),
+    shape: Array.isArray(o.shape) ? o.shape.slice(0, 32).map((w) => num(w, -3, 3) ?? 0) : undefined,
     savedAt: num(o.savedAt, 0, Number.MAX_SAFE_INTEGER) ?? 0,
   }
 }

@@ -367,7 +367,7 @@ adivinhar pela forma) e arranjar um modelo de ave para testar, porque não há n
 **Rosto modelo humano: primeira versão feita (2026-12-23).** Em vez de esperar cabeças
 texturizadas de licença livre, o rosto modelo é a própria cabeça do ICT-FaceKit (USC, MIT), a
 mesma que já servia de molde para o rig. `scripts/build-model-head.py` grava
-`frontend/public/models/rosto-modelo.glb` (5,9 MB, 24,6 mil vértices): pele com cabeça e pescoço,
+`frontend/public/models/rosto-modelo.glb` (6,7 MB, 24,6 mil vértices): pele com cabeça e pescoço,
 cavidade da boca, gengiva, língua, dentes e globos oculares, com as **51 expressões de fábrica**
 em todas as partes (acessores esparsos). Não passa pelo rig: os morphs já vêm com os nomes que o
 driver ao vivo procura, então não há erro de transferência nem corte. No Studio é o botão "Rosto
@@ -376,11 +376,23 @@ simulada: sorriso com dentes, piscar, olhar, boca aberta, sobrancelha e nariz no
 `/obs`. O que fica aquém, com clareza: o ICT-FaceKit não traz textura de pele, então a cor é por
 vértice, pintada pelo script (tom de pele, lábios, sobrancelhas, rubor, íris e pupila); a pele
 é lisa, sem poros; é careca; não tem cílios (no ICT são cartões para textura com transparência
-e, sólidos, viravam uma faixa preta); falta `tongueOut` (o ICT não tem); é **um** rosto só,
-sem escolha de tom de pele ou formato. O site e o instalador ficam 5,9 MB maiores. Próximos
-passos: os 100 modos de identidade do ICT-FaceKit dariam um construtor de rosto com controles
-(não baixados aqui); textura de pele; cabelo; cor de pele e de olho no painel. O texto abaixo é
-o plano original.
+e, sólidos, viravam uma faixa preta); falta `tongueOut` (o ICT não tem). O site e o instalador
+ficam 6,7 MB maiores.
+
+**Construtor de rosto (2026-12-23).** O mesmo arquivo leva os 16 primeiros modos de identidade do
+ICT-FaceKit (os de maior variância, de 100) como morphs `id0`…`id15`; o driver ao vivo só toca
+nos nomes ARKit, então eles ficam onde a receita os põe. No Studio, sob o botão do rosto modelo
+(`ModelHeadPanel.tsx`): "Sortear rosto", "Rosto médio", 16 controles de formato, cor da pele (vai
+no material; os vértices guardam a razão para lábios e sobrancelhas) e cor dos olhos (a íris é
+uma peça com material próprio). Tudo entra na receita (`shape`, `material.color`, `irisColor`) e
+é aplicado por `tintRecipe`, igual no Studio e no `/obs`. Conferido: link do `/obs` com rosto
+sorteado, pele e olhos trocados mostra os mesmos pesos e cores; reabrir o Studio mantém.
+Limites: como o modelo é do app e não do motor local, a receita viaja no link do `/obs`, então
+**depois de mexer no rosto é preciso copiar o link de novo para o OBS**; os controles de formato
+são componentes estatísticos, sem nome ("nariz", "queixo"); as normais não acompanham o formato
+(sombreamento levemente impreciso em rostos extremos); os morphs são inteiros de 16 bits
+(KHR_mesh_quantization, passo de 30 µm). Próximos passos: textura de pele, cabelo, cílios,
+nomes para os controles, guardar rostos prontos. O texto abaixo é o plano original.
 
 **Rosto modelo humano.** A ideia da "maquiagem" sobre rostos modelo precisa de cabeças
 humanas texturizadas e de licença livre para embutir no app; não achei nenhuma nesta rodada.

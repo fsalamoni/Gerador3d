@@ -51,6 +51,12 @@ for e in IDX["expressions"]:
     shapes[our_name(e)] = shapes.get(our_name(e), 0) + (verts(e) - N)
 assert len(shapes) == 51
 NAMES = sorted(shapes)
+# Formato do rosto: os primeiros modos de identidade do ICT (os de maior variância), como morphs
+# "id0"…; o driver ao vivo só toca nos nomes ARKit, então eles ficam onde a receita os puser.
+IDENT = 16
+for i in range(IDENT):
+    shapes[f"id{i}"] = verts(f"identity{i:03d}") - N
+NAMES += [f"id{i}" for i in range(IDENT)]
 
 # ── Normais, soldando por posição (as partes repetem os vértices na emenda) ──
 T_ALL = tris(0, len(faces))
@@ -83,7 +89,8 @@ def near(points, targets):
     return out
 
 
-COL = np.tile(lin(222, 172, 148), (len(N), 1))  # pele
+SKIN, IRIS = lin(222, 172, 148), lin(112, 78, 46)
+COL = np.tile(SKIN, (len(N), 1))  # pele
 SKIN_V = np.arange(0, 11248)
 # Lábios: perto da borda da cavidade da boca (os vértices da pele que os polígonos da cavidade usam).
 border = N[np.intersect1d(np.unique(tris(11144, 13226)), np.arange(9409))]
@@ -109,8 +116,12 @@ for s in (-1, 1):
 z = N[11248:13294, 2]
 COL[11248:13294] = lin(120, 44, 48)[None, :] * (0.25 + 0.75 * smooth((z - z.min()) / (z.max() - z.min())))[:, None]
 COL[13294:14062] = lin(150, 88, 88)
+# A cor da pele vai no material (o seletor de cor do app troca o tom); os vértices guardam a razão.
+COL[:14062] /= SKIN
 COL[14062:17039] = lin(196, 98, 108)  # gengiva e língua
 COL[17039:21451] = lin(236, 230, 214)  # dentes
+IRIS_COL = np.ones((len(N), 3))
+iris_v = np.zeros(len(N), bool)
 for a in (21451, 23021):  # globos: esclera [a, a+770), disco da íris [a+770, a+1570)
     # A esclera é uma esfera fechada que cobre o disco da íris (no ICT a córnea é translúcida):
     # íris e pupila vão pintadas na própria esclera, pelo ângulo até o eixo do olho.
@@ -125,17 +136,24 @@ for a in (21451, 23021):  # globos: esclera [a, a+770), disco da íris [a+770, a
     r = np.where(along > 0, np.linalg.norm(side, axis=1) / radial, 9)
     fibre = 0.9 + 0.1 * np.cos(np.arctan2(side[:, 1], side[:, 0]) * 40)
     white = lin(236, 232, 226)[None, :] * (1 - 0.25 * smooth((r - 1.6) / 1.2))[:, None]
-    iris = lin(112, 78, 46)[None, :] * (fibre * (1 - 0.6 * smooth((r - 0.75) / 0.25)))[:, None]
-    c = np.where((r < 1)[:, None], iris, white)
-    c[r < 0.33] = lin(8, 6, 6)
-    COL[a:a + 770] = c
+    # A íris é uma peça à parte, com a cor no material (trocável no app); na esclera, a borda
+    # da íris fica como o anel escuro do limbo.
+    ratio = np.repeat((fibre * (1 - 0.6 * smooth((r - 0.75) / 0.25)))[:, None], 3, axis=1)
+    ratio[r < 0.33] = 0.03
+    IRIS_COL[a:a + 770] = ratio
+    iris_v[a:a + 770] = r < 1
+    COL[a:a + 770] = np.where((r < 1)[:, None], lin(40, 34, 30)[None, :], white)
     COL[a + 770:a + 1570] = lin(8, 6, 6)
 # Fora: fluido lacrimal, "eye blend", oclusão e cílios. No ICT são peças para material translúcido
 # ou textura com transparência; sólidos, os cílios viram uma faixa preta grossa em volta do olho.
+EYES = tris(21496, 24692)
+in_iris = iris_v[EYES].all(axis=1)
+WHITE = [1.0, 1.0, 1.0]
 PARTS = [
-    ("pele", tris(0, 14034), 0.62, False),
-    ("boca", tris(14034, 21496), 0.35, False),
-    ("olhos", tris(21496, 24692), 0.12, False),
+    ("pele", tris(0, 14034), 0.62, COL, SKIN.tolist()),
+    ("boca", tris(14034, 21496), 0.35, COL, WHITE),
+    ("olhos", EYES[~in_iris], 0.12, COL, WHITE),
+    ("iris", EYES[in_iris], 0.12, IRIS_COL, IRIS.tolist()),
 ]
 
 # ── glTF ──
@@ -155,7 +173,7 @@ def accessor(**kw):
     return len(accessors) - 1
 
 
-for name, T, rough, double in PARTS:
+for name, T, rough, colour, base in PARTS:
     used = np.unique(T)
     local = np.full(len(N), -1)
     local[used] = np.arange(len(used))
@@ -164,13 +182,14 @@ for name, T, rough, double in PARTS:
         "POSITION": accessor(bufferView=view(P, 34962), componentType=5126, count=len(used), type="VEC3",
                              min=P.min(axis=0).tolist(), max=P.max(axis=0).tolist()),
         "NORMAL": accessor(bufferView=view(NORMAL[used].astype(np.float32), 34962), componentType=5126, count=len(used), type="VEC3"),
-        "COLOR_0": accessor(bufferView=view(np.clip(COL[used], 0, 1).astype(np.float32), 34962), componentType=5126, count=len(used), type="VEC3"),
+        "COLOR_0": accessor(bufferView=view(np.clip(colour[used], 0, 1).astype(np.float32), 34962), componentType=5126, count=len(used), type="VEC3"),
     }
     targets = []
     for n in NAMES:
-        d = (shapes[n][used] * CM).astype(np.float32)
-        moved = np.flatnonzero(np.abs(d).max(axis=1) > 2e-6)
-        acc = {"componentType": 5126, "count": len(used), "type": "VEC3", "min": [0.0, 0.0, 0.0], "max": [0.0, 0.0, 0.0]}
+        # Inteiros de 16 bits normalizados (KHR_mesh_quantization): passo de 30 µm, metade do tamanho.
+        d = np.round(shapes[n][used] * CM * 32767).astype(np.int16)
+        moved = np.flatnonzero(np.abs(d).max(axis=1) > 0)
+        acc = {"componentType": 5122, "normalized": True, "count": len(used), "type": "VEC3", "min": [0.0, 0.0, 0.0], "max": [0.0, 0.0, 0.0]}
         if len(moved):
             # Esparso: só 13% dos deslocamentos são diferentes de zero.
             wide = len(used) > 65535
@@ -179,10 +198,10 @@ for name, T, rough, double in PARTS:
                 "indices": {"bufferView": view(moved.astype(np.uint32 if wide else np.uint16)), "componentType": 5125 if wide else 5123},
                 "values": {"bufferView": view(d[moved])},
             }
-            acc["min"], acc["max"] = d.min(axis=0).tolist(), d.max(axis=0).tolist()
+            acc["min"], acc["max"] = (d.min(axis=0) / 32767).tolist(), (d.max(axis=0) / 32767).tolist()
         targets.append({"POSITION": accessor(**acc)})
     I = local[T].astype(np.uint16 if len(used) < 65536 else np.uint32)
-    materials.append({"name": name, "doubleSided": double, "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": rough}})
+    materials.append({"name": name, "pbrMetallicRoughness": {"baseColorFactor": base + [1.0], "metallicFactor": 0, "roughnessFactor": rough}})
     prims.append({
         "attributes": attrs, "targets": targets, "material": len(materials) - 1,
         "indices": accessor(bufferView=view(I, 34963), componentType=5123 if I.dtype == np.uint16 else 5125, count=I.size, type="SCALAR"),
@@ -192,6 +211,7 @@ blob = b"".join(chunks)
 gltf = {
     "asset": {"version": "2.0", "generator": "Gerador3D build-model-head.py",
               "copyright": "Geometria e expressões: ICT-FaceKit, USC Institute for Creative Technologies, licença MIT"},
+    "extensionsUsed": ["KHR_mesh_quantization"], "extensionsRequired": ["KHR_mesh_quantization"],
     "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "name": "RostoModelo"}],
     "meshes": [{"name": "RostoModelo", "primitives": prims, "weights": [0.0] * len(NAMES), "extras": {"targetNames": NAMES}}],
     "materials": materials, "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(blob)}],
@@ -205,3 +225,4 @@ with open(OUT, "wb") as f:
     f.write(struct.pack("<I4s", len(blob), b"BIN\0") + blob)
 assert np.isfinite(N).all() and np.isfinite(COL).all() and np.isfinite(NORMAL).all()
 print(OUT, f"{OUT.stat().st_size / 1e6:.1f} MB", len(NAMES), "formas", [(n, len(np.unique(t))) for n, t, *_ in PARTS])
+print("modos de identidade, maior deslocamento em cm:", [round(float(np.abs(shapes[f"id{i}"]).max()), 2) for i in range(IDENT)])
