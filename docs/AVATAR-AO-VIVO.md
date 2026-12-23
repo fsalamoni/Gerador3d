@@ -367,32 +367,50 @@ adivinhar pela forma) e arranjar um modelo de ave para testar, porque não há n
 **Rosto modelo humano: primeira versão feita (2026-12-23).** Em vez de esperar cabeças
 texturizadas de licença livre, o rosto modelo é a própria cabeça do ICT-FaceKit (USC, MIT), a
 mesma que já servia de molde para o rig. `scripts/build-model-head.py` grava
-`frontend/public/models/rosto-modelo.glb` (6,7 MB, 24,6 mil vértices): pele com cabeça e pescoço,
+`frontend/public/models/rosto-modelo.glb` (8,8 MB, 28 mil vértices): pele com cabeça e pescoço,
 cavidade da boca, gengiva, língua, dentes e globos oculares, com as **51 expressões de fábrica**
 em todas as partes (acessores esparsos). Não passa pelo rig: os morphs já vêm com os nomes que o
 driver ao vivo procura, então não há erro de transferência nem corte. No Studio é o botão "Rosto
 humano modelo"; por ser arquivo do próprio app, o `/obs` abre igual. Conferido com a câmera
 simulada: sorriso com dentes, piscar, olhar, boca aberta, sobrancelha e nariz no Studio e no
-`/obs`. O que fica aquém, com clareza: o ICT-FaceKit não traz textura de pele, então a cor é por
-vértice, pintada pelo script (tom de pele, lábios, sobrancelhas, rubor, íris e pupila); a pele
-é lisa, sem poros; é careca; não tem cílios (no ICT são cartões para textura com transparência
-e, sólidos, viravam uma faixa preta); falta `tongueOut` (o ICT não tem). O site e o instalador
-ficam 6,7 MB maiores.
+`/obs`. O site e o instalador ficam 8,8 MB maiores.
 
-**Construtor de rosto (2026-12-23).** O mesmo arquivo leva os 16 primeiros modos de identidade do
-ICT-FaceKit (os de maior variância, de 100) como morphs `id0`…`id15`; o driver ao vivo só toca
-nos nomes ARKit, então eles ficam onde a receita os põe. No Studio, sob o botão do rosto modelo
-(`ModelHeadPanel.tsx`): "Sortear rosto", "Rosto médio", 16 controles de formato, cor da pele (vai
-no material; os vértices guardam a razão para lábios e sobrancelhas) e cor dos olhos (a íris é
-uma peça com material próprio). Tudo entra na receita (`shape`, `material.color`, `irisColor`) e
-é aplicado por `tintRecipe`, igual no Studio e no `/obs`. Conferido: link do `/obs` com rosto
-sorteado, pele e olhos trocados mostra os mesmos pesos e cores; reabrir o Studio mantém.
+**Pele, cílios e cabelo (2026-12-23).** O ICT-FaceKit não traz nenhuma textura; as daqui são
+feitas pelo próprio script (ruído que se repete nas bordas) e embutidas no arquivo. Pele: cor por
+vértice (tom, lábios, sobrancelhas, rubor) mais um mapa de relevo de poros e uma variação de cor
+em manchas pequenas, repetidos sobre as coordenadas de textura do ICT. Cílios: as 6 tiras por olho
+do ICT, com uma textura de fios com transparência atravessada da raiz à ponta; acompanham o
+piscar porque já têm as expressões. Cabelo: uma casca de 1 cm sobre o couro cabeludo, cada vértice
+copiando as formas do vértice de origem (acompanha o formato do rosto), com relevo de fios e a
+borda cortada em fios (alfa do vértice × alfa da textura, `alphaMode MASK`); liga/desliga e cor
+pela receita (`hair`, `hairColor`). O busto pede o próprio enquadramento pelo arquivo (extras da
+cena `fit`/`lift`, lidos em `frameObject`), senão o alto da cabeça saía do quadro.
+O que fica aquém, com clareza: não há foto nem escaneamento de pele, então de perto ainda parece
+um boneco bem acabado, não uma pessoa; sem espalhamento de luz na pele; um só corte de cabelo
+(curto, penteado para trás, com a lateral alta) e ele é uma casca, não fios; as sobrancelhas são
+pintadas e não seguem a cor do cabelo; falta `tongueOut` (o ICT não tem); sem barba.
+
+**Construtor de rosto (2026-12-23).** Os 100 modos de identidade do ICT-FaceKit são componentes
+estatísticas misturadas (um modo mexe em crânio, pescoço e queixo ao mesmo tempo). O script mede
+16 coisas no rosto pelos 68 pontos do ICT (tamanho da cabeça, largura e comprimento do rosto,
+mandíbula, queixo, nariz, boca, lábios, olhos, sobrancelhas, testa, pescoço) e, para cada uma,
+calcula a combinação dos 100 modos que a muda segurando as outras (mínimos quadrados com
+amortecimento), normalizada para um desvio-padrão do espaço de rostos por unidade. Vão no arquivo
+como morphs `id0`…`id15`; o driver ao vivo só toca nos nomes ARKit, então eles ficam onde a
+receita os põe. Medido: cada controle muda a própria medida em 0,4 a 0,9 desvio por unidade e o
+maior vazamento para outra medida é 0,38. No Studio, sob o botão do rosto modelo
+(`ModelHeadPanel.tsx`): "Sortear rosto", "Rosto médio", os 16 controles com nome, cor da pele
+(vai no material; os vértices guardam a razão para lábios e sobrancelhas), cor dos olhos (a íris
+é uma peça com material próprio), cabelo e cor do cabelo. Tudo entra na receita (`shape`,
+`material.color`, `irisColor`, `hair`, `hairColor`) e é aplicado por `tintRecipe`, igual no
+Studio e no `/obs`. Conferido: link do `/obs` com rosto sorteado, pele e olhos trocados mostra os
+mesmos pesos e cores; reabrir o Studio mantém.
 Limites: como o modelo é do app e não do motor local, a receita viaja no link do `/obs`, então
-**depois de mexer no rosto é preciso copiar o link de novo para o OBS**; os controles de formato
-são componentes estatísticos, sem nome ("nariz", "queixo"); as normais não acompanham o formato
-(sombreamento levemente impreciso em rostos extremos); os morphs são inteiros de 16 bits
-(KHR_mesh_quantization, passo de 30 µm). Próximos passos: textura de pele, cabelo, cílios,
-nomes para os controles, guardar rostos prontos. O texto abaixo é o plano original.
+**depois de mexer no rosto é preciso copiar o link de novo para o OBS**; alguns controles são
+sutis (olhos, sobrancelhas) porque a população do ICT varia pouco neles; as normais não
+acompanham o formato; os morphs são inteiros de 16 bits (KHR_mesh_quantization, passo de 30 µm).
+Próximos passos: guardar rostos prontos, mais cortes de cabelo, barba, sobrancelha na cor do
+cabelo. O texto abaixo é o plano original.
 
 **Rosto modelo humano.** A ideia da "maquiagem" sobre rostos modelo precisa de cabeças
 humanas texturizadas e de licença livre para embutir no app; não achei nenhuma nesta rodada.

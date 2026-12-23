@@ -744,8 +744,10 @@ function frameObject(object: THREE.Object3D): void {
   const size = box.getSize(new THREE.Vector3())
   const center = box.getCenter(new THREE.Vector3())
   const maxDim = Math.max(size.x, size.y, size.z) || 1
-  const scale = 1.6 / maxDim
+  // Um arquivo pode pedir outro enquadramento (extras da cena): o rosto humano modelo é um busto.
+  const hint = object.userData as { fit?: unknown; lift?: unknown }
+  const scale = (typeof hint.fit === 'number' ? hint.fit : 1.6) / maxDim
   object.scale.setScalar(scale)
   object.position.sub(center.multiplyScalar(scale))
-  object.position.y += 1.4
+  object.position.y += 1.4 + (typeof hint.lift === 'number' ? hint.lift : 0)
 }

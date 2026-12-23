@@ -89,12 +89,17 @@ export function tintRecipe(mesh: THREE.Mesh, r: AvatarRecipe): void {
     if (r.material?.metalness !== undefined) m.metalness = r.material.metalness
     if (r.material?.roughness !== undefined) m.roughness = r.material.roughness
   }
-  // Modelo que já traz as peças prontas (rosto humano modelo): a íris é um material "iris" ao
-  // lado da pele, e o formato do rosto são morphs "idN" em todas as peças.
+  // Modelo que já traz as peças prontas (rosto humano modelo): íris e cabelo são materiais
+  // "rm_iris" e "rm_cabelo" ao lado da pele, e o formato do rosto são morphs "idN" em todas as peças.
   ;(mesh.parent ?? mesh).traverse((o) => {
     const m = o as THREE.Mesh
     if (!m.isMesh) return
-    if (r.irisColor !== undefined) for (const mat of standardMaterials(m)) if (mat.name === 'iris') mat.color.set(r.irisColor)
+    for (const mat of standardMaterials(m)) {
+      if (mat.name === 'rm_iris' && r.irisColor !== undefined) mat.color.set(r.irisColor)
+      if (mat.name !== 'rm_cabelo') continue
+      m.visible = r.hair
+      if (r.hairColor !== undefined) mat.color.set(r.hairColor)
+    }
     r.shape?.forEach((w, i) => {
       const k = m.morphTargetDictionary?.[`id${i}`]
       if (k !== undefined && m.morphTargetInfluences) m.morphTargetInfluences[k] = w

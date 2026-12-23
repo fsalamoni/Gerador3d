@@ -1,6 +1,6 @@
 /**
- * Construtor do rosto humano modelo: formato (modos de identidade do ICT-FaceKit, morphs
- * "id0"… do próprio arquivo), tom de pele e cor dos olhos. Tudo vai na receita, então o
+ * Construtor do rosto humano modelo: formato (combinações dos modos de identidade do ICT-FaceKit, morphs
+ * "id0"… do próprio arquivo), tom de pele, cor dos olhos e cabelo. Tudo vai na receita, então o
  * /obs mostra o mesmo rosto. Como o modelo é do app e não do motor local, a receita viaja
  * no link do OBS: depois de mexer aqui, o link muda.
  */
@@ -8,16 +8,24 @@ import { useEffect, useState, type RefObject } from 'react'
 import type { AvatarCanvasHandle } from './AvatarCanvas'
 import { DEFAULT_RECIPE, loadRecipe, saveRecipe, type AvatarRecipe } from '../lib/avatar-recipe'
 
-const MODES = 16
+// Mesma ordem dos morphs "id0"… gravados por scripts/build-model-head.py.
+const SHAPE_LABELS = [
+  'Cabeça (tamanho)', 'Rosto (largura)', 'Rosto (comprimento)', 'Mandíbula (largura)',
+  'Queixo (comprimento)', 'Queixo (para a frente)', 'Nariz (projeção)', 'Nariz (largura)',
+  'Nariz (comprimento)', 'Boca (largura)', 'Lábios (grossura)', 'Olhos (distância)',
+  'Olhos (tamanho)', 'Sobrancelhas (altura)', 'Testa (altura)', 'Pescoço (largura)',
+]
+const MODES = SHAPE_LABELS.length
 const SKIN = '#deac94'
 const IRIS = '#704e2e'
+const HAIR = '#342116'
 
 export default function ModelHeadPanel({ avatar, modelUrl, onChange }: {
   avatar: RefObject<AvatarCanvasHandle>
   modelUrl: string
   onChange: () => void
 }) {
-  const [recipe, setRecipe] = useState<AvatarRecipe>(DEFAULT_RECIPE)
+  const [recipe, setRecipe] = useState<AvatarRecipe>({ ...DEFAULT_RECIPE, hair: true }) // o arquivo vem com cabelo
   useEffect(() => {
     void loadRecipe(modelUrl).then((r) => r && setRecipe(r))
   }, [modelUrl])
@@ -67,15 +75,27 @@ export default function ModelHeadPanel({ avatar, modelUrl, onChange }: {
             className="h-6 w-10 cursor-pointer rounded border border-white/10 bg-transparent"
           />
         </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={recipe.hair} onChange={(e) => set({ hair: e.target.checked })} className="accent-brand-500" />
+          <span>Cabelo curto</span>
+        </label>
+        <label className="flex items-center justify-between gap-2">
+          <span>Cor do cabelo</span>
+          <input
+            type="color" value={recipe.hairColor ?? HAIR}
+            onChange={(e) => set({ hairColor: e.target.value })}
+            className="h-6 w-10 cursor-pointer rounded border border-white/10 bg-transparent"
+          />
+        </label>
       </div>
       <details className="mt-2">
         <summary className="cursor-pointer text-slate-400">Formato do rosto ({MODES} controles)</summary>
         <div className="mt-1 grid grid-cols-2 gap-x-3">
           {shape.map((w, i) => (
-            <label key={i} className="flex items-center gap-1.5">
-              <span className="w-4 text-slate-500">{i + 1}</span>
+            <label key={i} className="block">
+              <span className="text-slate-400">{SHAPE_LABELS[i]}</span>
               <input
-                type="range" min={-2.5} max={2.5} step={0.05} value={w}
+                type="range" min={-3} max={3} step={0.05} value={w}
                 onChange={(e) => set({ shape: shape.map((v, j) => (j === i ? Number(e.target.value) : v)) })}
                 className="w-full accent-brand-500"
               />
