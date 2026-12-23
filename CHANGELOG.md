@@ -38,7 +38,7 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   comprido, desligar boca ou olhos não troca mais o tipo de rig, e um clique de olho fora do
   globo dá aviso.
 - **Modelo que olha de lado vira para a câmera** depois de montar o rosto, no Studio e em
-  `/obs` (visto no kobold; o enquadramento ainda corta o alto da cabeça).
+  `/obs` (visto no kobold: de frente e com a cabeça inteira no quadro).
 - **Limites conhecidos** em `docs/AVATAR-AO-VIVO.md` ("Rosto real"). Rostos montados em
   versões anteriores são refeitos pela receita ao abrir.
 

@@ -708,6 +708,10 @@ function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks 
   mesh.geometry.computeBoundingBox()
   const lips = new THREE.Vector3(...lm.upperLip).sub(mesh.geometry.boundingBox!.getCenter(new THREE.Vector3()))
   if (lips.dot(fwd) < 0) fwd.negate()
+  // Focinho comprido: a linha dos olhos até a ponta do lábio dá a frente com mais precisão.
+  const eyes = new THREE.Vector3(...lm.eyeLeft).add(new THREE.Vector3(...lm.eyeRight)).multiplyScalar(0.5)
+  const snout = new THREE.Vector3(...lm.upperLip).sub(eyes)
+  if (snout.length() > new THREE.Vector3(...lm.eyeLeft).distanceTo(new THREE.Vector3(...lm.eyeRight))) fwd.copy(snout)
   fwd.transformDirection(mesh.matrixWorld)
   const yaw = Math.atan2(fwd.x, fwd.z)
   if (!Number.isFinite(yaw) || Math.abs(yaw) < 0.44) return
@@ -717,6 +721,12 @@ function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks 
   const c = new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3())
   root.position.x -= c.x
   root.position.z -= c.z
+  // Os olhos na altura da câmera e a ponta do rosto longe dela (o focinho vinha para perto e
+  // o alto da cabeça saía do quadro).
+  root.updateWorldMatrix(true, true)
+  const tip = new THREE.Box3().setFromObject(root).max.z
+  root.position.y += 1.45 - mesh.localToWorld(eyes).y
+  root.position.z -= Math.max(0, tip - 0.3)
 }
 
 function frameObject(object: THREE.Object3D): void {
