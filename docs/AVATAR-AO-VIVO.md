@@ -197,8 +197,7 @@ foram enviados ao motor local, montados pela tela do Studio num navegador sem pl
 e abertos em `/obs` num perfil limpo com um vídeo de rosto sorrindo no lugar da webcam.
 Busto humano: "Riggar tudo automaticamente" montou as 52 formas e `/obs` mostrou o mesmo
 rosto sorrindo com os dentes. Kobold: girando o modelo e clicando olhos e cantos da boca na
-tela, montou (32 formas nesse teste; a diferença para as 36 do teste por função não foi
-investigada) e `/obs` abriu a boca com o sorriso. Defeitos vistos:
+tela, montou as 36 formas (32 na pele e 4 na pálpebra; repetido duas vezes) e `/obs` abriu a boca com o sorriso. Defeitos vistos:
 
 - **O kobold aparece de perfil e cortado em `/obs`.** O arquivo dele olha para o lado, e nem o
   Studio nem `/obs` viram um `.glb` para a câmera; em `/obs` não dá para girar. Falta girar o
