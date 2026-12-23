@@ -26,7 +26,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm'
 import type { FaceFrame } from '../lib/face-tracking'
 import { applyFaceToProcedural, applyFaceToVrm, applyFaceToGlbMorphs } from '../lib/avatar-mapping'
-import { faceForward, type FaceLandmarks } from '../lib/face-frame'
+import { lipsFromCorners, type FaceLandmarks } from '../lib/face-frame'
 import {
   applyRecipe,
   loadRecipe,
@@ -207,46 +207,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
     },
     lipsFromCorners: (m) => {
       const mesh = faceMeshRef.current
-      if (!mesh) return null
-      const v = (p: [number, number, number]) => new THREE.Vector3(p[0], p[1], p[2])
-      const [eL, eR, mL, mR] = [v(m.eyeLeft), v(m.eyeRight), v(m.mouthLeft), v(m.mouthRight)]
-      const right = eR.clone().sub(eL)
-      const span = right.length()
-      const mid = mL.clone().add(mR).multiplyScalar(0.5)
-      const up = eL.clone().add(eR).multiplyScalar(0.5).sub(mid)
-      if (!(span > 1e-9)) return null
-      right.divideScalar(span)
-      up.addScaledVector(right, -up.dot(right))
-      if (!(up.length() > 1e-9)) return null
-      up.normalize()
-      // Para fora do modelo, sem supor para que lado a cabeça olha.
-      const fwd = new THREE.Vector3().crossVectors(right, up)
-      const geo = mesh.geometry as THREE.BufferGeometry
-      geo.computeBoundingBox()
-      const centre = geo.boundingBox?.getCenter(new THREE.Vector3())
-      if (centre && mid.clone().sub(centre).dot(fwd) < 0) fwd.negate()
-      mesh.updateWorldMatrix(true, false)
-      const onSurface = (p: THREE.Vector3): [number, number, number] => {
-        const from = mesh.localToWorld(p.clone().addScaledVector(fwd, span))
-        const dir = fwd.clone().negate().transformDirection(mesh.matrixWorld)
-        raycasterRef.current.set(from, dir)
-        const hit = raycasterRef.current.intersectObject(mesh, false)[0]
-        const q = hit ? mesh.worldToLocal(hit.point.clone()) : p
-        return [q.x, q.y, q.z]
-      }
-      const lips = () => ({
-        upperLip: onSurface(mid.clone().addScaledVector(up, 0.06 * span)),
-        lowerLip: onSurface(mid.clone().addScaledVector(up, -0.06 * span)),
-      })
-      const first = lips()
-      // Focinho: o plano olhos-boca aponta para baixo e o raio erra a linha dos lábios. Com uma
-      // primeira estimativa dos lábios já dá para perguntar à superfície onde é a frente.
-      const seen = faceForward(sourceGeometry(mesh), { ...m, ...first })
-      if (!seen) return first
-      fwd.set(seen[0], seen[1], seen[2])
-      up.crossVectors(fwd, right).normalize()
-      if (up.dot(eL.clone().add(eR).multiplyScalar(0.5).sub(mid)) < 0) up.negate()
-      return lips()
+      return mesh ? lipsFromCorners(mesh, sourceGeometry(mesh), m) : null
     },
     guessLandmarks: async () => {
       const mesh = faceMeshRef.current

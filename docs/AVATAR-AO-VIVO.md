@@ -175,10 +175,24 @@ São 36 formas ARKit, não 52. Montou em cerca de 3 s no kobold reduzido, sem Na
 esculpido não é encontrado, o modelo segue o caminho da cabeça de referência (é o caso dos
 focinhos sintéticos, que montam igual a antes). Limites: o olhar é curto (20°) e é
 deformação da pele do globo, não um globo separado; só há pálpebra de cima e ela é lisa, de uma cor só; os dentes são genéricos e
-não seguem os dentes esculpidos, se houver; a língua é uma faixa simples; o dono precisa clicar
-os cantos reais da boca e a ponta do lábio (com só 4 pontos o meio dos lábios é estimado como
-em rosto humano e este rig não entra); o texto do Studio para criaturas não foi atualizado.
-Testado em **um** modelo real (o kobold do dono). Bico não foi feito.
+não seguem os dentes esculpidos, se houver; a língua é uma faixa simples; o texto do Studio
+para criaturas não foi atualizado. Testado em **um** modelo real (o kobold do dono). Bico não
+foi feito.
+
+**Os 4 cliques num focinho de olhos de lado.** `lipsFromCorners` (agora em `face-frame.ts`)
+estimava o meio dos lábios com a frente tirada da linha olhos-boca. No kobold os cantos da
+boca ficam atrás dos olhos, essa frente apontava para cima e o meio dos lábios caía no alto
+do focinho. Agora, quando as normais dos dois olhos divergem mais de 60°, a frente parte da
+soma delas, a ponta do focinho é o ponto mais longe do meio dos cantos em volta dessa direção
+(51 raios, pesados pelo cosseno para não escolher chifre nem testa) e a linha da boca é o
+primeiro entalhe do perfil abaixo da ponta (61 raios de meio em meio grau). Os raios usam a
+malha reduzida: 4,7 s no kobold, uma vez, depois do quarto clique (20 s na malha inteira). Com
+esses 4 cliques o kobold monta com o corte na linha da boca; marcando os lábios à mão um pouco
+acima, o corte passava por cima da fileira de escamas do lábio de cima. O peso que segura a
+linha da boca perto do plano dos pontos subiu de 0,5 para 3, porque havia dois sulcos
+parecidos e 4% da largura da boca de diferença na ponta trocava um pelo outro. Rosto de olhos
+para a frente não entra nesse caminho; nele o raio só passou a partir de fora do modelo.
+Testado só no kobold.
 
 Achar os pontos de criaturas sozinho, só pelo relevo do modelo, foi tentado e descartado
 (dez/2026): o par de cavidades simétricas mais forte ora é o olho, ora o encontro da orelha

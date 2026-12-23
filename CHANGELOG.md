@@ -28,7 +28,8 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
 - **Criatura de focinho comprido** (testado num kobold): a mandíbula abre em dobradiça pela
   linha da boca esculpida, com céu da boca, dentes e língua por dentro, e uma pálpebra fabricada
   fecha sobre o olho esculpido, que também olha para os lados (até 20°). São 36 expressões e
-  só há pálpebra de cima. Precisa dos cantos reais da boca e da ponta do lábio marcados.
+  só há pálpebra de cima. Bastam os 4 cliques (olhos e cantos da boca): a ponta do focinho e a
+  linha da boca são achadas sozinhas.
 - **Borda do lábio de cima mais lisa** com a boca aberta; sobram pontas pequenas nos cantos.
 - **Limites conhecidos** em `docs/AVATAR-AO-VIVO.md` ("Rosto real"). Rostos montados em
   versões anteriores são refeitos pela receita ao abrir.

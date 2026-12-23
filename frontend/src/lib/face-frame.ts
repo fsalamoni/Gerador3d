@@ -3,6 +3,7 @@
  * por todas as peças do rig, para que concordem por construção.
  */
 import * as THREE from 'three'
+import { reduceGeometry } from './mesh-reduce'
 
 export type LandmarkKey =
   | 'eyeLeft' | 'eyeRight'
@@ -186,4 +187,115 @@ export function loadLandmarks(url: string): FaceLandmarks | null {
   // Require the v2 fields (upper/lower lip) to apply automatically.
   if (lm && lm.upperLip && lm.lowerLip) return lm
   return null
+}
+
+/**
+ * Meio dos lábios estimado dos 4 pontos clicados (olhos e cantos da boca): um raio de fora do
+ * modelo para o meio dos cantos, um pouco acima e um pouco abaixo. `source` é a geometria sem
+ * os cortes do rig.
+ */
+export function lipsFromCorners(
+  mesh: THREE.Mesh, source: THREE.BufferGeometry, m: Pick<FaceLandmarks, 'eyeLeft' | 'eyeRight' | 'mouthLeft' | 'mouthRight'>,
+): { upperLip: V3; lowerLip: V3 } | null {
+  const geo = mesh.geometry
+  const v = (p: [number, number, number]) => new THREE.Vector3(p[0], p[1], p[2])
+  const [eL, eR, mL, mR] = [v(m.eyeLeft), v(m.eyeRight), v(m.mouthLeft), v(m.mouthRight)]
+  const right = eR.clone().sub(eL)
+  const span = right.length()
+  const mid = mL.clone().add(mR).multiplyScalar(0.5)
+  const up = eL.clone().add(eR).multiplyScalar(0.5).sub(mid)
+  if (!(span > 1e-9)) return null
+  right.divideScalar(span)
+  up.addScaledVector(right, -up.dot(right))
+  if (!(up.length() > 1e-9)) return null
+  up.normalize()
+  // Para fora do modelo, sem supor para que lado a cabeça olha.
+  const fwd = new THREE.Vector3().crossVectors(right, up)
+  geo.computeBoundingBox()
+  const centre = geo.boundingBox?.getCenter(new THREE.Vector3())
+  if (centre && mid.clone().sub(centre).dot(fwd) < 0) fwd.negate()
+  mesh.updateWorldMatrix(true, false)
+  // O raio parte de fora do modelo inteiro: num focinho comprido, um vão dos olhos à frente
+  // dos cantos da boca ainda é dentro do focinho.
+  const reach = geo.boundingBox ? geo.boundingBox.getSize(new THREE.Vector3()).length() : span
+  const ray = new THREE.Raycaster()
+  const onSurface = (p: THREE.Vector3): [number, number, number] => {
+    const from = mesh.localToWorld(p.clone().addScaledVector(fwd, reach))
+    const dir = fwd.clone().negate().transformDirection(mesh.matrixWorld)
+    ray.set(from, dir)
+    const hit = ray.intersectObject(mesh, false)[0]
+    const q = hit ? mesh.worldToLocal(hit.point.clone()) : p
+    return [q.x, q.y, q.z]
+  }
+  const lips = () => ({
+    upperLip: onSurface(mid.clone().addScaledVector(up, 0.06 * span)),
+    lowerLip: onSurface(mid.clone().addScaledVector(up, -0.06 * span)),
+  })
+  const first = lips()
+  // Olhos de lado (réptil, cavalo): a linha olhos-boca não diz onde é a frente (num kobold de
+  // teste os cantos da boca ficam atrás dos olhos). Quem diz é a soma das normais dos dois olhos,
+  // que ainda olham um pouco para a frente. A ponta do focinho é o ponto mais longe do meio dos
+  // cantos em volta dessa direção, no plano de simetria; o cosseno desfavorece chifre e testa.
+  // ponytail: 112 raios sem BVH, na malha reduzida (medido: 20 s com 112 raios na malha de 1 milhão).
+  const pos = source.getAttribute('position')
+  const idx = source.index
+  const normals = [eL, eR].map((eye) => {
+    const sum = new THREE.Vector3()
+    const [a, b, c] = [0, 1, 2].map(() => new THREE.Vector3())
+    const n = idx ? idx.count : pos.count
+    for (let t = 0; t + 2 < n; t += 3) {
+      a.fromBufferAttribute(pos, idx ? idx.getX(t) : t)
+      if (a.distanceToSquared(eye) > 0.01 * span * span) continue
+      b.fromBufferAttribute(pos, idx ? idx.getX(t + 1) : t + 1)
+      c.fromBufferAttribute(pos, idx ? idx.getX(t + 2) : t + 2)
+      sum.add(b.sub(a).cross(c.sub(a)))
+    }
+    return sum.normalize()
+  })
+  if (normals[0].dot(right) > 0) normals[0].negate() // malha de faces viradas: o sentido é para fora
+  if (normals[1].dot(right) < 0) normals[1].negate()
+  const f0 = normals[0].clone().add(normals[1])
+  f0.addScaledVector(right, -f0.dot(right))
+  if (normals[0].lengthSq() > 0.5 && normals[1].lengthSq() > 0.5 && normals[0].dot(normals[1]) < 0.5 && f0.length() > 0.2) {
+    f0.normalize()
+    const lite = new THREE.Mesh(reduceGeometry(source, 100_000))
+    lite.matrixWorld.copy(mesh.matrixWorld)
+    const u0 = new THREE.Vector3().crossVectors(f0, right)
+    let best = 0
+    for (let deg = -75; deg <= 75; deg += 3) {
+      const t = (deg * Math.PI) / 180
+      const dir = f0.clone().multiplyScalar(Math.cos(t)).addScaledVector(u0, Math.sin(t))
+      ray.set(mesh.localToWorld(mid.clone().addScaledVector(dir, reach)), dir.clone().negate().transformDirection(mesh.matrixWorld))
+      const hit = ray.intersectObject(lite, false)[0]
+      const score = hit ? mesh.worldToLocal(hit.point.clone()).distanceTo(mid) * Math.cos(t) : 0
+      if (score > best) { best = score; fwd.copy(dir) }
+    }
+    up.crossVectors(fwd, right).normalize()
+    if (up.dot(eL.clone().add(eR).multiplyScalar(0.5).sub(mid)) < 0) up.negate()
+    // O ponto mais longe é o nariz; a linha da boca é o primeiro entalhe do perfil abaixo dele.
+    const [tip, top] = [fwd.clone(), up.clone()]
+    const at = (deg: number) => tip.clone().multiplyScalar(Math.cos((deg * Math.PI) / 180)).addScaledVector(top, -Math.sin((deg * Math.PI) / 180))
+    const far = Array.from({ length: 61 }, (_, i) => {
+      const dir = at(i * 0.5)
+      ray.set(mesh.localToWorld(mid.clone().addScaledVector(dir, reach)), dir.clone().negate().transformDirection(mesh.matrixWorld))
+      const hit = ray.intersectObject(lite, false)[0]
+      return hit ? mesh.worldToLocal(hit.point.clone()).distanceTo(mid) : 0
+    })
+    const notch = (i: number) => Math.min(Math.max(...far.slice(Math.max(0, i - 8), i)), Math.max(...far.slice(i + 1, i + 9))) - far[i]
+    const found = far.findIndex((d, i) => i > 2 && i < far.length - 3 && d > 0 && notch(i) > 0.004 * d && far[i] <= Math.min(far[i - 1], far[i + 1]))
+    if (found > 0) {
+      fwd.copy(at(found * 0.5))
+      up.crossVectors(fwd, right).normalize()
+      if (up.dot(top) < 0) up.negate()
+    }
+    return lips()
+  }
+  // Focinho: o plano olhos-boca aponta para baixo e o raio erra a linha dos lábios. Com uma
+  // primeira estimativa dos lábios já dá para perguntar à superfície onde é a frente.
+  const seen = faceForward(source, { ...m, ...first })
+  if (!seen) return first
+  fwd.set(seen[0], seen[1], seen[2])
+  up.crossVectors(fwd, right).normalize()
+  if (up.dot(eL.clone().add(eR).multiplyScalar(0.5).sub(mid)) < 0) up.negate()
+  return lips()
 }

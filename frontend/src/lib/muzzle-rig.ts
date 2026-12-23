@@ -116,7 +116,7 @@ export function buildMuzzleRig(
       const cell = outer[b]
       const top = cell.reduce((mx, q) => (q > mx ? q : mx), 0)
       // Perto dos cantos e na ponta a linha passa pelos pontos marcados.
-      const pin = b === 0 || b === BINS ? 1e3 : Math.abs(b - BINS / 2) < 1.5 ? 6 : 0.5
+      const pin = b === 0 || b === BINS ? 1e3 : Math.abs(b - BINS / 2) < 1.5 ? 6 : 3
       cost.push(Array.from(cell, (q, row) => (Number.isNaN(q) ? 0 : q - top) + pin * ((row - HALF) * STEP) ** 2))
       from.push([])
       if (!b) continue
