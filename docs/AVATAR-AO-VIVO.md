@@ -192,6 +192,27 @@ modelo real): se outra casca da mesma malha cruza a linha da boca (dentes ou lí
 esculpidos, cabeça e focinho em cascas separadas), o interior fabricado pode seguir o contorno
 errado.
 
+**Na tela do Studio e em `/obs`, com câmera simulada (2026-12-23).** Os dois modelos do dono
+foram enviados ao motor local, montados pela tela do Studio num navegador sem placa de vídeo
+e abertos em `/obs` num perfil limpo com um vídeo de rosto sorrindo no lugar da webcam.
+Busto humano: "Riggar tudo automaticamente" montou as 52 formas e `/obs` mostrou o mesmo
+rosto sorrindo com os dentes. Kobold: girando o modelo e clicando olhos e cantos da boca na
+tela, montou (32 formas nesse teste; a diferença para as 36 do teste por função não foi
+investigada) e `/obs` abriu a boca com o sorriso. Defeitos vistos:
+
+- **O kobold aparece de perfil e cortado em `/obs`.** O arquivo dele olha para o lado, e nem o
+  Studio nem `/obs` viram um `.glb` para a câmera; em `/obs` não dá para girar. Falta girar o
+  modelo pelo referencial do rosto depois de montar, igual nos dois lugares. É o defeito que
+  mais pesa para usar o kobold na transmissão.
+- **Montar o kobold pela tela levou cerca de 4 minutos** nesse navegador sem placa de vídeo
+  (pela função sozinha são segundos). Não foi separado quanto é a redução da malha de 1 milhão
+  de vértices, quanto é desenhar essa malha sem GPU.
+- **Sem o detector de rosto (sem internet para baixá-lo), "Riggar tudo automaticamente" cai na
+  estimativa por proporção**, que no busto pôs os pontos no peito e montou olhos e boca fora
+  do rosto, sem aviso.
+- **As bolinhas dos pontos ficam grandes demais no busto** (2% do modelo inteiro) e cobrem o
+  rosto na hora de ajustar.
+
 **Os 4 cliques num focinho de olhos de lado.** `lipsFromCorners` (agora em `face-frame.ts`)
 estimava o meio dos lábios com a frente tirada da linha olhos-boca. No kobold os cantos da
 boca ficam atrás dos olhos, essa frente apontava para cima e o meio dos lábios caía no alto
