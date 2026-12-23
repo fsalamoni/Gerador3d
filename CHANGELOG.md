@@ -54,7 +54,7 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   canto dos olhos), olho com íris em fibras, veias, brilho úmido e a sombra da pálpebra, e a luz
   acompanha cada expressão. Tudo pintado pelo script, sem foto: de perto ainda não é pele filmada.
   A sobrancelha segue a cor do cabelo, o cabelo é feito de mechas e orelha e nariz ganham tom quente.
-- **Criaturas prontas no Studio: Lobo e Dragão.** Cabeças esculpidas do zero por script
+- **Criaturas prontas no Studio: Lobo, Dragão, Onça e Águia.** Cabeças esculpidas do zero por script
   (`scripts/build-creature-heads.py`; não achei modelo de licença livre que se possa redistribuir).
   Abrem já montadas, sem clique: mandíbula de dobradiça, dentes, língua e pálpebras, iguais no `/obs`.
   São esculturas simples, de desenho animado, não bicho realista. No rosto humano entram chifres,

@@ -445,14 +445,16 @@ veias do olho só aparecem de muito perto.
   Custo medido por software: 236 ms por quadro contra 223 ms antes das mechas, dentro do ruído.
   Erro achado: as fitas saíram viradas para dentro e ficavam pretas; a ordem dos triângulos foi
   trocada. Aquém: um só penteado (curto, para trás), as mechas não balançam, sem cabelo comprido.
-- **Criaturas prontas (2026-12-23)**: botões Lobo e Dragão no Studio carregam `/models/lobo.glb` e
-  `/models/dragao.glb`, esculpidos do zero por `scripts/build-creature-heads.py` (campo de distância +
+- **Criaturas prontas (2026-12-23)**: botões Lobo, Dragão, Onça e Águia no Studio carregam `/models/lobo.glb`,
+  `dragao.glb`, `onca.glb` e `ave.glb`, esculpidos do zero por `scripts/build-creature-heads.py` (campo de distância +
   marching cubes, como a ave de teste; cor por vértice; 74 mil e 87 mil vértices). Ao lado de cada um
   vai `<nome>.rig.json`, a receita de fábrica (pontos do rosto e espécie), que `loadRecipe` busca quando
   não há receita salva: o rig de focinho monta ao abrir, no Studio e no `/obs`, sem clique e sem nada
   no link. Medido por software: rig em 2 a 4 s. O ponto do olho na receita tem de estar na superfície
   do globo, no meio da abertura da órbita (com o centro da esfera o rig não acha o globo e cai no
   caminho humano, que rasga o focinho). Dentes do lobo maiores pela opção `toothScale` da espécie.
+  Cada arquivo leva o enquadramento nos extras da cena (`fit`, `lift`): sem isso o pescoço comprido da
+  onça e da águia punha os olhos fora do quadro. A onça é a mais fraca (boca larga e reta, lembra um réptil).
   Tentado e descartado: esticar o rosto humano num focinho (saía um babuíno). Aquém: escultura de
   desenho animado (lobo sem pelo de verdade, olho que é só íris), sem sobrancelha nem bochecha que se
   mexam além do que o rig de focinho dá (32 formas, contra 77 do humano), sem controle de cor nem de

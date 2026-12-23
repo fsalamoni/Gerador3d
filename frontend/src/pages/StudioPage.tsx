@@ -28,7 +28,7 @@ import type { GenerationJob } from '../lib/firestore-types'
 /** Gerado por scripts/build-model-head.py; arquivo do próprio app, então o /obs também o abre. */
 const MODEL_HEAD = '/models/rosto-modelo.glb'
 // Criaturas esculpidas do zero (scripts/build-creature-heads.py): o rig de focinho monta ao abrir.
-const CREATURES = [['Lobo', '/models/lobo.glb'], ['Dragão', '/models/dragao.glb']]
+const CREATURES = [['Lobo', '/models/lobo.glb'], ['Dragão', '/models/dragao.glb'], ['Onça', '/models/onca.glb'], ['Águia', '/models/ave.glb']]
 
 type Source =
   | { kind: 'none' }

@@ -93,14 +93,14 @@ def gaze(c):
     return LOOKS[tuple(c)]
 
 
-def paint_eyes(col, v, centres, r, iris, slit):
+def paint_eyes(col, v, centres, r, iris, slit, size=1.0):
     for c in centres:
         d = v - c
         dist = np.linalg.norm(d, axis=1)
         eye = dist < r * 1.09
         look = gaze(c)
         side = np.cross([0, 1, 0], look)
-        ang = np.arccos(np.clip((d @ look) / np.maximum(dist, 1e-9), -1, 1))
+        ang = np.arccos(np.clip((d @ look) / np.maximum(dist, 1e-9), -1, 1)) / size   # size < 1: íris menor, sobra contorno escuro
         across = np.abs(d @ side) / r
         col[eye] = [0.16, 0.12, 0.1]                      # bicho mostra pouco branco do olho
         col[eye & (ang < 0.62)] = iris
@@ -114,12 +114,19 @@ def paint_eyes(col, v, centres, r, iris, slit):
 
 def lobo():
     z0, length = 0.045, 0.16
-    cy, rx, ry = (lambda t: -0.03 - 0.01 * t), (lambda t: 0.043 * (1 - 0.38 * t)), (lambda t: 0.042 * (1 - 0.34 * t))
+    # O dorso do focinho desce da testa até a trufa: a seção afina e o meio dela baixa.
+    cy, rx, ry = (lambda t: -0.022 - 0.022 * t), (lambda t: 0.041 * (1 - 0.42 * t)), (lambda t: 0.042 * (1 - 0.43 * t))
     head = smin(ell((0, 0, -0.005), (0.072, 0.064, 0.088)), ell((0, -0.14, -0.07), (0.095, 0.15, 0.1)), 0.05)
     head = smin(head, both(lambda s: ell((s * 0.062, -0.04, -0.02), (0.045, 0.06, 0.06))), 0.035)   # juba da bochecha
+    tufts = both(lambda s: np.minimum.reduce([
+        chain([(s * 0.08, -0.03, -0.02), (s * 0.118, -0.07, -0.05)], [0.032, 0.005], 14),
+        chain([(s * 0.075, -0.06, -0.01), (s * 0.105, -0.115, -0.035)], [0.032, 0.005], 14),
+        chain([(s * 0.05, -0.085, 0.0), (s * 0.07, -0.145, -0.015)], [0.032, 0.005], 14),
+    ]))
+    head = smin(head, tufts, 0.03)                                                               # tufos da bochecha
     head = smin(head, snout(z0, length, cy, rx, ry), 0.03)
     head = smin(head, both(lambda s: ell((s * 0.034, 0.036, 0.055), (0.028, 0.012, 0.03))), 0.02)   # arcada
-    nose = ell((0, -0.026, 0.2), (0.016, 0.013, 0.012))
+    nose = ell((0, -0.03, 0.2), (0.015, 0.012, 0.012))
     head = smin(head, nose, 0.006)
 
     def ear(s, grow=1.0, fwd=0.0):
@@ -132,25 +139,29 @@ def lobo():
     outer = both(ear)
     inner = both(lambda s: ear(s, 0.78, 0.013))
     head = np.maximum(smin(head, outer, 0.012), -inner)
-    fur = np.sin(X * 300 + 4 * np.sin(Y * 90)) * np.sin(Y * 260 + 4 * np.sin(Z * 80)) * np.sin(Z * 280 + 4 * np.sin(X * 85))
-    head = head - 0.0016 * fur * np.clip((0.15 - Z) / 0.1, 0.25, 1)                                # tufos de pelo, menos no focinho
+    # Pelo: sulcos finos que escorrem para baixo e para trás (ondulam, não são retos), mais rasos no focinho.
+    flow = Y * 0.35 + Z * 0.2
+    fur = np.sin(X * 620 + 5 * np.sin(flow * 190) + 3 * np.sin(Y * 37)) * np.sin(Z * 560 + 5 * np.sin(flow * 170 + 1) + 3 * np.sin(Y * 43))
+    head = head - 0.0011 * fur * np.clip((0.16 - Z) / 0.1, 0.2, 1)
 
     head, line = seam(head, z0, length, cy, ry, 0.06, drop=0.2)
     centres = [np.array([s * 0.036, 0.012, 0.059]) for s in (1, -1)]
     head = eyes(head, centres, 0.0115)
 
     def colour(v):
-        col = np.tile([0.4, 0.37, 0.34], (len(v), 1))
+        col = np.tile([0.2, 0.185, 0.17], (len(v), 1))
         pale = np.clip((line(v[:, 2]) + 0.012 - v[:, 1]) / 0.03, 0, 1) * np.clip((v[:, 2] + 0.06) / 0.08, 0, 1)
         pale = np.maximum(pale, np.clip(1 - np.hypot(np.abs(v[:, 0]) - 0.036, v[:, 1] - 0.045) / 0.02, 0, 1) * (v[:, 2] > 0.03))
-        col += (np.array([0.88, 0.85, 0.8]) - col) * pale[:, None]                 # focinho, queixo e sobrancelha claros
-        dark = np.clip((v[:, 1] - 0.045) / 0.05, 0, 1) * np.clip((0.06 - v[:, 2]) / 0.05, 0, 1)
-        col *= 1 - 0.45 * dark[:, None]                                            # dorso e orelhas escuros
+        col += (np.array([0.62, 0.59, 0.53]) - col) * pale[:, None]                 # focinho, queixo e sobrancelha claros
+        dark = np.clip((v[:, 1] - 0.04) / 0.05, 0, 1) * np.clip((0.07 - v[:, 2]) / 0.05, 0, 1)
+        dark = np.maximum(dark, np.clip(1 - np.abs(v[:, 0]) / 0.016, 0, 1) * np.clip((v[:, 1] + 0.03) / 0.02, 0, 1) * (v[:, 2] > 0.03) * 0.7)
+        dark = np.maximum(dark, np.clip((-0.02 - v[:, 2]) / 0.06, 0, 1) * np.clip((v[:, 1] + 0.12) / 0.1, 0, 1) * 0.8)
+        col *= 1 - 0.5 * dark[:, None]                                             # dorso, orelhas e risca do focinho escuros
         col += (np.array([0.62, 0.45, 0.42]) - col) * np.clip(1.5 - sample(inner, v) / 0.003, 0, 1)[:, None]    # dentro da orelha
         col += (np.array([0.05, 0.045, 0.045]) - col) * np.clip(1.5 - sample(nose, v) / 0.002, 0, 1)[:, None]   # trufa
         streak = np.sin(v[:, 0] * 900 + 7 * np.sin(v[:, 2] * 140)) * np.sin(v[:, 1] * 700 + 5 * np.sin(v[:, 0] * 160))
         col *= (1 + 0.07 * streak + 0.05 * rng.standard_normal(len(v)))[:, None]   # pelo
-        return paint_eyes(col, v, centres, 0.0115, [0.85, 0.58, 0.12], slit=False)
+        return paint_eyes(col, v, centres, 0.0115, [0.85, 0.58, 0.12], slit=False, size=0.7)
 
     corner = [0.043, float(line(0.06)), 0.06]
     return head, colour, dict(preset='canine', eyes=centres, corner=corner, tip=[0.2, float(line(0.2))], rough=0.85, eye_r=0.0115)
@@ -200,6 +211,73 @@ def dragao():
     return head, colour, dict(preset='reptile', eyes=centres, corner=corner, tip=[0.258, float(line(0.258))], rough=0.55, eye_r=0.013)
 
 
+def onca():
+    # Focinho de gato: curto e largo, com o canto da boca lá atrás, debaixo do olho.
+    z0, length = 0.05, 0.08
+    cy, rx, ry = (lambda t: -0.03 - 0.004 * t), (lambda t: 0.045 * (1 - 0.2 * t)), (lambda t: 0.034 * (1 - 0.2 * t))
+    head = smin(ell((0, 0, 0), (0.086, 0.07, 0.085)), ell((0, -0.13, -0.07), (0.085, 0.15, 0.095)), 0.05)
+    head = smin(head, both(lambda s: ell((s * 0.055, -0.03, 0.01), (0.04, 0.04, 0.05))), 0.03)       # bochecha larga
+    head = smin(head, snout(z0, length, cy, rx, ry), 0.03)
+    head = smin(head, both(lambda s: ell((s * 0.019, -0.036, 0.107), (0.021, 0.016, 0.018))), 0.008)  # almofadas do bigode
+    head = smin(head, both(lambda s: ell((s * 0.036, 0.038, 0.058), (0.028, 0.011, 0.028))), 0.02)   # arcada
+    nose = ell((0, -0.02, 0.12), (0.013, 0.008, 0.008))
+    head = smin(head, nose, 0.005)
+    outer = both(lambda s: ell((s * 0.068, 0.058, -0.025), (0.025, 0.027, 0.012)))
+    inner = both(lambda s: ell((s * 0.068, 0.058, -0.014), (0.018, 0.02, 0.009)))
+    head = np.maximum(smin(head, outer, 0.012), -inner)                                             # orelha redonda
+    flow = Y * 0.35 + Z * 0.2
+    fur = np.sin(X * 620 + 5 * np.sin(flow * 190)) * np.sin(Z * 560 + 5 * np.sin(flow * 170 + 1))
+    head = head - 0.0006 * fur
+
+    head, line = seam(head, z0, length, cy, ry, 0.052, drop=0.3)
+    centres = [np.array([s * 0.04, 0.012, 0.06]) for s in (1, -1)]
+    head = eyes(head, centres, 0.013)
+
+    def colour(v):
+        col = np.tile([0.5, 0.3, 0.08], (len(v), 1))
+        pale = np.clip((line(v[:, 2]) + 0.014 - v[:, 1]) / 0.03, 0, 1) * np.clip((v[:, 2] + 0.02) / 0.06, 0, 1)
+        col += (np.array([0.75, 0.7, 0.6]) - col) * pale[:, None]                  # focinho, queixo e garganta claros
+        # Rosetas: manchas escuras irregulares, menores no rosto.
+        q = v * 190 + 1.5 * np.sin(v[:, [1, 2, 0]] * 60)
+        spots = np.sin(q[:, 0]) * np.sin(q[:, 1]) * np.sin(q[:, 2])
+        col *= (1 - 0.88 * np.clip((np.abs(spots) - 0.42) / 0.1, 0, 1) * (1 - 0.7 * pale))[:, None]
+        col += (np.array([0.5, 0.3, 0.28]) - col) * np.clip(1.5 - sample(inner, v) / 0.003, 0, 1)[:, None]
+        col += (np.array([0.16, 0.06, 0.06]) - col) * np.clip(1.5 - sample(nose, v) / 0.002, 0, 1)[:, None]
+        col *= (1 + 0.05 * rng.standard_normal(len(v)))[:, None]
+        return paint_eyes(col, v, centres, 0.013, [0.75, 0.7, 0.2], slit=True, size=0.8)
+
+    corner = [0.043, float(line(0.052)), 0.052]
+    return head, colour, dict(preset='feline', eyes=centres, corner=corner, tip=[0.118, float(line(0.118))], rough=0.8, eye_r=0.013)
+
+
+def ave():
+    """Ave de rapina (a mesma forma da ave de teste, scripts/build-test-bird.py)."""
+    z0, length = 0.05, 0.2
+    cy, rx, ry = (lambda t: -0.012 - 0.035 * t ** 2.2), (lambda t: 0.045 * (1 - t) ** 0.75 + 0.002), (lambda t: 0.04 * (1 - t) ** 0.7 + 0.002)
+    head = smin(smin(ell((0, 0, 0), (0.085, 0.09, 0.105)), ell((0, -0.14, -0.04), (0.07, 0.14, 0.075)), 0.05), ell((0, -0.2, -0.04), (0.085, 0.07, 0.085)), 0.06)
+    head = smin(head, both(lambda s: ell((s * 0.055, 0.05, 0.055), (0.035, 0.014, 0.04))), 0.02)     # arcada da águia
+    feathers = np.sin(X * 380) * np.sin(Y * 300 + 2 * np.sin(X * 380)) * np.sin(Z * 380)
+    head = head - 0.0007 * feathers
+    beak = snout(z0, length, cy, rx, ry)
+    head = smin(head, beak, 0.015)
+    head, line = seam(head, z0, length, cy, ry, 0.035, drop=0.3)
+    centres = [np.array([s * 0.062, 0.02, 0.052]) for s in (1, -1)]
+    head = eyes(head, centres, 0.017)
+
+    def colour(v):
+        col = np.tile([0.85, 0.84, 0.8], (len(v), 1))
+        col += (np.array([0.1, 0.07, 0.05]) - col) * np.clip((-0.11 - v[:, 1]) / 0.05, 0, 1)[:, None]   # corpo escuro
+        col *= (0.9 + 0.12 * np.clip(sample(feathers, v), -1, 1))[:, None]
+        horn = np.clip(1.5 - sample(beak, v) / 0.002, 0, 1) * np.clip((v[:, 2] - z0 - 0.01) / 0.015, 0, 1)
+        t = np.clip((v[:, 2] - z0) / length, 0, 1)[:, None]
+        col += (np.array([0.9, 0.62, 0.08]) * (1 - 0.5 * t ** 3) - col) * horn[:, None]                 # bico
+        col *= (1 + 0.04 * rng.standard_normal(len(v)))[:, None]
+        return paint_eyes(col, v, centres, 0.017, [0.9, 0.65, 0.08], slit=False, size=0.85)
+
+    corner = [0.047, float(line(0.035)), 0.035]
+    return head, colour, dict(preset='bird', eyes=centres, corner=corner, tip=[0.236, float(line(0.236))], rough=0.7, eye_r=0.017)
+
+
 def write(name, head, colour, info):
     v, f, _, _ = measure.marching_cubes(head, 0, spacing=(H, H, H))
     v += LO
@@ -228,6 +306,10 @@ def write(name, head, colour, info):
     for m in j['meshes']:
         for pr in m['primitives']:
             pr['material'] = 0
+    # Enquadramento (o Studio lê dos extras da cena): o mesmo tamanho de cabeça em todas, com os olhos
+    # na mesma altura. Sem isso o pescoço comprido da onça e da águia empurrava os olhos para fora do quadro.
+    lo, hi = mesh.bounds
+    j['scenes'][j.get('scene', 0)]['extras'] = {'fit': round(4.2 * float((hi - lo).max()), 3), 'lift': round(4.2 * (float(lo[1] + hi[1]) / 2 + 0.042), 3)}
     s = json.dumps(j, separators=(',', ':')).encode()
     s += b' ' * (-len(s) % 4)
     rest = b[20 + n:]
@@ -248,6 +330,6 @@ def write(name, head, colour, info):
     print(name, len(v), 'vértices', len(mesh.faces), 'faces', 'caixa', mesh.bounds.round(3).tolist())
 
 
-for name, make in (('lobo', lobo), ('dragao', dragao)):
+for name, make in (('lobo', lobo), ('dragao', dragao), ('onca', onca), ('ave', ave)):
     if len(sys.argv) < 3 or name in sys.argv[2:]:
         write(name, *make())
