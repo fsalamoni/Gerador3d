@@ -24,6 +24,9 @@ import { upload3DModel } from '../lib/upload-service'
 import { IS_LOCAL } from '../lib/runtime'
 import type { GenerationJob } from '../lib/firestore-types'
 
+/** Gerado por scripts/build-model-head.py; arquivo do próprio app, então o /obs também o abre. */
+const MODEL_HEAD = '/models/rosto-modelo.glb'
+
 type Source =
   | { kind: 'none' }
   | { kind: 'vrm'; url: string; label: string }
@@ -249,6 +252,12 @@ export default function StudioPage() {
                 active={source.kind === 'none'}
                 label={t('studio.sourceNone')}
                 onClick={() => setSource({ kind: 'none' })}
+              />
+              {/* Cabeça humana do ICT-FaceKit, com as expressões de fábrica: não passa pelo rig. */}
+              <SourceButton
+                active={source.kind === 'glb' && source.url === MODEL_HEAD}
+                label="Rosto humano modelo"
+                onClick={() => setSource({ kind: 'glb', url: MODEL_HEAD, label: 'Rosto humano modelo' })}
               />
 
               <button

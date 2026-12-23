@@ -306,7 +306,7 @@ corpo inteiro: gravar o `.vrm` com acessores esparsos reduziria o arquivo nessa 
 - Intensidade perto de 2 exagera: a boca aberta pode mostrar pele por dentro e a bochecha
   fica ondulada.
 - Criaturas dependem dos pontos manuais. Boca que rasga o focinho até perto do olho tem o rig
-  de dobradiça acima, testado num só modelo real. Bico: testado só numa ave sintética. Modelos com esqueleto
+  de dobradiça acima, testado num só modelo real. Bico: testado só numa ave sintética. Rosto modelo humano: ver "Próxima rodada". Modelos com esqueleto
   (SkinnedMesh) não foram testados.
 - Não testado: personagem gerado pelo próprio app com textura, OBS real, Windows, webcam real.
 
@@ -363,6 +363,24 @@ lábio (sorriso, bico de beijo, esticar, rosnar) e ficam `jawOpen`, os desvios d
 língua, pálpebra e olhar; o interior não leva dentes. Falta decidir como reconhecer um bico
 (proposta: opção de espécie no painel, como já existe para réptil e felino, em vez de
 adivinhar pela forma) e arranjar um modelo de ave para testar, porque não há nenhum aqui.
+
+**Rosto modelo humano: primeira versão feita (2026-12-23).** Em vez de esperar cabeças
+texturizadas de licença livre, o rosto modelo é a própria cabeça do ICT-FaceKit (USC, MIT), a
+mesma que já servia de molde para o rig. `scripts/build-model-head.py` grava
+`frontend/public/models/rosto-modelo.glb` (5,9 MB, 24,6 mil vértices): pele com cabeça e pescoço,
+cavidade da boca, gengiva, língua, dentes e globos oculares, com as **51 expressões de fábrica**
+em todas as partes (acessores esparsos). Não passa pelo rig: os morphs já vêm com os nomes que o
+driver ao vivo procura, então não há erro de transferência nem corte. No Studio é o botão "Rosto
+humano modelo"; por ser arquivo do próprio app, o `/obs` abre igual. Conferido com a câmera
+simulada: sorriso com dentes, piscar, olhar, boca aberta, sobrancelha e nariz no Studio e no
+`/obs`. O que fica aquém, com clareza: o ICT-FaceKit não traz textura de pele, então a cor é por
+vértice, pintada pelo script (tom de pele, lábios, sobrancelhas, rubor, íris e pupila); a pele
+é lisa, sem poros; é careca; não tem cílios (no ICT são cartões para textura com transparência
+e, sólidos, viravam uma faixa preta); falta `tongueOut` (o ICT não tem); é **um** rosto só,
+sem escolha de tom de pele ou formato. O site e o instalador ficam 5,9 MB maiores. Próximos
+passos: os 100 modos de identidade do ICT-FaceKit dariam um construtor de rosto com controles
+(não baixados aqui); textura de pele; cabelo; cor de pele e de olho no painel. O texto abaixo é
+o plano original.
 
 **Rosto modelo humano.** A ideia da "maquiagem" sobre rostos modelo precisa de cabeças
 humanas texturizadas e de licença livre para embutir no app; não achei nenhuma nesta rodada.

@@ -46,6 +46,9 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   mamífero, em vez de só a de cima.
 - **Olho fabricado mais natural:** branco sombreado, pupila menor, íris com fibras e borda
   escura.
+- **Rosto humano modelo:** novo botão no Studio. É a cabeça humana do ICT-FaceKit (USC, MIT)
+  com as 51 expressões de fábrica, dentes, língua e olhos; funciona na hora, sem montar nada, no
+  Studio e no OBS. Cores pintadas por vértice: pele lisa, careca, sem cílios, um rosto só.
 - **Focinho: a boca abre inteira sempre.** Dependendo de meio milímetro no clique do canto da
   boca, o interior (céu da boca, dentes, língua) cobria só um pedaço da boca. Corrigido; a
   beirada do interior ficou mais escura para o sorriso de boca fechada não mostrar risco vermelho.
