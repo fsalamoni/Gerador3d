@@ -46,6 +46,9 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   mamífero, em vez de só a de cima.
 - **Olho fabricado mais natural:** branco sombreado, pupila menor, íris com fibras e borda
   escura.
+- **Focinho: a boca abre inteira sempre.** Dependendo de meio milímetro no clique do canto da
+  boca, o interior (céu da boca, dentes, língua) cobria só um pedaço da boca. Corrigido; a
+  beirada do interior ficou mais escura para o sorriso de boca fechada não mostrar risco vermelho.
 - **Cor da íris do personagem:** com o rosto detectado, a íris fabricada pega a cor pintada na
   textura (lida nos pontos de íris do detector). No busto de teste saía cinza; agora sai o
   azul-acinzentado do original.

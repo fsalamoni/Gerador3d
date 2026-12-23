@@ -320,6 +320,21 @@ interior da boca, rodando no navegador sem GPU. No RigAnyFace, a transferência 
 erro médio de 2,93 mm contra 1,01 mm do método neural em 12 cabeças humanoides: é a medida
 de quanto ainda se pode ganhar se um deles publicar o modelo.
 
+### Focinho: o interior cobre a boca inteira (2026-12-23)
+
+Montando o kobold pela tela do Studio várias vezes, a boca saía diferente de uma rodada para
+outra: em 3 de 6 o interior tinha 6 mil vértices e a boca abria inteira, nas outras 2 mil e só
+um pedaço. A diferença entre as rodadas era de meio milímetro no clique do canto da boca. Causa:
+o contorno do interior seguia a borda do corte aresta por aresta, a partir da ponta solta mais à
+esquerda, e parava no primeiro ramo sem saída. Agora vai do nó mais à esquerda ao mais à direita
+pelo caminho mais curto ao longo da borda; com 7 variações do clique (de 226 a 234 pixels) o
+contorno ficou entre 447 e 480 nós de cerca de 500. Ou seja, as imagens anteriores do kobold
+"de boca aberta" mostravam, em parte das rodadas, uma boca incompleta. Com a boca inteira
+coberta, o sorriso de boca fechada voltou a mostrar um risco vermelho no `/obs` (a luz de
+frente clareia o vinho-escuro); a beirada do interior agora é quase preta e o risco ficou
+escuro. Limite: se a borda do corte vier em pedaços separados, o contorno ainda para no fim
+do primeiro pedaço.
+
 ### Próxima rodada: bico e rosto modelo humano (caminho proposto, nada disto foi escrito nem testado)
 
 **Bico: primeiro passo feito (2026-12-23).** Espécie "Ave (bico)" no painel (`beak` nas

@@ -511,7 +511,9 @@ export function buildMuzzleRig(
   const tooth = new THREE.Color(o2.teethColor ?? 0xeee6d2)
   const tongue = new THREE.Color(o2.tongueColor ?? 0xc0606a)
   /** Mais escuro no fundo da boca e logo atrás do beiço (sombra dele): claro ali, aparecia como um risco vermelho no sorriso. */
+  // Perto da beirada quase preto: a luz de frente bate ali em cheio e o vinho-escuro virava vermelho vivo no /obs.
   const depth = (rho: number, z: number) => dark.clone().lerp(gum, (0.15 + 0.5 * rho * rho) * (1 - 0.8 * smooth((rho - 0.3) / 0.4)) * (0.3 + 0.7 * smooth(z / (0.7 * Lz))))
+    .multiplyScalar(1 - 0.85 * smooth((rho - 0.55) / 0.3))
 
   // Contorno da boca: a borda do corte, do canto esquerdo à ponta e ao canto direito.
   // A ordem é a das próprias arestas da borda: ordenar por ângulo erra onde o contorno dobra.
@@ -533,17 +535,24 @@ export function buildMuzzleRig(
   }
   const chain: number[] = []
   {
-    // Começa na ponta solta mais à esquerda (o canto esquerdo da boca) e segue até acabar.
-    let at = -1
-    for (const [i, set] of links) if (set.size === 1 && (at < 0 || P[i * 3] < P[at * 3])) at = i
-    const seen = new Set<number>()
-    while (at >= 0) {
-      chain.push(at)
-      seen.add(at)
-      let next = -1
-      for (const q of links.get(at)!) if (!seen.has(q) && (next < 0 || links.get(q)!.size < links.get(next)!.size)) next = q
-      at = next
+    // Do nó mais à esquerda (o canto esquerdo da boca) ao mais à direita, pelo caminho mais curto
+    // ao longo da borda. Seguir aresta por aresta até acabar parava no primeiro ramo sem saída, e
+    // o interior cobria só um pedaço da boca (visto no kobold: meio milímetro de diferença no
+    // clique do canto mudava a boca inteira).
+    let [start, end] = [-1, -1]
+    for (const i of links.keys()) {
+      if (start < 0 || P[i * 3] < P[start * 3]) start = i
+      if (end < 0 || P[i * 3] > P[end * 3]) end = i
     }
+    const from = new Map<number, number>([[start, -1]])
+    const queue = [start]
+    for (let k = 0; k < queue.length && !from.has(end); k++) {
+      for (const q of links.get(queue[k])!) if (!from.has(q)) { from.set(q, queue[k]); queue.push(q) }
+    }
+    // Borda em pedaços: vai até o nó alcançado mais à direita.
+    if (!from.has(end)) end = queue.reduce((best, i) => (P[i * 3] > P[best * 3] ? i : best), start)
+    for (let at = end; at >= 0; at = from.get(at)!) chain.push(at)
+    chain.reverse()
   }
   const rim = chain.map((i) => ({ x: P[i * 3], y: P[i * 3 + 1], z: P[i * 3 + 2], a: Math.atan2(P[i * 3 + 2], P[i * 3]) }))
   const radius = new Array<number>(BINS + 1).fill(NaN)
@@ -590,7 +599,7 @@ export function buildMuzzleRig(
   for (const isLower of [false, true]) {
     // O primeiro anel é a própria borda do corte: não sobra fresta entre a pele e o interior.
     // A beirada é escura: em cor de gengiva ela aparecia como um risco vermelho quando o beiço sobe.
-    let prev = rim.map((p) => add(p.x, p.y, p.z, dark.clone().lerp(gum, 0.12), isLower))
+    let prev = rim.map((p) => add(p.x, p.y, p.z, depth(1, p.z), isLower))
     for (const rho of RINGS) {
       const ring = rim.map((p) => { const q = inset(p.x, p.y, p.z, rho, isLower); return add(q[0], q[1], q[2], depth(rho, q[2]), isLower) })
       for (let i = 0; i + 1 < rim.length; i++) quad(prev[i], prev[i + 1], ring[i + 1], ring[i], isLower)
