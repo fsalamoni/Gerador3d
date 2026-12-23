@@ -147,7 +147,7 @@ de muito perto o relevo fino fica um pouco mais suave. Malha com mais de um mate
 reduzida. Quadros por segundo antes e depois não foram medidos.
 
 **Busto humano realista do dono** (309 mil vértices, texturizado, olhos abertos): reduzido
-para 133 mil, pontos achados sozinhos, 52 formas sem NaN, rig em 24 a 26 s (lento; o tempo
+para 133 mil, pontos achados sozinhos, 52 formas sem NaN, rig em 13 a 26 s conforme a carga da máquina de teste (lento; o tempo
 cresce com os vértices e não foi atacado). O olho saía arregalado: na cabeça de referência os
 pontos das pálpebras ficam por dentro do contorno do corte, então, encaixados nas pálpebras
 detectadas, o contorno caía fora delas (1,17 de altura para pálpebras a 0,75). Agora, com
@@ -167,12 +167,14 @@ Esse rig é outro e não usa a cabeça de referência:
 - fabrica céu da boca, assoalho, dentes em cone (com presas) e língua;
 - acha o globo ocular esculpido e fabrica uma pálpebra de cima que desce sobre ele, com a cor
   média da pele em volta;
-- sobrancelhas sobem e descem por deformação.
+- sobrancelhas sobem e descem por deformação;
+- olhar: a superfície do globo esculpido gira em torno do centro (até 20°), inteira no meio da
+  abertura e nada na borda das pálpebras. A pupila anda; perto da borda a textura estica.
 
-São 28 formas ARKit, não 52. Montou em cerca de 3 s no kobold reduzido, sem NaN. Se o globo
+São 36 formas ARKit, não 52. Montou em cerca de 3 s no kobold reduzido, sem NaN. Se o globo
 esculpido não é encontrado, o modelo segue o caminho da cabeça de referência (é o caso dos
-focinhos sintéticos, que montam igual a antes). Limites: o olho esculpido não gira (sem olhar
-para os lados); só há pálpebra de cima e ela é lisa, de uma cor só; os dentes são genéricos e
+focinhos sintéticos, que montam igual a antes). Limites: o olhar é curto (20°) e é
+deformação da pele do globo, não um globo separado; só há pálpebra de cima e ela é lisa, de uma cor só; os dentes são genéricos e
 não seguem os dentes esculpidos, se houver; a língua é uma faixa simples; o dono precisa clicar
 os cantos reais da boca e a ponta do lábio (com só 4 pontos o meio dos lábios é estimado como
 em rosto humano e este rig não entra); o texto do Studio para criaturas não foi atualizado.

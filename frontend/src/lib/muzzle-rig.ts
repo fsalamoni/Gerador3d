@@ -349,6 +349,39 @@ export function buildMuzzleRig(
   }
   if (eyes.length) moves.push(['browInnerUp', sum(...eyes.map((eye) => brow(eye, 0.3 * g, -1)))])
 
+  /**
+   * Olhar: o globo é esculpido na pele, não dá para girá-lo inteiro. Gira a superfície do globo
+   * em torno do centro, inteira no meio da abertura e nada na borda das pálpebras, onde ela está
+   * presa. A pupila anda; perto da borda a textura estica.
+   * ponytail: morph linear de uma rotação, bom até uns 20°; globo separado se precisar de mais.
+   */
+  const GAZE = (20 * Math.PI) / 180
+  const gaze = (eye: Eye, t: V3): Delta => (x, y, z) => {
+    const d: V3 = [x - eye.c[0], y - eye.c[1], z - eye.c[2]]
+    const len = Math.hypot(...d)
+    const dot = (q: V3) => (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / len
+    if (Math.abs(len - eye.R) > 0.08 * eye.R || dot(eye.n) < 0.3) return null
+    const el = Math.asin(dot(eye.b))
+    const az = Math.atan2(dot(eye.a), dot(eye.n))
+    const edge = Math.min(el - eye.bottom, eye.top - el, az - eye.az[0], eye.az[1] - az)
+    const w = smooth(edge / (0.35 * Math.min(eye.top - eye.bottom, eye.az[1] - eye.az[0])))
+    if (w < 1e-3) return null
+    // Eixo n × t: leva o ponto da frente do globo na direção t.
+    const k: V3 = [eye.n[1] * t[2] - eye.n[2] * t[1], eye.n[2] * t[0] - eye.n[0] * t[2], eye.n[0] * t[1] - eye.n[1] * t[0]]
+    const [cos, sin] = [Math.cos(GAZE * w * g), Math.sin(GAZE * w * g)]
+    const kd = k[0] * d[0] + k[1] * d[1] + k[2] * d[2]
+    const cr: V3 = [k[1] * d[2] - k[2] * d[1], k[2] * d[0] - k[0] * d[2], k[0] * d[1] - k[1] * d[0]]
+    return [0, 1, 2].map((c) => d[c] * (cos - 1) + cr[c] * sin + k[c] * kd * (1 - cos)) as V3
+  }
+  for (const eye of eyes) {
+    // "Para dentro" num olho de lado é para a ponta do focinho.
+    const s = eye.a[2] > 0 ? 1 : -1
+    const inward: V3 = [eye.a[0] * s, eye.a[1] * s, eye.a[2] * s]
+    const neg = (q: V3): V3 => [-q[0], -q[1], -q[2]]
+    moves.push([`eyeLookIn${eye.name}`, gaze(eye, inward)], [`eyeLookOut${eye.name}`, gaze(eye, neg(inward))],
+      [`eyeLookUp${eye.name}`, gaze(eye, eye.b)], [`eyeLookDown${eye.name}`, gaze(eye, neg(eye.b))])
+  }
+
   /** Pálpebra de cima: uma casca sobre o globo que desce da margem de cima até fechar. */
   function buildLids(): THREE.Mesh {
     const [ROWS, COLS] = [6, 14]
