@@ -181,8 +181,8 @@ focinhos sintéticos, que montam igual a antes). Limites: o olhar é curto (20°
 deformação da pele do globo, não um globo separado; as pálpebras são lisas, de uma cor só; beiço e canto andam pouco (0,025 a 0,045), para o sorriso de boca fechada não abrir uma faixa escura, então rosnar mostra pouco dente; os dentes são genéricos e
 não seguem os dentes esculpidos, se houver; a língua é uma faixa simples; o kobold exportado tem 90 MB
 (.glb) e 93 MB (.vrm), 3 malhas, 36 formas, sem NaN ao reler; não foi montado pela tela do
-Studio, só pela mesma função (`applyRecipe`). Testado em **um** modelo real (o kobold do dono). Bico não
-foi feito. Cliques ruins no kobold (4 casos): olhos trocados ou cantos da boca trocados montam
+Studio, só pela mesma função (`applyRecipe`). Testado em **um** modelo real (o kobold do dono). Bico: ver
+"Próxima rodada". Cliques ruins no kobold (4 casos): olhos trocados ou cantos da boca trocados montam
 igual; um clique de olho fora do globo dá aviso ("Só achei o globo de um dos olhos"), porque
 antes a boca ia parar na testa; os dois cliques de olho fora do globo caem no caminho da
 cabeça de referência, que nesse modelo dá um resultado inutilizável e não avisa. Com a opção da boca desligada o
@@ -299,7 +299,7 @@ corpo inteiro: gravar o `.vrm` com acessores esparsos reduziria o arquivo nessa 
 - Intensidade perto de 2 exagera: a boca aberta pode mostrar pele por dentro e a bochecha
   fica ondulada.
 - Criaturas dependem dos pontos manuais. Boca que rasga o focinho até perto do olho tem o rig
-  de dobradiça acima, testado num só modelo real. Bico não foi feito. Modelos com esqueleto
+  de dobradiça acima, testado num só modelo real. Bico: testado só numa ave sintética. Modelos com esqueleto
   (SkinnedMesh) não foram testados.
 - Não testado: personagem gerado pelo próprio app com textura, OBS real, Windows, webcam real.
 
@@ -317,11 +317,23 @@ de quanto ainda se pode ganhar se um deles publicar o modelo.
 
 **Bico: primeiro passo feito (2026-12-23).** Espécie "Ave (bico)" no painel (`beak` nas
 opções da boca). No rig de focinho ela tira os dentes e zera as formas de beiço e de canto;
-ficam mandíbula, língua, pálpebra e olhar. Conferido só no kobold usado como forma de teste
-(abre sem dentes, o sorriso não mexe nada, 36 formas, sem NaN). **Não testado em nenhuma ave**:
-não achei modelo de ave de licença livre que desse para baixar aqui. Só age no rig de focinho
-(focinho comprido com globo esculpido); numa ave sem olho esculpido cai no caminho humano e a
-opção não faz nada. O texto abaixo é o plano original.
+ficam mandíbula, língua, pálpebra e olhar. Só age no rig de focinho (focinho comprido com globo
+esculpido); numa ave sem olho esculpido cai no caminho humano e a opção não faz nada.
+
+**Testado numa ave feita do zero (2026-12-23).** Não achei modelo de ave de licença livre que
+desse para baixar aqui, então `scripts/build-test-bird.py` fabrica uma cabeça de ave de rapina
+(campo de distância + marching cubes, 49 mil vértices, cor por vértice, vinco do bico e globos
+esculpidos). Com olhos e cantos do bico marcados e os lábios achados pelo app: entra no rig de
+focinho, 36 formas, sem NaN, o bico abre pela linha esculpida, sem dentes, com língua; as
+pálpebras fecham na cor da pena; o olhar mexe. Dois defeitos apareceram e foram corrigidos no
+rig (valem para todo focinho): a cúpula do interior tinha altura fixa e saía por baixo da
+mandíbula fina, agora acompanha a largura da boca naquele ponto; a mandíbula girava tudo até um
+corte seco abaixo da boca e deixava um degrau no pescoço, agora some aos poucos. Limites: é
+**um** modelo, sintético e feito por mim com o que o rig procura, então não prova que uma ave
+qualquer monta; uma ave com o globo ocular não esculpido continua caindo no caminho humano;
+testado pela função `applyRecipe`, não pelos cliques na tela do Studio; a ave de teste com as
+faces viradas para dentro (meu primeiro arquivo) caía no caminho humano sem aviso. O texto
+abaixo é o plano original.
 
 **Bico.** Reaproveitar `muzzle-rig.ts`, que já acha a linha da boca esculpida, corta e gira a
 mandíbula num eixo. O que muda num bico: as duas metades são rígidas, então saem as formas de

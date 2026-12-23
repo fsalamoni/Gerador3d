@@ -46,8 +46,9 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   mamífero, em vez de só a de cima.
 - **Olho fabricado mais natural:** branco sombreado, pupila menor, íris com fibras e borda
   escura.
-- **Espécie "Ave (bico)"**: no focinho comprido, mandíbula rígida sem dentes nem beiço. Não
-  testada em modelo de ave.
+- **Espécie "Ave (bico)"**: no focinho comprido, mandíbula rígida sem dentes nem beiço.
+  Testada numa cabeça de ave feita do zero (`scripts/build-test-bird.py`), não em ave de verdade.
+  O teste corrigiu o interior que saía por baixo de mandíbula fina e um degrau no pescoço ao abrir.
 - **Montagem automática sem rosto reconhecido** não monta mais no chute: mostra os pontos,
   avisa e espera a conferência. Bolinhas dos pontos com metade do tamanho.
 - **Focinho: a boca fica na boca de verdade.** A linha do corte agora segue o vinco entre os

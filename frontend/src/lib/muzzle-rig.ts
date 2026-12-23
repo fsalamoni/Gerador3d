@@ -166,7 +166,8 @@ export function buildMuzzleRig(
   const hinge = (z: number) => smooth(z / (HINGE_BLEND * Lz))
   const open = (angle: number): Delta => (_x, y, z, lower) => {
     if (!lower) return null
-    const a = angle * hinge(z)
+    // Some para baixo: o corte seco em y = -1,2 deixava um degrau no pescoço (visto na ave de teste).
+    const a = angle * hinge(z) * (1 - smooth((-y - 0.8) / 0.4))
     return [0, y * Math.cos(a) - z * Math.sin(a) - y, y * Math.sin(a) + z * Math.cos(a) - z]
   }
   const side = (x: number, s: number) => smooth((x * s + 0.05) / 0.25)
@@ -571,10 +572,13 @@ export function buildMuzzleRig(
    * em direção a um ponto da linha do meio logo atrás dele, e não ao meio dos cantos: num focinho
    * comprido isso andaria ao longo da parede, e onde a bochecha alarga sairia pela pele.
    */
-  const DOME = 0.11
+  // A altura da cavidade acompanha a largura da boca ali: num bico fino, uma cúpula de altura
+  // fixa saía por baixo da mandíbula (visto na ave de teste, de boca fechada).
+  const dome = (z: number) => 0.11 * Math.min(1, widthAt(z) / 0.35)
   const inset = (x: number, y: number, z: number, rho: number, isLower: boolean): V3 => {
     const back = Math.max(0, z - Math.max(Math.abs(x), 0.25))
-    return [x * rho, y * rho * rho + (isLower ? -0.8 : 1) * DOME * (1 - rho * rho), back + (z - back) * rho]
+    const deep = back + (z - back) * rho
+    return [x * rho, y * rho * rho + (isLower ? -0.8 : 1) * dome(deep) * (1 - rho * rho), deep]
   }
   const shell = (a: number, rho: number, isLower: boolean): V3 =>
     inset(outline(a) * Math.cos(a), seamAt(Math.cos(a), Math.sin(a)), outline(a) * Math.sin(a), rho, isLower)
@@ -628,7 +632,7 @@ export function buildMuzzleRig(
     const t = i / LONG
     const z = (0.08 + 0.66 * t) * Lz
     const half = 0.3 * widthAt(z) * Math.sqrt(1 - Math.pow(t, 3) * 0.8)
-    const floor = -0.8 * DOME
+    const floor = -0.8 * dome(z)
     const row: number[] = []
     for (let k = 0; k < AROUND; k++) {
       const a = (k / AROUND) * 2 * Math.PI
