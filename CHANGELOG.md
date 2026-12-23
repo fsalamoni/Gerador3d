@@ -46,6 +46,9 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   mamífero, em vez de só a de cima.
 - **Olho fabricado mais natural:** branco sombreado, pupila menor, íris com fibras e borda
   escura.
+- **Cor da íris do personagem:** com o rosto detectado, a íris fabricada pega a cor pintada na
+  textura (lida nos pontos de íris do detector). No busto de teste saía cinza; agora sai o
+  azul-acinzentado do original.
 - **Espécie "Ave (bico)"**: no focinho comprido, mandíbula rígida sem dentes nem beiço.
   Testada numa cabeça de ave feita do zero (`scripts/build-test-bird.py`), não em ave de verdade.
   O teste corrigiu o interior que saía por baixo de mandíbula fina e um degrau no pescoço ao abrir.

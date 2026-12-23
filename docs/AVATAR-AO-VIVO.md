@@ -154,10 +154,17 @@ detectadas, o contorno caía fora delas (1,17 de altura para pálpebras a 0,75).
 pontos detectados e olho aberto, a altura do corte é a das pálpebras do personagem. A cor
 da íris, quando ninguém escolheu outra, vem da textura: média num anel em volta do centro do
 olho detectado, só a metade de baixo. No busto (olho azul-acinzentado) saiu cinza-claro em vez
-do castanho padrão: a média perde saturação. Se a cor do anel fica a menos de 0,1 da cor da
+do castanho padrão: a média perde saturação. **Corrigido em 2026-12-23:** o motivo era outro, na
+malha reduzida quase não há vértice dentro da íris e a média pegava branco do olho e pálpebra.
+Agora o detector lê os texels pelo UV do ponto visto, num disco em volta dos centros de íris do
+MediaPipe (pontos 468 e 473), tira o que é escuro ou cor de pele e fica com o terço mais
+colorido; a cor vai na receita (`irisColor`), então chega ao `/obs`, e o seletor do painel
+mostra essa cor. No busto saiu azul-acinzentado, perto do original (conferido no `/obs`; um
+modelo só). Só vale quando o rosto é detectado e há textura; a leitura por vértice continua
+como reserva. Se a cor do anel fica a menos de 0,1 da cor da
 bochecha (cabeça com o olho em malha separada, onde ali só há pálpebra), vale o castanho; a
-cabeça do readyplayer.me continuou castanha. O seletor de cor do painel ainda mostra castanho
-nesse caso, embora o olho esteja com a cor lida.
+cabeça do readyplayer.me continuou castanha. Quando a cor vem só da leitura por vértice (a reserva), o
+seletor de cor do painel ainda mostra castanho, embora o olho esteja com a cor lida.
 
 **Focinho comprido com olho esculpido (`muzzle-rig.ts`).** Quando o meio dos lábios fica mais
 de 0,6 da largura da boca à frente dos cantos, a boca humana não serve: num kobold de teste a

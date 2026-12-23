@@ -60,7 +60,7 @@ export interface AvatarCanvasHandle {
   setMarkers: (points: { local: [number, number, number]; color?: number }[]) => void
   /** Finds the face on the model (same detector as the webcam). `detected: false`
    * = it saw no face and the points are only a guess from proportions. */
-  guessLandmarks: () => Promise<{ landmarks: FaceLandmarks; detected: boolean } | null>
+  guessLandmarks: () => Promise<{ landmarks: FaceLandmarks; detected: boolean; iris?: string } | null>
   /** Meio dos lábios de cima e de baixo, na superfície do modelo, a partir dos dois olhos e
    * dos dois cantos da boca já marcados. Poupa dois cliques em criaturas, onde o detector
    * de rosto não funciona. O rig depois acha a linha exata entre os lábios. */
@@ -218,8 +218,9 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       root.updateWorldMatrix(true, true)
       const upright = new THREE.Matrix4().makeRotationY(facesBackRef.current ? Math.PI : 0)
         .multiply(root.matrixWorld.clone().invert()).multiply(mesh.matrixWorld)
-      const found = await detectFaceLandmarks(mesh, sourceGeometry(mesh), upright)
-      if (found) return { landmarks: found, detected: true }
+      const seen: { iris?: string } = {}
+      const found = await detectFaceLandmarks(mesh, sourceGeometry(mesh), upright, seen)
+      if (found) return { landmarks: found, detected: true, iris: seen.iris }
       const guess = (landmarks: FaceLandmarks) => ({ landmarks, detected: false })
       // Geometry-based estimate: snaps to the real surface + mirrors L/R, so it
       // works on stylized/drawn humanoids too. Falls back to a bbox guess.

@@ -108,6 +108,8 @@ export default function FaceRigPanel({
 
   // O que está de fato aplicado ao avatar na tela (e, portanto, salvo).
   const recipeRef = useRef<AvatarRecipe>(DEFAULT_RECIPE)
+  /** Cor da íris que o detector leu na textura, até a pessoa montar. */
+  const irisSeen = useRef<string>()
 
   const ready = REQUIRED.every((k) => marks[k])
 
@@ -239,6 +241,8 @@ export default function FaceRigPanel({
     const g = await avatar.current?.guessLandmarks().finally(() => setBusy(''))
     if (!g) return
     showLandmarks(g.landmarks)
+    irisSeen.current = g.iris
+    if (g.iris && !recipeRef.current.irisColor) setIrisColor(g.iris)
     if (built) setDirty(true)
     setError(g.detected ? 'Rosto encontrado. Gire o modelo e corrija qualquer ponto fora do lugar.' : GUESSED)
   }, [avatar, built, showLandmarks])
@@ -266,7 +270,10 @@ export default function FaceRigPanel({
       // Sem rosto reconhecido os pontos são um chute: montar com eles põe olhos e boca fora do
       // rosto (visto no busto sem o detector). Mostra os pontos e deixa a pessoa conferir.
       if (!g.detected) { setInterior(true); setEyes(true); setError(GUESSED); return }
-      await applyAndSave({ landmarks: g.landmarks, gain, mouth: true, eyes: true, hair, presetId })
+      // A íris vista na textura vale enquanto ninguém escolheu outra.
+      const iris = recipeRef.current.irisColor ? {} : { irisColor: g.iris }
+      if (iris.irisColor) setIrisColor(iris.irisColor)
+      await applyAndSave({ landmarks: g.landmarks, gain, mouth: true, eyes: true, hair, presetId, ...iris })
       setInterior(true)
       setEyes(true)
       setBuilt(true)
@@ -313,7 +320,7 @@ export default function FaceRigPanel({
         await applyAndSave({
           landmarks: lm, gain: g, mouth: withMouth, eyes: withEyes, hair: withHair, presetId: pid,
           // Trocar de espécie traz a íris dela; a cor escolhida à mão valia para a anterior.
-          ...(pid !== recipeRef.current.presetId ? { irisColor: undefined } : {}),
+          ...(pid !== recipeRef.current.presetId ? { irisColor: undefined } : !recipeRef.current.irisColor && irisSeen.current ? { irisColor: irisSeen.current } : {}),
         })
         setBuilt(true)
         setDirty(false)
