@@ -20,6 +20,13 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   frente do rosto vem da superfície e boca, dentes, língua, olhos e pálpebras ficam no lugar.
   Testado só em focinho sintético de até um vão e meio dos olhos. Bico e boca que rasga o
   focinho inteiro ainda não.
+- **Modelos pesados montam:** os modelos importados (de 277 mil a 1 milhão de vértices) eram
+  recusados por serem densos demais. Agora a malha é reduzida para cerca de 100 mil vértices
+  antes do rig (meshoptimizer, MIT).
+- **Criatura de focinho comprido** (testado num kobold): a mandíbula abre em dobradiça pela
+  linha da boca esculpida, com céu da boca, dentes e língua por dentro, e uma pálpebra fabricada
+  fecha sobre o olho esculpido. São 28 expressões, o olho ainda não olha para os lados e só há
+  pálpebra de cima. Precisa dos cantos reais da boca e da ponta do lábio marcados.
 - **Borda do lábio de cima mais lisa** com a boca aberta; sobram pontas pequenas nos cantos.
 - **Limites conhecidos** em `docs/AVATAR-AO-VIVO.md` ("Rosto real"). Rostos montados em
   versões anteriores são refeitos pela receita ao abrir.

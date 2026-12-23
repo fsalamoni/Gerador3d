@@ -138,6 +138,37 @@ humana esticada para a frente), em malha densa, em malha de poucos polígonos e 
 manuais; falta um modelo real de animal com boa malha. O cabelo (`hair-anatomy.ts`) ainda usa
 o plano.
 
+**Malha densa.** Os três modelos que o dono importou no app têm de 277 mil a 1 milhão de
+vértices, e o rig recusava todos ("Malha muito densa", limite de 200 mil). Agora
+`mesh-reduce.ts` reduz a malha para cerca de 100 mil vértices antes do rig, com o
+`meshoptimizer` (MIT, já vinha com o three.js), guardando UV, cor e morphs. O kobold foi de
+1.030.510 para cerca de 124 mil em uns 2 s; a distância normal de câmera não mostra diferença,
+de muito perto o relevo fino fica um pouco mais suave. Malha com mais de um material não é
+reduzida. Quadros por segundo antes e depois não foram medidos.
+
+**Focinho comprido com olho esculpido (`muzzle-rig.ts`).** Quando o meio dos lábios fica mais
+de 0,6 da largura da boca à frente dos cantos, a boca humana não serve: num kobold de teste a
+cabeça de referência dava globos gigantes fora da cabeça e a boca virava um rasgo sem forma.
+Esse rig é outro e não usa a cabeça de referência:
+
+- acha a linha da boca esculpida (o sulco entre os lábios, seguido dos cantos até a ponta) e
+  corta a malha nela;
+- a mandíbula gira em dobradiça na linha dos cantos; lábio de cima, rosnar, sorriso e os
+  outros movimentos da boca são deformações em volta dessa linha;
+- fabrica céu da boca, assoalho, dentes em cone (com presas) e língua;
+- acha o globo ocular esculpido e fabrica uma pálpebra de cima que desce sobre ele, com a cor
+  média da pele em volta;
+- sobrancelhas sobem e descem por deformação.
+
+São 28 formas ARKit, não 52. Montou em cerca de 3 s no kobold reduzido, sem NaN. Se o globo
+esculpido não é encontrado, o modelo segue o caminho da cabeça de referência (é o caso dos
+focinhos sintéticos, que montam igual a antes). Limites: o olho esculpido não gira (sem olhar
+para os lados); só há pálpebra de cima e ela é lisa, de uma cor só; os dentes são genéricos e
+não seguem os dentes esculpidos, se houver; a língua é uma faixa simples; o dono precisa clicar
+os cantos reais da boca e a ponta do lábio (com só 4 pontos o meio dos lábios é estimado como
+em rosto humano e este rig não entra); o texto do Studio para criaturas não foi atualizado.
+Testado em **um** modelo real (o kobold do dono). Bico não foi feito.
+
 Achar os pontos de criaturas sozinho, só pelo relevo do modelo, foi tentado e descartado
 (dez/2026): o par de cavidades simétricas mais forte ora é o olho, ora o encontro da orelha
 com a cabeça; o sulco horizontal mais forte ora é a boca, ora a dobra acima do nariz ou o
@@ -178,10 +209,9 @@ corpo inteiro: gravar o `.vrm` com acessores esparsos reduziria o arquivo nessa 
   por trás, visto de 3/4.
 - Intensidade perto de 2 exagera: a boca aberta pode mostrar pele por dentro e a bochecha
   fica ondulada.
-- Criaturas dependem dos 4 pontos manuais. Focinho só foi testado sintético, até um vão e meio
-  dos olhos. Boca que rasga o focinho até perto do olho (cão, jacaré) e bico pedem outro modelo
-  de boca (dobradiça da mandíbula) e não foram feitos. Modelos com esqueleto (SkinnedMesh) não
-  foram testados.
+- Criaturas dependem dos pontos manuais. Boca que rasga o focinho até perto do olho tem o rig
+  de dobradiça acima, testado num só modelo real. Bico não foi feito. Modelos com esqueleto
+  (SkinnedMesh) não foram testados.
 - Não testado: personagem gerado pelo próprio app com textura, OBS real, Windows, webcam real.
 
 **Comparação com o estado da arte (pesquisa de dez/2026).** Os métodos mais novos são redes

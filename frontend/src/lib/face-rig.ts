@@ -16,6 +16,8 @@ import * as THREE from 'three'
 import { dist, fitWarp, rbfField, type Warp } from './face-warp'
 import type { FaceTemplate, TemplatePart, V3 } from './face-template'
 import { EditMesh } from './face-mesh-cut'
+import { reduceGeometry } from './mesh-reduce'
+import { buildMuzzleRig, muzzleFrame } from './muzzle-rig'
 import { computeFaceFrame, faceForward, meshCentroid, type FaceLandmarks } from './face-frame'
 
 export const MOUTH_INTERIOR_NAME = 'GR3D_MouthInterior'
@@ -23,6 +25,8 @@ export const EYE_ANATOMY_NAME = 'GR3D_EyeAnatomy'
 
 /** Acima disto, 52 morphs podem travar ou derrubar a aba do navegador. */
 export const MAX_RIG_VERTICES = 200_000
+/** Malha mais densa que isto é reduzida a este tamanho antes do rig (`reduceGeometry`). */
+export const RIG_TARGET_VERTICES = 100_000
 /** Acima disto, os morphs vão sem normais (o relevo não muda de sombra, mas cabe na GPU). */
 const MAX_NORMAL_VERTICES = 40_000
 
@@ -190,9 +194,24 @@ export function sourceGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
   return o && o.built === mesh.geometry ? o.source : mesh.geometry
 }
 
+/** Troca a geometria pela riggada e tira a anatomia de uma montagem anterior. */
+function install(mesh: THREE.Mesh, source: THREE.BufferGeometry, built: THREE.BufferGeometry): void {
+  const old = originals.get(mesh)
+  if (old && old.built === mesh.geometry) old.built.dispose()
+  originals.set(mesh, { source, built })
+  mesh.geometry = built
+  mesh.updateMorphTargets()
+  for (const name of [MOUTH_INTERIOR_NAME, EYE_ANATOMY_NAME]) {
+    const g = mesh.getObjectByName(name)
+    // As pálpebras do focinho usam o material da própria pele: esse não se descarta.
+    g?.traverse((x) => { (x as THREE.Mesh).geometry?.dispose(); if ((x as THREE.Mesh).material !== mesh.material) ((x as THREE.Mesh).material as THREE.Material)?.dispose?.() })
+    g?.removeFromParent()
+  }
+}
+
 /** Constrói o rosto completo. Troca `mesh.geometry` e devolve os nomes dos morphs. */
 export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTemplate, opts: FaceRigOptions): string[] {
-  const source = sourceGeometry(mesh)
+  const source = reduceGeometry(sourceGeometry(mesh), RIG_TARGET_VERTICES)
   const srcPos = source.getAttribute('position') as THREE.BufferAttribute | undefined
   if (!srcPos) throw new Error('A malha selecionada não tem vértices (position).')
   if (srcPos.count > MAX_RIG_VERTICES) {
@@ -201,6 +220,29 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         `${MAX_RIG_VERTICES.toLocaleString('pt-BR')}). Gere com qualidade menor ` +
         `(Rápido/Equilibrado) ou simplifique o modelo, depois rigge.`,
     )
+  }
+
+  // Focinho comprido com olho esculpido: outra boca (mandíbula de dobradiça), outro rig. Sem olho
+  // esculpido ele não serve, porque não fabrica o globo; aí segue o caminho da cabeça de referência.
+  const muzzle = muzzleFrame(lm)
+  const muzzleSkin = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
+  const beast = muzzle && buildMuzzleRig(source, muzzle, opts, [lm.eyeLeft, lm.eyeRight], muzzleSkin, MOUTH_INTERIOR_NAME, `${EYE_ANATOMY_NAME}_lids`)
+  if (beast && !beast.lids) beast.geometry.dispose()
+  if (beast && beast.lids) {
+    install(mesh, source, beast.geometry)
+    {
+      const group = new THREE.Group()
+      group.name = EYE_ANATOMY_NAME
+      group.add(beast.lids)
+      mesh.add(group)
+    }
+    if (beast.mouth) {
+      const group = new THREE.Group()
+      group.name = MOUTH_INTERIOR_NAME
+      group.add(beast.mouth)
+      mesh.add(group)
+    }
+    return beast.names
   }
 
   // ── Referencial comum ─────────────────────────────────────────────────────
@@ -660,18 +702,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   rotateAll(rest, normals, flip / unit)
   const built = edit.toGeometry(toMesh, morphs, normals, n0)
 
-  const old = originals.get(mesh)
-  if (old && old.built === mesh.geometry) old.built.dispose()
-  originals.set(mesh, { source, built })
-  mesh.geometry = built
-  mesh.updateMorphTargets()
+  install(mesh, source, built)
 
   // ── 4. Anatomia ───────────────────────────────────────────────────────────
-  for (const name of [MOUTH_INTERIOR_NAME, EYE_ANATOMY_NAME]) {
-    const g = mesh.getObjectByName(name)
-    g?.traverse((x) => { (x as THREE.Mesh).geometry?.dispose(); ((x as THREE.Mesh).material as THREE.Material)?.dispose?.() })
-    g?.removeFromParent()
-  }
   if (opts.mouth) mesh.add(buildMouth(opts.mouthOptions ?? {}))
   if (eyes.length) mesh.add(buildEyes(opts.eyeOptions ?? {}))
   return names

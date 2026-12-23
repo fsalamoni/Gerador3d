@@ -6,6 +6,7 @@
  * Unidade: centímetros. x = direita da tela, y = cima, z = frente. "Left" é o lado −x
  * (o projeto espelha o usuário).
  */
+import { reduceReady } from './mesh-reduce'
 import url from '../assets/ict-face.bin?url'
 
 export type V3 = [number, number, number]
@@ -61,6 +62,8 @@ export function loadFaceTemplate(): Promise<FaceTemplate> {
       return r.arrayBuffer()
     })
     .then(parseFaceTemplate)
+    // O rig é síncrono e pode precisar do simplificador: ele fica pronto junto com o molde.
+    .then((t) => reduceReady.then(() => t))
     .catch((e) => {
       cached = null
       throw new Error(`Não consegui carregar o rosto de referência (${e instanceof Error ? e.message : e}).`)
