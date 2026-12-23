@@ -645,7 +645,10 @@ export function buildMuzzleRig(
   const isTongue = new Uint8Array(count3)
   for (const i of tongueAt) isTongue[i] = 1
   const inner: [string, Delta][] = [
-    ...moves.filter(([name]) => name.startsWith('jaw') || name === 'mouthFunnel' || name === 'mouthPucker'),
+    // O interior acompanha todo movimento da boca, não só a mandíbula: com ele parado, o beiço
+    // que sobe e o canto que recua descolavam e mostravam a casca por fora (visto no kobold
+    // sorrindo de boca fechada).
+    ...moves.filter(([name]) => /^(jaw|mouth|noseSneer)/.test(name)),
     ['tongueOut', () => null],
   ]
   geo.morphAttributes.position = inner.map(([name, move]) => {

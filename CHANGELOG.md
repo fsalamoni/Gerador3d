@@ -39,6 +39,8 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   globo dá aviso.
 - **Modelo que olha de lado vira para a câmera** depois de montar o rosto, no Studio e em
   `/obs` (visto no kobold: de frente e com a cabeça inteira no quadro).
+- **Focinho: o interior da boca acompanha o beiço e o canto**, não só a mandíbula. Antes,
+  sorrindo de boca fechada, a casca de dentro aparecia por fora.
 - **Limites conhecidos** em `docs/AVATAR-AO-VIVO.md` ("Rosto real"). Rostos montados em
   versões anteriores são refeitos pela receita ao abrir.
 

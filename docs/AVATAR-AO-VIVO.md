@@ -216,6 +216,13 @@ tela, montou as 36 formas (32 na pele e 4 na pálpebra; repetido duas vezes) e `
 - **As bolinhas dos pontos ficam grandes demais no busto** (2% do modelo inteiro) e cobrem o
   rosto na hora de ajustar.
 
+**Interior aparecendo com a boca fechada (visto pelo dono no kobold, 2026-12-23).** Com
+sorriso e a mandíbula fechada, o beiço de cima subia e o canto recuava, mas o interior só
+acompanhava a mandíbula: ficava parado e a casca aparecia por fora como uma faixa vermelha
+lisa, inclusive além do canto da boca. Agora o interior recebe todas as formas da boca. Com
+sorriso forte aparecem os dentes; sobra uma borda vermelha fina na linha do lábio, mais visível
+de frente. Em repouso não aparecia nada, antes nem depois.
+
 **Os 4 cliques num focinho de olhos de lado.** `lipsFromCorners` (agora em `face-frame.ts`)
 estimava o meio dos lábios com a frente tirada da linha olhos-boca. No kobold os cantos da
 boca ficam atrás dos olhos, essa frente apontava para cima e o meio dos lábios caía no alto
