@@ -23,6 +23,8 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
 - **Modelos pesados montam:** os modelos importados (de 277 mil a 1 milhão de vértices) eram
   recusados por serem densos demais. Agora a malha é reduzida para cerca de 100 mil vértices
   antes do rig (meshoptimizer, MIT).
+- **Olho na medida do personagem:** em rosto realista de olhos abertos o olho montado saía
+  arregalado; agora a abertura segue as pálpebras do próprio personagem.
 - **Criatura de focinho comprido** (testado num kobold): a mandíbula abre em dobradiça pela
   linha da boca esculpida, com céu da boca, dentes e língua por dentro, e uma pálpebra fabricada
   fecha sobre o olho esculpido. São 28 expressões, o olho ainda não olha para os lados e só há

@@ -146,6 +146,15 @@ vértices, e o rig recusava todos ("Malha muito densa", limite de 200 mil). Agor
 de muito perto o relevo fino fica um pouco mais suave. Malha com mais de um material não é
 reduzida. Quadros por segundo antes e depois não foram medidos.
 
+**Busto humano realista do dono** (309 mil vértices, texturizado, olhos abertos): reduzido
+para 133 mil, pontos achados sozinhos, 52 formas sem NaN, rig em 24 a 26 s (lento; o tempo
+cresce com os vértices e não foi atacado). O olho saía arregalado: na cabeça de referência os
+pontos das pálpebras ficam por dentro do contorno do corte, então, encaixados nas pálpebras
+detectadas, o contorno caía fora delas (1,17 de altura para pálpebras a 0,75). Agora, com
+pontos detectados e olho aberto, a altura do corte é a das pálpebras do personagem. A íris sai
+castanha por padrão (o personagem tem olho azul): a cor se troca no painel, não é lida da
+textura.
+
 **Focinho comprido com olho esculpido (`muzzle-rig.ts`).** Quando o meio dos lábios fica mais
 de 0,6 da largura da boca à frente dos cantos, a boca humana não serve: num kobold de teste a
 cabeça de referência dava globos gigantes fora da cabeça e a boca virava um rasgo sem forma.

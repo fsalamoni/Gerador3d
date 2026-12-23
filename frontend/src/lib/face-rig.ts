@@ -791,7 +791,21 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const width = Math.max(...xs) - Math.min(...xs)
     const ys = rim.map((p) => p[1])
     // Modelo esculpido de olhos fechados: abre até uma proporção humana.
-    const open = Math.max(1, (0.42 * width) / (Math.max(...ys) - Math.min(...ys) || 1e-3))
+    const tall = Math.max(...ys) - Math.min(...ys) || 1e-3
+    let open = Math.max(1, (0.42 * width) / tall)
+    if (lm.points) {
+      // Com pontos detectados vale a abertura do próprio personagem. Na referência os pontos das
+      // pálpebras ficam por dentro do contorno do corte; encaixados nas pálpebras detectadas, o
+      // contorno caía fora delas e o olho saía arregalado (medido num busto realista: contorno
+      // de 1,17 de altura para pálpebras a 0,75).
+      const k = (c[0] < 0) === (here(lm.points[36])[0] < here(lm.points[45])[0]) ? 36 : 42
+      const pt = (i: number) => here(lm.points![k + i])
+      const [lo, up] = [lidLine(rim, false), lidLine(rim, true)]
+      const seen = (pt(1)[1] + pt(2)[1] - pt(4)[1] - pt(5)[1]) / 2
+      const mine = (along(up, pt(1)[0])[1] + along(up, pt(2)[0])[1] - along(lo, pt(4)[0])[1] - along(lo, pt(5)[0])[1]) / 2
+      // Olho esculpido fechado (mesma régua de openShut) segue abrindo até a proporção humana.
+      if (seen > 0.2 * Math.abs(pt(3)[0] - pt(0)[0]) && mine > 1e-3) open = Math.min(1.5, Math.max(0.5, seen / mine))
+    }
     rim = rim.map((p) => [c[0] + (p[0] - c[0]) * size, c[1] + (p[1] - c[1]) * size * open, p[2]])
     const radius = 0.62 * width * size
     // Encontro das pálpebras: a borda de baixo, um pouco erguida.
