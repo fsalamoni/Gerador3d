@@ -302,7 +302,7 @@ humanas texturizadas e de licença livre para embutir no app; não achei nenhuma
 O que funciona hoje para humano realista é o caminho do busto do dono: modelo texturizado
 importado, detecção automática e as 52 formas. O que mais separa esse resultado do original
 são os olhos fabricados (globo e íris lisos); melhorar isso rende mais do que uma biblioteca
-de rostos. Passos propostos: (1) íris com textura e pálpebra de baixo no olho fabricado;
+de rostos. Passos propostos: (1) íris com textura no olho fabricado;
 (2) procurar cabeças CC0 texturizadas e medir se montam; (3) só então a tela de escolha.
 
 ## Pronto para entregar
