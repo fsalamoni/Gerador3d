@@ -46,7 +46,7 @@ const REQUIRED: LandmarkKey[] = ['eyeLeft', 'eyeRight', 'mouthLeft', 'mouthRight
 const AVATAR_META = { title: 'Gerador3D Avatar', author: 'Gerador3D' }
 const colorOf = (k: LandmarkKey) => STEPS.find((s) => s.key === k)!.color
 
-const GUESSED = 'Não reconheci um rosto neste modelo e coloquei os pontos por proporção. Confira cada um: gire o modelo e clique no lugar certo.'
+const GUESSED = 'Não reconheci um rosto neste modelo e coloquei os pontos por proporção, sem montar. Confira cada um (gire o modelo e clique no lugar certo) e então clique em "Gerar expressões".'
 
 type Marks = Partial<Record<LandmarkKey, [number, number, number]>>
 
@@ -262,9 +262,11 @@ export default function FaceRigPanel({
     try {
       const g = await a.guessLandmarks()
       if (!g) throw new Error('Não consegui estimar os pontos automaticamente. Marque os pontos com * manualmente.')
-      await applyAndSave({ landmarks: g.landmarks, gain, mouth: true, eyes: true, hair, presetId })
       showLandmarks(g.landmarks)
-      if (!g.detected) setError(GUESSED)
+      // Sem rosto reconhecido os pontos são um chute: montar com eles põe olhos e boca fora do
+      // rosto (visto no busto sem o detector). Mostra os pontos e deixa a pessoa conferir.
+      if (!g.detected) { setInterior(true); setEyes(true); setError(GUESSED); return }
+      await applyAndSave({ landmarks: g.landmarks, gain, mouth: true, eyes: true, hair, presetId })
       setInterior(true)
       setEyes(true)
       setBuilt(true)

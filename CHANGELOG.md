@@ -48,6 +48,8 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   escura.
 - **Espécie "Ave (bico)"**: no focinho comprido, mandíbula rígida sem dentes nem beiço. Não
   testada em modelo de ave.
+- **Montagem automática sem rosto reconhecido** não monta mais no chute: mostra os pontos,
+  avisa e espera a conferência. Bolinhas dos pontos com metade do tamanho.
 - **Limites conhecidos** em `docs/AVATAR-AO-VIVO.md` ("Rosto real"). Rostos montados em
   versões anteriores são refeitos pela receita ao abrir.
 

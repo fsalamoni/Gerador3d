@@ -650,7 +650,7 @@ export default AvatarCanvas
 function markerRadius(root: THREE.Object3D | null): number {
   if (!root) return 0.02
   const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3())
-  return Math.max(0.008, Math.max(size.x, size.y, size.z) * 0.02)
+  return Math.max(0.005, Math.max(size.x, size.y, size.z) * 0.01)
 }
 
 function makeMarker(world: [number, number, number], color: number, r: number): THREE.Mesh {

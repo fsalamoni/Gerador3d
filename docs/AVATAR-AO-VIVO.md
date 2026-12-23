@@ -212,9 +212,12 @@ tela, montou as 36 formas (32 na pele e 4 na pálpebra; repetido duas vezes) e `
   de vértices, quanto é desenhar essa malha sem GPU.
 - **Sem o detector de rosto (sem internet para baixá-lo), "Riggar tudo automaticamente" cai na
   estimativa por proporção**, que no busto pôs os pontos no peito e montou olhos e boca fora
-  do rosto, sem aviso.
+  do rosto, sem aviso. **Corrigido (2026-12-23):** sem rosto reconhecido o botão só mostra os
+  pontos estimados e avisa; a pessoa confere e clica em "Gerar expressões". Custo: uma cabeça
+  estilizada em que a estimativa acertava agora pede esse clique a mais. Os pontos estimados
+  no busto continuam caindo no peito; a estimativa em si não foi melhorada.
 - **As bolinhas dos pontos ficam grandes demais no busto** (2% do modelo inteiro) e cobrem o
-  rosto na hora de ajustar.
+  rosto na hora de ajustar. **Reduzidas para 1%** (2026-12-23); não revistas na tela.
 
 **Interior aparecendo com a boca fechada (visto pelo dono no kobold, 2026-12-23).** Com
 sorriso e a mandíbula fechada, o beiço de cima subia e o canto recuava, mas o interior só
