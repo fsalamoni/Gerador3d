@@ -182,7 +182,10 @@ deformação da pele do globo, não um globo separado; só há pálpebra de cima
 não seguem os dentes esculpidos, se houver; a língua é uma faixa simples; o kobold exportado tem 90 MB
 (.glb) e 93 MB (.vrm), 3 malhas, 36 formas, sem NaN ao reler; não foi montado pela tela do
 Studio, só pela mesma função (`applyRecipe`). Testado em **um** modelo real (o kobold do dono). Bico não
-foi feito.
+foi feito. Cliques ruins no kobold (4 casos): olhos trocados ou cantos da boca trocados montam
+igual; um clique de olho fora do globo dá aviso ("Só achei o globo de um dos olhos"), porque
+antes a boca ia parar na testa; os dois cliques de olho fora do globo caem no caminho da
+cabeça de referência, que nesse modelo dá um resultado inutilizável e não avisa.
 
 **Os 4 cliques num focinho de olhos de lado.** `lipsFromCorners` (agora em `face-frame.ts`)
 estimava o meio dos lábios com a frente tirada da linha olhos-boca. No kobold os cantos da

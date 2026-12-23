@@ -228,6 +228,12 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const muzzleSkin = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
   const beast = muzzle && buildMuzzleRig(source, muzzle, opts, [lm.eyeLeft, lm.eyeRight], muzzleSkin, MOUTH_INTERIOR_NAME, `${EYE_ANATOMY_NAME}_lids`)
   if (beast && !beast.lids) beast.geometry.dispose()
+  // Um globo achado e o outro não: um dos cliques dos olhos está fora (medido: um clique num
+  // chifre punha a boca na testa). Melhor avisar do que montar torto.
+  if (beast && beast.names.includes('eyeBlinkLeft') !== beast.names.includes('eyeBlinkRight')) {
+    beast.geometry.dispose()
+    throw new Error('Só achei o globo de um dos olhos. Clique bem no meio de cada olho e monte de novo.')
+  }
   if (beast && beast.lids) {
     install(mesh, source, beast.geometry)
     {
