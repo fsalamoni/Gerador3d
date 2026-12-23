@@ -41,6 +41,8 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   `/obs` (visto no kobold: de frente e com a cabeça inteira no quadro).
 - **Focinho: o interior da boca acompanha o beiço e o canto**, não só a mandíbula. Antes,
   sorrindo de boca fechada, a casca de dentro aparecia por fora.
+- **Olho fabricado mais natural:** branco sombreado, pupila menor, íris com fibras e borda
+  escura.
 - **Limites conhecidos** em `docs/AVATAR-AO-VIVO.md` ("Rosto real"). Rostos montados em
   versões anteriores são refeitos pela receita ao abrir.
 

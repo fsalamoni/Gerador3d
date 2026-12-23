@@ -1185,7 +1185,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   function buildEyes(o: EyeOptions): THREE.Group {
     const group = new THREE.Group()
     group.name = EYE_ANATOMY_NAME
-    const white = new THREE.MeshStandardMaterial({ color: 0xf4f1ec, roughness: 0.25, metalness: 0 })
+    const white = new THREE.MeshStandardMaterial({ color: 0xf4f1ec, roughness: 0.25, metalness: 0, vertexColors: true })
     const iris = new THREE.MeshStandardMaterial({ color: o.irisColor ?? 0x5b3a1e, roughness: 0.3, metalness: 0, vertexColors: true })
     const pupil = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.15, metalness: 0 })
     const deg = Math.PI / 180
@@ -1196,14 +1196,14 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const irisAt = Math.asin(o.irisFrac ?? 0.44)
       const narrow = o.pupilNarrow ?? 0.28
       const [w0, w1] = o.pupilShape === 'slit-vertical' ? [narrow, 1.7] : o.pupilShape === 'slit-horizontal' ? [1.7, narrow] : [1, 1]
-      const size = Math.min(o.pupilFrac ?? 0.18, Math.sin(irisAt) * 0.55)
+      const size = Math.min(o.pupilFrac ?? 0.13, Math.sin(irisAt) * 0.55)
       // Borda da pupila (elipse) em ângulo a partir do polo da frente, sempre dentro da íris.
       const pupilAt = (a: number) => Math.asin(Math.min((size * w0 * w1) / Math.hypot(w1 * Math.cos(a), w0 * Math.sin(a)), Math.sin(irisAt) * 0.93))
       /**
        * Pupila, íris e branco são faixas da MESMA esfera, coladas pelas bordas. Calotas soltas
        * por cima do globo afundavam nele a meio caminho do olhar, porque um morph anda em reta.
        */
-      const band = (name: string, from: (a: number) => number, to: (a: number) => number, rings: number, mat: THREE.Material, shade?: (t: number) => number) => {
+      const band = (name: string, from: (a: number) => number, to: (a: number) => number, rings: number, mat: THREE.Material, shade?: (t: number, j: number) => number) => {
         const pos: number[] = []
         const tri: number[] = []
         const tone: number[] = []
@@ -1212,7 +1212,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
             const a = (j / seg) * Math.PI * 2
             const phi = from(a) + ((to(a) - from(a)) * i) / rings
             pos.push(R * Math.sin(phi) * Math.cos(a), R * Math.sin(phi) * Math.sin(a), R * Math.cos(phi))
-            tone.push(shade ? shade(i / rings) : 1)
+            tone.push(shade ? shade(i / rings, j) : 1)
             if (i < rings) {
               const [p, q] = [i * seg + j, i * seg + ((j + 1) % seg)]
               tri.push(p, p + seg, q, q, p + seg, q + seg)
@@ -1235,8 +1235,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       }
       band('pupil', () => 0, pupilAt, 3, pupil)
       // Íris mais clara junto à pupila e escura na borda (anel limbal).
-      band('iris', pupilAt, () => irisAt, 6, iris, (t) => 1.15 - 0.6 * t * t)
-      band('eyeball', () => irisAt, () => Math.PI, 22, white)
+      // Fibras: tom alternado em volta, mais forte no meio da íris.
+      band('iris', pupilAt, () => irisAt, 6, iris, (t, j) => (1.1 - 0.75 * t * t) * (1 + (j % 2 ? -0.1 : 0.06) * Math.sin(Math.PI * t)))
+      // O branco escurece para longe da íris, como a sombra das pálpebras: liso ele parece de boneco.
+      band('eyeball', () => irisAt, () => Math.PI, 22, white, (t) => 0.7 - 0.35 * Math.min(1, t / 0.2))
     }
     return group
   }

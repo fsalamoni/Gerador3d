@@ -223,6 +223,13 @@ lisa, inclusive além do canto da boca. Agora o interior recebe todas as formas 
 sorriso forte aparecem os dentes; sobra uma borda vermelha fina na linha do lábio, mais visível
 de frente. Em repouso não aparecia nada, antes nem depois.
 
+**Olho fabricado menos "de boneco" (2026-12-23).** No busto do dono o olho fabricado tinha o
+branco liso e claro, a pupila grande e a íris chapada, longe do original. Agora o branco
+escurece para longe da íris (a sombra das pálpebras), a pupila padrão caiu de 0,18 para 0,13
+do raio do globo e a íris tem fibras e a borda mais escura. São tons por vértice, sem textura.
+Os valores foram escolhidos comparando com o original desse busto na página `/obs`; não foram
+medidos em outras cabeças realistas. Vale para todo olho fabricado sem espécie escolhida.
+
 **Os 4 cliques num focinho de olhos de lado.** `lipsFromCorners` (agora em `face-frame.ts`)
 estimava o meio dos lábios com a frente tirada da linha olhos-boca. No kobold os cantos da
 boca ficam atrás dos olhos, essa frente apontava para cima e o meio dos lábios caía no alto
