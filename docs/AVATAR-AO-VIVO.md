@@ -199,10 +199,13 @@ Busto humano: "Riggar tudo automaticamente" montou as 52 formas e `/obs` mostrou
 rosto sorrindo com os dentes. Kobold: girando o modelo e clicando olhos e cantos da boca na
 tela, montou as 36 formas (32 na pele e 4 na pálpebra; repetido duas vezes) e `/obs` abriu a boca com o sorriso. Defeitos vistos:
 
-- **O kobold aparece de perfil e cortado em `/obs`.** O arquivo dele olha para o lado, e nem o
-  Studio nem `/obs` viram um `.glb` para a câmera; em `/obs` não dá para girar. Falta girar o
-  modelo pelo referencial do rosto depois de montar, igual nos dois lugares. É o defeito que
-  mais pesa para usar o kobold na transmissão.
+- **O kobold aparecia de perfil em `/obs`** (o arquivo dele olha para o lado e em `/obs` não
+  dá para girar). Corrigido em parte: depois de montar, `turnToCamera` (`AvatarCanvas.tsx`)
+  vira a raiz pelo referencial do rosto, igual no Studio e em `/obs`, e a pose da cabeça é
+  composta com esse giro. Só age quando o rosto está a mais de 25° da frente; o busto e a
+  cabeça de teste não mudaram (13 testes de ponta a ponta passam). Falta: o kobold fica uns
+  20° fora da frente exata, e o enquadramento corta o alto da cabeça porque o focinho vem
+  para perto da câmera. Sem rosto montado o modelo continua como veio no arquivo.
 - **Montar o kobold pela tela levou cerca de 4 minutos** nesse navegador sem placa de vídeo
   (pela função sozinha são segundos). Não foi separado quanto é a redução da malha de 1 milhão
   de vértices, quanto é desenhar essa malha sem GPU.

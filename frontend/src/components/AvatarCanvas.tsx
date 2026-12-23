@@ -26,7 +26,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm'
 import type { FaceFrame } from '../lib/face-tracking'
 import { applyFaceToProcedural, applyFaceToVrm, applyFaceToGlbMorphs } from '../lib/avatar-mapping'
-import { lipsFromCorners, type FaceLandmarks } from '../lib/face-frame'
+import { computeFaceFrame, lipsFromCorners, type FaceLandmarks } from '../lib/face-frame'
 import {
   applyRecipe,
   loadRecipe,
@@ -161,6 +161,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null)
   const rootRef = useRef<THREE.Object3D | null>(null) // vrm.scene or glbRoot
   const faceMeshRef = useRef<THREE.Mesh | null>(null)
+  const baseTurnRef = useRef(new THREE.Quaternion()) // giro que põe o rosto de frente (modelo que olha de lado)
   const facesBackRef = useRef(false) // modelo de origem é VRM 0.x (olha para −Z)
   const markersRef = useRef<THREE.Group | null>(null)
   const raycasterRef = useRef(new THREE.Raycaster())
@@ -250,7 +251,9 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
     buildFaceRig: async (r) => {
       const mesh = faceMeshRef.current
       if (!mesh) throw new Error('Nenhuma malha de rosto carregada.')
-      return applyRecipe(mesh, r, await loadFaceTemplate())
+      const names = applyRecipe(mesh, r, await loadFaceTemplate())
+      if (rootRef.current) turnToCamera(rootRef.current, mesh, r.landmarks, baseTurnRef.current)
+      return names
     },
     tintFaceRig: (r) => {
       if (faceMeshRef.current) tintRecipe(faceMeshRef.current, r)
@@ -400,6 +403,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
     let eyeR: THREE.Object3D | null = null
     let disposed = false
     facesBackRef.current = false
+    baseTurnRef.current.identity()
 
     const kind: 'vrm' | 'glb' | 'none' = !modelUrl
       ? 'none'
@@ -437,6 +441,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
           if (disposed) return
           faceMeshRef.current = mesh
           applyRecipe(mesh, saved, template)
+          turnToCamera(root, mesh, saved.landmarks, baseTurnRef.current)
         } catch (e) {
           // O avatar ainda acompanha a cabeça; só as expressões ficam de fora.
           console.error('Não foi possível reconstruir o rosto salvo.', e)
@@ -588,7 +593,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
           _poseM.decompose(_poseP, _poseQ, _poseS)
           _poseE.setFromQuaternion(_poseQ, 'YXZ')
           _headTgt.setFromEuler(_tmpE.set(_poseE.x * 0.55, -_poseE.y * 0.55, -_poseE.z * 0.55, 'YXZ'))
-          glbRoot.quaternion.slerp(_headTgt, 0.4)
+          glbRoot.quaternion.slerp(_headTgt.multiply(baseTurnRef.current), 0.4)
         }
         applyFaceToGlbMorphs(glbRoot, frame, 0.5)
       } else if (proceduralHead) {
@@ -686,6 +691,32 @@ function buildProceduralHead(): {
   head.add(eyeR)
 
   return { head, jaw, eyeL, eyeR }
+}
+
+/**
+ * Modelo cujo rosto olha para o lado (medido: o kobold do dono aparecia de perfil e cortado em
+ * `/obs`, onde não dá para girar): vira a raiz para o rosto encarar a câmera e guarda o giro em
+ * `base`, que o laço compõe com a pose da cabeça. Rosto já de frente (menos de 25°) não muda.
+ */
+function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks | null | undefined, base: THREE.Quaternion): void {
+  base.identity()
+  if (!lm) return
+  root.quaternion.identity()
+  root.updateWorldMatrix(true, true)
+  const fwd = computeFaceFrame(lm).fwd.clone()
+  // Sentido: os lábios ficam do lado da frente do meio da malha.
+  mesh.geometry.computeBoundingBox()
+  const lips = new THREE.Vector3(...lm.upperLip).sub(mesh.geometry.boundingBox!.getCenter(new THREE.Vector3()))
+  if (lips.dot(fwd) < 0) fwd.negate()
+  fwd.transformDirection(mesh.matrixWorld)
+  const yaw = Math.atan2(fwd.x, fwd.z)
+  if (!Number.isFinite(yaw) || Math.abs(yaw) < 0.44) return
+  base.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yaw)
+  root.quaternion.copy(base)
+  root.updateWorldMatrix(true, true)
+  const c = new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3())
+  root.position.x -= c.x
+  root.position.z -= c.z
 }
 
 function frameObject(object: THREE.Object3D): void {
