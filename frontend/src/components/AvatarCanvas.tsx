@@ -26,7 +26,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm'
 import type { FaceFrame } from '../lib/face-tracking'
 import { applyFaceToProcedural, applyFaceToVrm, applyFaceToGlbMorphs } from '../lib/avatar-mapping'
-import type { FaceLandmarks } from '../lib/face-frame'
+import { faceForward, type FaceLandmarks } from '../lib/face-frame'
 import {
   applyRecipe,
   loadRecipe,
@@ -234,10 +234,19 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         const q = hit ? mesh.worldToLocal(hit.point.clone()) : p
         return [q.x, q.y, q.z]
       }
-      return {
+      const lips = () => ({
         upperLip: onSurface(mid.clone().addScaledVector(up, 0.06 * span)),
         lowerLip: onSurface(mid.clone().addScaledVector(up, -0.06 * span)),
-      }
+      })
+      const first = lips()
+      // Focinho: o plano olhos-boca aponta para baixo e o raio erra a linha dos lábios. Com uma
+      // primeira estimativa dos lábios já dá para perguntar à superfície onde é a frente.
+      const seen = faceForward(sourceGeometry(mesh), { ...m, ...first })
+      if (!seen) return first
+      fwd.set(seen[0], seen[1], seen[2])
+      up.crossVectors(fwd, right).normalize()
+      if (up.dot(eL.clone().add(eR).multiplyScalar(0.5).sub(mid)) < 0) up.negate()
+      return lips()
     },
     guessLandmarks: async () => {
       const mesh = faceMeshRef.current

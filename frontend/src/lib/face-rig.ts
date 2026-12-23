@@ -16,7 +16,7 @@ import * as THREE from 'three'
 import { dist, fitWarp, rbfField, type Warp } from './face-warp'
 import type { FaceTemplate, TemplatePart, V3 } from './face-template'
 import { EditMesh } from './face-mesh-cut'
-import { computeFaceFrame, meshCentroid, type FaceLandmarks } from './face-frame'
+import { computeFaceFrame, faceForward, meshCentroid, type FaceLandmarks } from './face-frame'
 
 export const MOUTH_INTERIOR_NAME = 'GR3D_MouthInterior'
 export const EYE_ANATOMY_NAME = 'GR3D_EyeAnatomy'
@@ -204,6 +204,12 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   }
 
   // ── Referencial comum ─────────────────────────────────────────────────────
+  const T = tpl.positions
+  const L68 = tpl.landmarks
+  const raw = (i: number): V3 => [T[i * 3], T[i * 3 + 1], T[i * 3 + 2]]
+  const mid = (...ps: V3[]): V3 => [0, 1, 2].map((k) => ps.reduce((s, p) => s + p[k], 0) / ps.length) as V3
+  // Em focinho a frente vem da superfície: ver `faceForward`.
+  if (!lm.forward) lm = { ...lm, forward: faceForward(source, lm) }
   const f = computeFaceFrame(lm, meshCentroid(srcPos))
   // Um NaN num ponto passaria pelas comparações abaixo e contaminaria todos os morphs.
   const finite = (x: unknown): boolean =>
@@ -215,10 +221,6 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         'Remarque com mais separação entre olhos, cantos da boca e lábios.',
     )
   }
-  const T = tpl.positions
-  const L68 = tpl.landmarks
-  const raw = (i: number): V3 => [T[i * 3], T[i * 3 + 1], T[i * 3 + 2]]
-  const mid = (...ps: V3[]): V3 => [0, 1, 2].map((k) => ps.reduce((s, p) => s + p[k], 0) / ps.length) as V3
   const origin = mid(raw(L68[48]), raw(L68[54]))
   const tp = (i: number): V3 => { const p = raw(i); return [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]] }
   const tplEye = [0, 1].map((e) => mid(...tpl.eyes[e].map(tp)))
@@ -354,6 +356,13 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const lip = new Map<number, number>()
   const lipRim: { v: number; upper: boolean }[] = []
   if (opts.mouth) {
+    // Bordas abertas da malha: arestas usadas por um triângulo só.
+    const openEdges = () => {
+      const all = new Set<string>()
+      for (let t = 0; t < edit.tri.length; t += 3) for (let k = 0; k < 3; k++) all.add(`${edit.tri[t + k]}_${edit.tri[t + ((k + 1) % 3)]}`)
+      return [...all].filter((e) => !all.has(e.split('_').reverse().join('_')))
+    }
+    const openBefore = new Set(openEdges())
     // Dobras e bolsas que o modelo já tenha atrás dos lábios tapariam a boca nova.
     const buried = (v: number) => {
       const [x, y, z] = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]
@@ -427,7 +436,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const anchored = new Set<number>()
       for (let v = 0; v < edit.count; v++) {
         const d = above(v)
-        if (!rim.has(v) && !(inSpan(P[v * 3]) && onLipBand(v) && d > 0 && d < 0.9)) anchored.add(find(v))
+        if (!rim.has(v) && !(inSpan(P[v * 3]) && onLipBand(v) && Math.abs(d) < 0.9)) anchored.add(find(v))
       }
       edit.removeTriangles((a, b, c) => {
         const free = [a, b, c].filter((v) => !rim.has(v))
@@ -449,6 +458,46 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       lip.set(v, 1)
       lip.set(t, -1)
       lipRim.push({ v, upper: true }, { v: t, upper: false })
+    }
+    // Bordas que a retirada de pele deixou (dobras, o que ficava atrás do outro lábio).
+    const inRim = new Set(lipRim.map((r) => r.v))
+    const fresh: [number, number][] = []
+    for (const e of openEdges()) {
+      if (openBefore.has(e)) continue
+      const [a, b] = e.split('_').map(Number)
+      if (inRim.has(a) || inRim.has(b) || !onLipBand(a) || !onLipBand(b) || !inSpan(P[a * 3]) || !inSpan(P[b * 3])) continue
+      fresh.push([a, b])
+    }
+    // A pele sai triângulo a triângulo, então essa borda fica em zigue-zague. Alisa ao longo dela
+    // mesma. Por posição, não por índice: malha com vértices duplicados não pode abrir.
+    {
+      const spot = (v: number) => `${Math.round(P[v * 3] * 1e4)},${Math.round(P[v * 3 + 1] * 1e4)},${Math.round(P[v * 3 + 2] * 1e4)}`
+      const next = new Map<string, Set<string>>()
+      for (const [a, b] of fresh) {
+        const [ka, kb] = [spot(a), spot(b)]
+        if (ka === kb) continue
+        for (const [x, y] of [[ka, kb], [kb, ka]]) { const l = next.get(x); if (l) l.add(y); else next.set(x, new Set([y])) }
+      }
+      const members = new Map<string, number[]>()
+      for (let v = 0; v < edit.count; v++) {
+        const k = spot(v)
+        if (!next.has(k)) continue
+        const l = members.get(k)
+        if (l) l.push(v); else members.set(k, [v])
+      }
+      const at = new Map<string, V3>()
+      for (const [k, l] of members) at.set(k, [P[l[0] * 3], P[l[0] * 3 + 1], P[l[0] * 3 + 2]])
+      for (let pass = 0; pass < 8; pass++) {
+        const moved = new Map<string, V3>()
+        for (const [k, near] of next) {
+          if (near.size !== 2) continue
+          const [a, b] = [...near].map((x) => at.get(x)!)
+          const c = at.get(k)!
+          moved.set(k, [0, 1, 2].map((i) => (a[i] + 2 * c[i] + b[i]) / 4) as V3)
+        }
+        for (const [k, q] of moved) at.set(k, q)
+      }
+      for (const [k, l] of members) for (const v of l) for (let c = 0; c < 3; c++) P[v * 3 + c] = at.get(k)![c]
     }
   }
 

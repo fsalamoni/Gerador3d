@@ -16,6 +16,11 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   montar de novo; a detecção automática não quebra nesses modelos; o esqueleto do .vrm volta a
   ter o tamanho da malha; olhos marcados no mesmo ponto dão aviso em vez de travar; bocas
   estreitas, cortes em malha com ossos e a reabertura do painel também foram acertados.
+- **Focinho:** em rosto com focinho a boca saía pelo queixo e os olhos ficavam tortos; agora a
+  frente do rosto vem da superfície e boca, dentes, língua, olhos e pálpebras ficam no lugar.
+  Testado só em focinho sintético de até um vão e meio dos olhos. Bico e boca que rasga o
+  focinho inteiro ainda não.
+- **Borda do lábio de cima mais lisa** com a boca aberta; sobram pontas pequenas nos cantos.
 - **Limites conhecidos** em `docs/AVATAR-AO-VIVO.md` ("Rosto real"). Rostos montados em
   versões anteriores são refeitos pela receita ao abrir.
 

@@ -22,6 +22,11 @@ export interface FaceLandmarks {
   browLeft?: V3
   browRight?: V3
   jaw?: V3
+  /**
+   * Para onde o rosto olha, quando se sabe. Sem isso a frente sai do plano olhos-boca, que num
+   * focinho comprido fica inclinado para baixo (a boca está bem à frente dos olhos).
+   */
+  forward?: V3
   /** Os 68 pontos detectados (ordem iBUG), quando houver: encaixe bem mais fiel. */
   points?: V3[]
 }
@@ -56,10 +61,20 @@ export function computeFaceFrame(lm: FaceLandmarks, centroid?: THREE.Vector3): F
   const mouthC = mouthL.clone().add(mouthR).multiplyScalar(0.5)
   const eyeMid = eyeL.clone().add(eyeR).multiplyScalar(0.5)
   const right = mouthR.clone().sub(mouthL).normalize()
-  const up = eyeMid.clone().sub(mouthC)
+  let up = eyeMid.clone().sub(mouthC)
   up.addScaledVector(right, -up.dot(right)).normalize()
-  const fwd = new THREE.Vector3().crossVectors(right, up).normalize()
+  let fwd = new THREE.Vector3().crossVectors(right, up).normalize()
   if (centroid && mouthC.clone().sub(centroid).dot(fwd) < 0) fwd.negate()
+  if (lm.forward) {
+    const hint = v(lm.forward)
+    hint.addScaledVector(right, -hint.dot(right))
+    // Só vale se for uma direção de verdade e não contradisser os olhos acima da boca.
+    if (hint.lengthSq() > 1e-12 && Number.isFinite(hint.lengthSq())) {
+      const side = fwd.dot(new THREE.Vector3().crossVectors(right, up)) < 0 ? -1 : 1
+      const upHint = new THREE.Vector3().crossVectors(hint.normalize(), right).multiplyScalar(side)
+      if (upHint.dot(up) > 0.2) { fwd = hint; up = upHint.normalize() }
+    }
+  }
   return {
     right, up, fwd, mouthC, eyeMid,
     mouthW: Math.max(1e-5, mouthL.distanceTo(mouthR)),
@@ -67,6 +82,75 @@ export function computeFaceFrame(lm: FaceLandmarks, centroid?: THREE.Vector3): F
     eyeW: Math.max(1e-5, eyeL.distanceTo(eyeR)),
     faceH: Math.max(1e-5, eyeMid.distanceTo(mouthC)),
   }
+}
+
+/**
+ * Para onde o rosto olha, pela própria superfície: a média das normais em volta dos olhos e da
+ * boca. Medido em 5 cabeças humanas e 4 com focinho, o resultado fica uns 9° abaixo da frente
+ * verdadeira e quase não muda com o comprimento do focinho nem com a densidade da malha. O plano olhos-boca só serve de frente em rosto chato; num focinho a boca fica bem à
+ * frente dos olhos e esse plano inclina para baixo, levando junto o corte dos lábios, os olhos
+ * e o interior da boca. Devolve `null` se não houver superfície suficiente para decidir.
+ */
+export function surfaceForward(geo: THREE.BufferGeometry, lm: FaceLandmarks): V3 | null {
+  const pos = geo.getAttribute('position')
+  if (!pos) return null
+  const plane = computeFaceFrame({ ...lm, forward: undefined }, meshCentroid(pos as THREE.BufferAttribute))
+  const reach = 0.5 * plane.eyeW
+  const sites = [v(lm.eyeLeft), v(lm.eyeRight), v(lm.upperLip).add(v(lm.lowerLip)).multiplyScalar(0.5)]
+  const sums = sites.map(() => new THREE.Vector3())
+  const idx = geo.index
+  const n = idx ? idx.count : pos.count
+  const [a, b, c, m, e1, e2] = [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector3())
+  for (let t = 0; t + 2 < n; t += 3) {
+    a.fromBufferAttribute(pos, idx ? idx.getX(t) : t)
+    b.fromBufferAttribute(pos, idx ? idx.getX(t + 1) : t + 1)
+    c.fromBufferAttribute(pos, idx ? idx.getX(t + 2) : t + 2)
+    m.copy(a).add(b).add(c).multiplyScalar(1 / 3)
+    for (let k = 0; k < sites.length; k++) {
+      const d2 = m.distanceToSquared(sites[k])
+      if (d2 > 6.25 * reach * reach) continue
+      // Produto vetorial = normal vezes o dobro da área: triângulo grande pesa mais. O peso cai
+      // suave com a distância: com corte seco, malha de poucos polígonos mudava a resposta em 10°.
+      sums[k].addScaledVector(e1.subVectors(b, a).cross(e2.subVectors(c, a)), Math.exp(-d2 / (reach * reach)))
+    }
+  }
+  const out = new THREE.Vector3()
+  for (let k = 0; k < sums.length; k++) {
+    if (sums[k].length() < 0.02 * reach * reach) continue // sem pele ali (órbita vazada, malha aberta)
+    // Malha com as faces viradas para dentro: quem decide o sentido é o plano olhos-boca.
+    if (sums[k].dot(plane.fwd) < 0) sums[k].negate()
+    out.addScaledVector(sums[k].normalize(), k === 2 ? 2 : 1)
+  }
+  out.addScaledVector(plane.right, -out.dot(plane.right))
+  if (!(out.length() > 0.5)) return null
+  out.normalize()
+  return [out.x, out.y, out.z]
+}
+
+/**
+ * A frente a usar num rosto, ou `undefined` quando vale o plano olhos-boca.
+ *
+ * Focinho: a boca fica bem à frente dos olhos, e o plano olhos-boca, que serve de frente num
+ * rosto chato, inclina para baixo e leva junto cortes, olhos e interior da boca. A superfície
+ * diz para onde o rosto olha (`surfaceForward`) com um desvio constante: em rosto humano ela
+ * fica 17° abaixo do plano (medido em 3 cabeças: 12°, 21° e 23°). Somado esse ângulo, as duas
+ * respostas coincidem em rosto chato, e aí vale o plano, como sempre valeu. Quando discordam
+ * por mais de 7°, é focinho, e vale a superfície.
+ */
+export function faceForward(geo: THREE.BufferGeometry, lm: FaceLandmarks): V3 | undefined {
+  if (lm.forward) return lm.forward
+  const seen = surfaceForward(geo, lm)
+  if (!seen) return undefined
+  const plane = computeFaceFrame(lm, meshCentroid(geo.getAttribute('position') as THREE.BufferAttribute))
+  const s = v(seen)
+  const side = plane.up.clone().addScaledVector(s, -plane.up.dot(s)).normalize()
+  const lift = (17 * Math.PI) / 180
+  s.multiplyScalar(Math.cos(lift)).addScaledVector(side, Math.sin(lift))
+  const t = Math.min(1, Math.max(0, ((plane.fwd.angleTo(s) * 180) / Math.PI - 7) / 5))
+  const w = t * t * (3 - 2 * t)
+  if (!(w > 0)) return undefined
+  const out = plane.fwd.clone().lerp(s, w).normalize()
+  return [out.x, out.y, out.z]
 }
 
 export function meshCentroid(pos: THREE.BufferAttribute): THREE.Vector3 {

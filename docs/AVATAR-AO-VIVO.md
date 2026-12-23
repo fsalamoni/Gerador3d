@@ -125,6 +125,19 @@ criaturas o detector não acha rosto: o usuário marca 4 pontos (os dois olhos e
 da boca; o meio dos lábios sai deles e pode ser corrigido; sobrancelhas e queixo são
 opcionais) e escolhe a espécie (dentes e pupila mudam com ela).
 
+**Focinho.** O referencial do rosto tirava a frente do plano olhos-boca. Num focinho a boca
+fica bem à frente dos olhos, o plano inclina para baixo (23° com focinho de meio vão dos
+olhos, 33° com um vão, 41° com um vão e meio) e cortes, olhos e interior da boca iam junto:
+com um vão o interior da boca saía pelo queixo. Agora `faceForward` (`face-frame.ts`) pergunta
+à superfície para onde o rosto olha (normais em volta dos olhos e dos lábios) e soma 17°, que
+é o desvio dela para o plano em rosto humano (medido em 3 cabeças: 12°, 21° e 23°). Se as duas
+respostas ficam a menos de 7°, vale o plano, e rosto humano monta igual a antes (mesma
+contagem de vértices nas 5 cabeças de teste). Acima de 12° vale a superfície. O meio dos
+lábios estimado dos 4 pontos usa a mesma frente. Testado só com focinho sintético (a cabeça
+humana esticada para a frente), em malha densa, em malha de poucos polígonos e com 9 pontos
+manuais; falta um modelo real de animal com boa malha. O cabelo (`hair-anatomy.ts`) ainda usa
+o plano.
+
 Achar os pontos de criaturas sozinho, só pelo relevo do modelo, foi tentado e descartado
 (dez/2026): o par de cavidades simétricas mais forte ora é o olho, ora o encontro da orelha
 com a cabeça; o sulco horizontal mais forte ora é a boca, ora a dobra acima do nariz ou o
@@ -156,16 +169,19 @@ corpo inteiro: gravar o `.vrm` com acessores esparsos reduziria o arquivo nessa 
   pendurada no lábio de cima com a boca aberta foi resolvida. Ela era o topo do lábio de baixo,
   que passa por trás do de cima; depois do corte ficava solta do resto do rosto, e agora todo
   pedaço acima do corte sem ligação com o rosto é retirado (a ligação conta por posição, senão
-  malhas com vértices duplicados, como a Suzanne, perdiam pele boa). De perto a borda do lábio
-  de cima ainda sai serrilhada, com pontas do forro da boca aparecendo: o corte continua sendo
+  malhas com vértices duplicados, como a Suzanne, perdiam pele boa). A borda nova que essa retirada
+  deixa é alisada (8 passadas ao longo da borda). De perto ainda sobram pontas pequenas do forro
+  da boca nos cantos: o corte continua sendo
   uma linha vista de frente, não a silhueta em 3D.
 - A língua para fora atravessa os dentes de baixo (o MediaPipe não emite esse sinal).
 - Focinho fino (Suzanne) com lábios estimados: um ponto do interior da boca pode aparecer
   por trás, visto de 3/4.
 - Intensidade perto de 2 exagera: a boca aberta pode mostrar pele por dentro e a bochecha
   fica ondulada.
-- Criaturas dependem dos 4 pontos manuais; bicos, focinhos muito longos e modelos com
-  esqueleto (SkinnedMesh) não foram testados.
+- Criaturas dependem dos 4 pontos manuais. Focinho só foi testado sintético, até um vão e meio
+  dos olhos. Boca que rasga o focinho até perto do olho (cão, jacaré) e bico pedem outro modelo
+  de boca (dobradiça da mandíbula) e não foram feitos. Modelos com esqueleto (SkinnedMesh) não
+  foram testados.
 - Não testado: personagem gerado pelo próprio app com textura, OBS real, Windows, webcam real.
 
 **Comparação com o estado da arte (pesquisa de dez/2026).** Os métodos mais novos são redes
