@@ -3,6 +3,25 @@
 Estas diretrizes foram fixadas pelo dono do projeto e **valem para toda tarefa**,
 sem precisar repetir. Em caso de conflito, priorize-as.
 
+## Finalidade (a régua de toda decisão)
+Substituir a imagem do Flavio pela do personagem 3D que ele criar, **em tempo real,
+em transmissão de vídeo**, com movimentação facial completa e expressões. Gerar, riggar
+e exportar são meios; o produto é o personagem se mexendo na transmissão.
+
+**Antes de planejar ou mexer no caminho ao vivo, ler `docs/AVATAR-AO-VIVO.md`**: metas
+M1–M7, defeitos conhecidos, ordem das etapas e critério de pronto. Ao corrigir um
+defeito ou concluir uma etapa, atualizar esse documento no mesmo PR.
+
+## Regras do tempo real (propostas em 2026-12-22; valem com o aceite do dono no PR)
+- **O que se monta é o que se transmite.** Toda mudança visual tem de aparecer igual no
+  Studio e em `/obs`. O OBS usa outro navegador: `localStorage` e `blob:` não chegam lá.
+- **Nada pesado por quadro.** Sem alocar objetos, recalcular geometria ou chamar a rede
+  dentro do laço de captura/render. Suavização não pode depender da taxa de quadros.
+- **A imagem real nunca aparece na saída.** Em falha de câmera ou rastreio, mostrar o
+  personagem em repouso.
+- **Rastreio local.** Nenhum quadro da câmera sai do computador.
+- **Só declarar ganho de fluidez ou latência com medição antes e depois.**
+
 ## Filosofia central
 - **Criar geometria, não deformar.** O objetivo é *fabricar* a anatomia que falta
   (interior da boca, dentes, língua, globos oculares, pálpebras, etc.), não apenas
@@ -33,16 +52,24 @@ sem precisar repetir. Em caso de conflito, priorize-as.
 - Frontend em `frontend/` (Vite + React + three.js). Build/typecheck: `npm run build`
   (roda `tsc --noEmit && vite build`). Sem vitest — usar smoke test via esbuild quando
   precisar exercitar lógica de geometria em Node.
-- Rig facial: `frontend/src/lib/procedural-face-rig.ts` (morphs ARKit + `computeFaceFrame`),
-  `frontend/src/lib/mouth-interior.ts` (interior da boca: cavidade+dentes+língua),
-  `frontend/src/lib/eye-anatomy.ts` (olhos: globo+íris+pupila+pálpebras que fecham via
+- Rig facial: `frontend/src/lib/face-rig.ts` (ajusta a cabeça de referência ICT-FaceKit ao
+  personagem, corta lábios e pálpebras, transfere os 52 morphs ARKit e fabrica interior da boca
+  e globos oculares), com `face-frame.ts` (`computeFaceFrame`), `face-warp.ts`, `face-mesh-cut.ts`,
+  `face-template.ts` e `face-landmark-detect.ts` (pálpebras fecham via
   `eyeBlinkLeft/Right`). Geometria nova segue esse padrão: construir no referencial da face
   (`computeFaceFrame`), adicionar como filho da malha do rosto, com morphs ARKit nomeados
   (dirigidos ao vivo por `applyFaceToGlbMorphs`; preview varre a subárvore do rosto).
 - Convenção ARKit com `Left`/`Right` (não `_L`/`_R`) no nosso código, pois é o que o driver
   ao vivo e o exportador usam.
-- Versão do app em `desktop/package.json`. Release desktop dispara por push na `main`
-  (ou tag `desktop-v*`) — **publicar só com autorização explícita do dono**.
+- Caminho ao vivo: `useFaceTracking.ts` → `face-tracking.ts` (MediaPipe) →
+  `face-smoothing.ts` (One-Euro + calibração) → `AvatarCanvas.tsx` / `avatar-mapping.ts`
+  → `ObsView.tsx` (`/obs`). Tudo que o Studio acrescenta ao modelo passa por
+  `avatar-recipe.ts`: campo novo na aparência entra na receita, senão não chega ao OBS. O Kalidokit está no `package.json`, mas não é usado.
+- Versão do app em `desktop/package.json`. **Todo push na `main` publica o site**
+  (Firebase), e gera também o instalador se tocar em `desktop/`, `frontend/`,
+  `worker-rigging/` ou `worker-3dgen/`. Tag `desktop-v*` também gera o instalador.
+  **Mesclar ou publicar só com autorização explícita do dono.**
+- Testes Python são scripts, não pytest: `python <pasta>/tests/test_*.py`, um por vez.
 - Desenvolvimento no branch indicado pela tarefa; **nunca** publicar/empurrar para `main`
   sem autorização explícita.
 

@@ -2,7 +2,7 @@
  * StudioPage — live, in-browser avatar driven by the webcam (MediaPipe →
  * AvatarCanvas), with an avatar source selector and an OBS-capture link.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   Camera,
@@ -17,9 +17,18 @@ import {
 import { useTranslation } from 'react-i18next'
 import AvatarCanvas, { type AvatarCanvasHandle } from '../components/AvatarCanvas'
 import FaceRigPanel from '../components/FaceRigPanel'
+import ModelHeadPanel, { CreatureTint } from '../components/ModelHeadPanel'
 import { useFaceTracking } from '../hooks/useFaceTracking'
 import { subscribeJobs } from '../lib/jobs-store'
+import { obsPath } from '../lib/avatar-recipe'
+import { upload3DModel } from '../lib/upload-service'
+import { IS_LOCAL } from '../lib/runtime'
 import type { GenerationJob } from '../lib/firestore-types'
+
+/** Gerado por scripts/build-model-head.py; arquivo do próprio app, então o /obs também o abre. */
+const MODEL_HEAD = '/models/rosto-modelo.glb'
+// Criaturas esculpidas do zero (scripts/build-creature-heads.py): o rig de focinho monta ao abrir.
+const CREATURES = [['Lobo', '/models/lobo.glb'], ['Dragão', '/models/dragao.glb'], ['Onça', '/models/onca.glb'], ['Águia', '/models/ave.glb']]
 
 type Source =
   | { kind: 'none' }
@@ -78,7 +87,18 @@ export default function StudioPage() {
   // Track the last object URL we created from an uploaded .vrm so we can revoke
   // it (uploaded VRMs are tens of MB — without this each upload leaks until reload).
   const lastBlobUrlRef = useRef<string | null>(null)
-  function onPickVrm(file: File) {
+  async function onPickVrm(file: File) {
+    // No desktop o arquivo vai para a biblioteca: um blob: só existe nesta janela,
+    // então o OBS não conseguiria abri-lo e a configuração se perderia ao fechar.
+    if (IS_LOCAL) {
+      try {
+        const stored = (await upload3DModel(file)).outputs?.vrmUrl
+        if (stored) {
+          setSource({ kind: 'vrm', url: stored, label: file.name })
+          return
+        }
+      } catch { /* motor indisponível: usa só nesta sessão */ }
+    }
     if (lastBlobUrlRef.current) URL.revokeObjectURL(lastBlobUrlRef.current)
     const url = URL.createObjectURL(file)
     lastBlobUrlRef.current = url
@@ -86,11 +106,10 @@ export default function StudioPage() {
   }
   useEffect(() => () => { if (lastBlobUrlRef.current) URL.revokeObjectURL(lastBlobUrlRef.current) }, [])
 
-  const obsUrl = useMemo(() => {
-    if (source.kind === 'none') return '/obs'
-    const params = new URLSearchParams({ model: source.url, kind: source.kind })
-    return `/obs?${params.toString()}`
-  }, [source])
+  // rigMode entra na conta porque sair do painel é quando a receita acabou de mudar.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const [edits, setEdits] = useState(0) // o link do OBS carrega a receita: refaz a cada ajuste
+  const obsUrl = useMemo(() => obsPath(source.kind === 'none' ? null : source), [source, rigMode, edits])
 
   const running = status === 'running'
 
@@ -238,6 +257,26 @@ export default function StudioPage() {
                 label={t('studio.sourceNone')}
                 onClick={() => setSource({ kind: 'none' })}
               />
+              {/* Cabeça humana do ICT-FaceKit, com as expressões de fábrica: não passa pelo rig. */}
+              <SourceButton
+                active={source.kind === 'glb' && source.url === MODEL_HEAD}
+                label="Rosto humano modelo"
+                onClick={() => setSource({ kind: 'glb', url: MODEL_HEAD, label: 'Rosto humano modelo' })}
+              />
+              {source.kind === 'glb' && source.url === MODEL_HEAD && (
+                <ModelHeadPanel avatar={avatarRef} modelUrl={MODEL_HEAD} onChange={() => setEdits((n) => n + 1)} />
+              )}
+              {CREATURES.map(([label, url]) => (
+                <Fragment key={url}>
+                  <SourceButton
+                    label={label} active={source.kind === 'glb' && source.url === url}
+                    onClick={() => setSource({ kind: 'glb', url, label })}
+                  />
+                  {source.kind === 'glb' && source.url === url && (
+                    <CreatureTint avatar={avatarRef} modelUrl={url} onChange={() => setEdits((n) => n + 1)} />
+                  )}
+                </Fragment>
+              ))}
 
               <button
                 type="button"
@@ -258,7 +297,7 @@ export default function StudioPage() {
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0]
-                  if (file) onPickVrm(file)
+                  if (file) void onPickVrm(file)
                 }}
               />
 

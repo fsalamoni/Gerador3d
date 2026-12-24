@@ -83,7 +83,9 @@ export function applyHeadPose(vrm: VRM, matrix: number[] | null, lerp: number): 
 
   // Webcam image is mirrored → flip yaw and roll. Dampen the magnitudes so the
   // avatar's head movement reads naturally. No per-frame allocation.
-  _target.setFromEuler(_targetEuler.set(_euler.x * 0.6, -_euler.y * 0.6, -_euler.z * 0.6, 'YXZ'))
+  // VRM 0.x olha para −Z no próprio espaço: ali pitch e roll têm o sinal oposto.
+  const s = vrm.meta?.metaVersion === '0' ? -0.6 : 0.6
+  _target.setFromEuler(_targetEuler.set(_euler.x * s, -_euler.y * 0.6, -_euler.z * s, 'YXZ'))
 
   if (head) head.quaternion.slerp(_headTmp.slerpQuaternions(_identity, _target, 0.7), lerp)
   if (neck) neck.quaternion.slerp(_neckTmp.slerpQuaternions(_identity, _target, 0.3), lerp)
@@ -115,7 +117,8 @@ export function applyFaceToGlbMorphs(
       // são tocados; do contrário os zeraríamos, brigando com o expressionManager.
       if (!(name in bs)) continue
       const idx = dict[name]
-      const target = clamp01(bs[name])
+      // mouthClose junta os lábios COM a mandíbula aberta: acima dela, um lábio atravessa o outro.
+      const target = clamp01(name === 'mouthClose' ? Math.min(bs[name], bs.jawOpen ?? 0) : bs[name])
       const cur = inf[idx] ?? 0
       inf[idx] = cur + (target - cur) * lerp
       if (target > 0) drove = true

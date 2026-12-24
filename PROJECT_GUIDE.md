@@ -1,7 +1,7 @@
 # Gerador3D — Guia do Projeto
 
 ## O que é
-Plataforma web completa para criar, importar, visualizar, fazer rigging e animar avatares 3D com face tracking via webcam. Feita para RPG em mesas virtuais (VTT) via OBS.
+Plataforma web completa para criar, importar, visualizar, fazer rigging e animar avatares 3D com face tracking via webcam. A finalidade é substituir a imagem do usuário pela do personagem dele, em tempo real, em transmissão de vídeo via OBS (lives, videochamadas, RPG em mesas virtuais). Metas e plano: `docs/AVATAR-AO-VIVO.md`.
 
 ## Stack
 - **Frontend:** React 18 + Vite + TypeScript + TailwindCSS + Three.js

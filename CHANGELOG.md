@@ -2,6 +2,117 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.6.0 — 2026-12-22 (rosto real)
+
+- **A boca abre de verdade:** os lábios são cortados na malha do personagem e por dentro há
+  gengivas, dentes, língua e cavidade. As pálpebras também são cortadas e fecham sobre um globo
+  ocular com íris e pupila que acompanham o olhar.
+- **52 expressões** (antes 44), transferidas de uma cabeça de referência aberta (ICT-FaceKit,
+  USC, MIT) na proporção do rosto do personagem: sorriso, bico, bochecha, sobrancelhas, olhar.
+- **Modelo importado deitado ou de costas:** o botão automático acha o rosto mesmo assim e o
+  personagem aparece de pé e de frente, no Studio e no OBS.
+- **Personagem de corpo inteiro com esqueleto e várias peças** (Mixamo, Ready Player Me): o botão
+  automático acha a peça do rosto, monta e enquadra na cabeça.
+- **Gerador 3D:** o Hunyuan3D-2mini passa a instalar de verdade (faltava uma biblioteca e o app
+  caía para o TripoSR sem avisar; agora avisa na tela), recorta o fundo da foto e limpa a malha; o
+  TripoSR deixa de sair deitado, do avesso e cinza (eixos trocados no substituto do marching cubes).
+  Conferido no PC do dono com cópias de teste; o código do repositório ainda não rodou em placa.
+- **Pontos do rosto detectados sozinhos** em humanos e humanoides. Em animais e criaturas
+  bastam 4 cliques (olhos e cantos da boca), com dentes e pupila por espécie.
+- **Revisão independente do código, 8 correções:** bocas muito mais largas que a humana não
+  ficam mais com degrau nos lábios; modelos que já tinham morphs não os perdem nem duplicam ao
+  montar de novo; a detecção automática não quebra nesses modelos; o esqueleto do .vrm volta a
+  ter o tamanho da malha; olhos marcados no mesmo ponto dão aviso em vez de travar; bocas
+  estreitas, cortes em malha com ossos e a reabertura do painel também foram acertados.
+- **Focinho:** em rosto com focinho a boca saía pelo queixo e os olhos ficavam tortos; agora a
+  frente do rosto vem da superfície e boca, dentes, língua, olhos e pálpebras ficam no lugar.
+  Testado só em focinho sintético de até um vão e meio dos olhos. Bico e boca que rasga o
+  focinho inteiro ainda não.
+- **Modelos pesados montam:** os modelos importados (de 277 mil a 1 milhão de vértices) eram
+  recusados por serem densos demais. Agora a malha é reduzida para cerca de 100 mil vértices
+  antes do rig (meshoptimizer, MIT).
+- **Olho na medida do personagem:** em rosto realista de olhos abertos o olho montado saía
+  arregalado; agora a abertura segue as pálpebras do próprio personagem, e a cor da íris vem
+  da textura dele quando nenhuma foi escolhida.
+- **Criatura de focinho comprido** (testado num kobold): a mandíbula abre em dobradiça pela
+  linha da boca esculpida, com céu da boca, dentes e língua por dentro, e uma pálpebra fabricada
+  fecha sobre o olho esculpido, que também olha para os lados (até 20°). São 36 expressões e
+  só há pálpebra de cima. Bastam os 4 cliques (olhos e cantos da boca): a ponta do focinho e a
+  linha da boca são achadas sozinhas.
+- **Borda do lábio de cima mais lisa** com a boca aberta; sobram pontas pequenas nos cantos.
+- **Correções de uma revisão do código novo:** malha sem índice passa a ser reduzida; remontar
+  não reduz de novo; sem WebAssembly a redução é pulada em vez de travar; expressões que o
+  modelo já tinha mantêm o nome; a cor da íris não muda com o tingimento da pele; no focinho
+  comprido, desligar boca ou olhos não troca mais o tipo de rig, e um clique de olho fora do
+  globo dá aviso.
+- **Modelo que olha de lado vira para a câmera** depois de montar o rosto, no Studio e em
+  `/obs` (visto no kobold: de frente e com a cabeça inteira no quadro).
+- **Focinho: o interior da boca acompanha o beiço e o canto**, não só a mandíbula. Antes,
+  sorrindo de boca fechada, a casca de dentro aparecia por fora. O chão da boca logo atrás do
+  beiço ficou escuro (era um risco vermelho no sorriso).
+- **Focinho: pálpebra de baixo.** O olho fecha com as duas pálpebras, como num réptil ou
+  mamífero, em vez de só a de cima.
+- **Olho fabricado mais natural:** branco sombreado, pupila menor, íris com fibras e borda
+  escura.
+- **Rosto humano modelo:** novo botão no Studio. É a cabeça humana do ICT-FaceKit (USC, MIT)
+  com as 51 expressões de fábrica, dentes, língua e olhos; funciona na hora, sem montar nada, no
+  Studio e no OBS. Pele com relevo de poros, cílios e cabelo curto.
+- **Rosto modelo de perto:** o rosto ganhou textura própria (lábios com vincos, sobrancelha em
+  pelos, linha dos cílios, sardas, brilho por região), sombra nas reentrâncias (narinas, orelhas,
+  canto dos olhos), olho com íris em fibras, veias, brilho úmido e a sombra da pálpebra, e a luz
+  acompanha cada expressão. Tudo pintado pelo script, sem foto: de perto ainda não é pele filmada.
+  A sobrancelha segue a cor do cabelo, o cabelo é feito de mechas e orelha e nariz ganham tom quente.
+- **Criaturas prontas no Studio: Lobo, Dragão, Onça e Águia.** Cabeças esculpidas do zero por script
+  (`scripts/build-creature-heads.py`; não achei modelo de licença livre que se possa redistribuir).
+  Abrem já montadas, sem clique: mandíbula de dobradiça, dentes, língua e pálpebras, iguais no `/obs`.
+  Levam relevo fino por mapa de normais (pelo, escamas, penas) e olhos com íris de fibras e brilho; a
+  onça ganhou boca de gato e o lobo, focinho e dentes de lobo. Tom da pelagem ajustável no Studio.
+  Continuam esculturas estilizadas, não bicho realista. No rosto humano entram chifres,
+  orelhas no alto e a raça Tiefling.
+- **Correção:** a cor da pele das raças não chegava ao rosto (só ao pescoço) desde o cabelo em camadas.
+- **Luz de estúdio para todos os personagens:** ambiente refletido (olhos, dentes e escamas
+  ganham reflexo), luz principal de lado, contraluz e tom de imagem neutro, iguais no Studio e
+  no OBS. Custa mais por quadro: medido só em desenho por software, de 1,2 a 2,2 vezes o tempo.
+- **Raças prontas:** no painel do rosto modelo, botões Humano, Elfo, Orc e Goblin, e 8 traços de
+  criatura para misturar (orelhas pontudas e grandes, arcada da testa, mandíbula para a frente,
+  presas, nariz chato, nariz comprido, focinho curto). Tudo com as mesmas expressões, dentes e
+  olhos do humano. Animal de focinho de verdade ainda é pelo caminho de importar e montar.
+- **Medidor no OBS:** acrescente `&fps=1` ao link do `/obs` para ver os quadros por segundo.
+- **Construtor de rosto:** sob o rosto modelo, "Sortear rosto", 16 controles com nome (largura do
+  rosto, mandíbula, queixo, nariz, boca, lábios, olhos, testa, pescoço), cor da pele, dos olhos e
+  do cabelo. Depois de mexer, copie o link do OBS de novo (o rosto viaja no link).
+- **Focinho: a boca abre inteira sempre.** Dependendo de meio milímetro no clique do canto da
+  boca, o interior (céu da boca, dentes, língua) cobria só um pedaço da boca. Corrigido; a
+  beirada do interior ficou mais escura para o sorriso de boca fechada não mostrar risco vermelho.
+- **Cor da íris do personagem:** com o rosto detectado, a íris fabricada pega a cor pintada na
+  textura (lida nos pontos de íris do detector). No busto de teste saía cinza; agora sai o
+  azul-acinzentado do original.
+- **Espécie "Ave (bico)"**: no focinho comprido, mandíbula rígida sem dentes nem beiço.
+  Testada numa cabeça de ave feita do zero (`scripts/build-test-bird.py`), não em ave de verdade.
+  O teste corrigiu o interior que saía por baixo de mandíbula fina e um degrau no pescoço ao abrir.
+- **Montagem automática sem rosto reconhecido** não monta mais no chute: mostra os pontos,
+  avisa e espera a conferência. Bolinhas dos pontos com metade do tamanho.
+- **Focinho: a boca fica na boca de verdade.** A linha do corte agora segue o vinco entre os
+  dois beiços; antes subia para cima da boca na ponta do focinho. Beiço e canto andam menos,
+  e a boca fechada não abre mais uma faixa escura ao sorrir.
+- **Bolinhas dos pontos giram junto** quando o modelo vira para a câmera. Íris fabricada menor
+  (proporção humana).
+- **Limites conhecidos** em `docs/AVATAR-AO-VIVO.md` ("Rosto real"). Rostos montados em
+  versões anteriores são refeitos pela receita ao abrir.
+
+## 0.5.5 — 2026-12-22 (o que se monta é o que se transmite)
+
+- **O avatar montado no Studio aparece igual no OBS:** expressões, boca, olhos, cabelo,
+  espécie, intensidade e cores ficam salvos ao lado do modelo e sobrevivem a fechar o
+  painel e o app. Antes, fechar o painel apagava boca e olhos, e no OBS não vinha nada.
+- **`.vrm` exportado volta a funcionar:** saía sem geometria e de costas. Arquivos `.vrm`
+  exportados em versões anteriores estão vazios e precisam ser exportados de novo.
+- **Endereço fixo para o OBS** (porta 8765, com alternativa se estiver ocupada).
+- **"Intensidade das expressões"** agora muda o rosto na tela.
+- **VRM:** a cabeça inclina para o lado certo (0.x) e modelos 1.0 abrem de frente.
+- **`.vrm` enviado no Estúdio** passa a ser guardado na Biblioteca (desktop), para o OBS vê-lo.
+- **Segurança:** o motor local recusa pedidos vindos de outros sites.
+
 ## 0.5.4 — 2026-06-24 (6ª auditoria: rig Blender, worker web, segurança Electron)
 
 Auditadas duas áreas nunca cobertas: o código Blender do rig e o processo Electron.

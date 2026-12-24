@@ -6,6 +6,9 @@
 > humano primeiro/criaturas depois, honestidade técnica (licenças, hardware, o que
 > é aproximação). Local-first (GPU baixável) sempre que possível.
 > Data: 2026-06-22.
+>
+> **Prioridade:** a ordem geral do projeto está em `AVATAR-AO-VIVO.md`. Este documento
+> detalha a parte de geração 3D, rigging e edição.
 
 ---
 
@@ -17,10 +20,9 @@
 - Provedores cloud por BYOK (Meshy, Tripo) via Firebase Functions.
 
 **Rigging — só FACIAL hoje:**
-- `procedural-face-rig.ts`: 44 morphs ARKit gerados a partir de landmarks colocados
-  pelo usuário (funciona em qualquer topologia — humano e criatura).
-- `mouth-interior.ts` (cavidade+dentes+língua) e `eye-anatomy.ts` (globo+íris+pálpebras
-  que fecham). `worker-rigging/` (Blender) transfere blendshapes e exporta `.vrm`.
+- `face-rig.ts`: 52 morphs ARKit transferidos do ICT-FaceKit para qualquer topologia, com
+  lábios e pálpebras cortados na malha, gengivas, dentes, língua, cavidade e globos oculares
+  fabricados. Pontos detectados sozinhos em humanos; 9 pontos manuais em criaturas. `worker-rigging/` (Blender) transfere blendshapes e exporta `.vrm`.
 - MediaPipe FaceLandmarker para captura ao vivo (52 blendshapes ARKit).
 
 **Export:** GLB (completo, re-importável) + VRM (busto: 17 ossos, malha presa à cabeça).

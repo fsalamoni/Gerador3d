@@ -1,7 +1,7 @@
 /**
  * avatar-export — bake a rigged, downloadable avatar from the live studio mesh.
  *
- * The procedural rig ({@link buildProceduralMorphs}) gives a mesh ARKit-named
+ * The procedural rig (`face-rig.ts`) gives a mesh ARKit-named
  * morph targets that work live in the Studio/OBS. This module turns that into a
  * portable FILE so the same expressions travel to VSeeFace / VTube Studio:
  *
@@ -18,6 +18,9 @@ import * as THREE from 'three'
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
 import { OBJExporter } from 'three/examples/jsm/exporters/OBJExporter.js'
 import { USDZExporter } from 'three/examples/jsm/exporters/USDZExporter.js'
+
+/** Nome da malha principal nos .vrm exportados daqui. */
+export const EXPORTED_MESH_NAME = 'GR3D_Avatar'
 
 const enc = new TextEncoder()
 const dec = new TextDecoder()
@@ -72,12 +75,28 @@ const BONES: { name: string; y: number; x?: number; parent: string | null }[] = 
   { name: 'rightFoot', y: 0.04, x: -0.06, parent: 'rightLowerLeg' },
 ]
 
+/** Gira a geometria 180° em Y, morphs inclusive. O VRM 0.x olha para −Z e as nossas
+ * malhas para +Z; sem isto o personagem abre de costas. */
+function turnAround(geo: THREE.BufferGeometry): void {
+  const { position, normal, tangent } = geo.attributes
+  const morphs = [geo.morphAttributes.position, geo.morphAttributes.normal].flatMap((a) => a ?? [])
+  for (const a of [position, normal, tangent, ...morphs]) {
+    if (!a) continue
+    for (let i = 0; i < a.count; i++) {
+      a.setX(i, -a.getX(i))
+      a.setZ(i, -a.getZ(i))
+    }
+  }
+  geo.computeBoundingBox()
+}
+
 /** Build a SkinnedMesh (mesh skinned 100% to `head`) + humanoid skeleton.
  * Exported for tests; not part of the stable API. */
-export function buildSkinned(mesh: THREE.Mesh): { scene: THREE.Object3D; skinned: THREE.SkinnedMesh } {
+export function buildSkinned(mesh: THREE.Mesh, facesBack = false): { scene: THREE.Object3D; skinned: THREE.SkinnedMesh } {
   const geo = (mesh.geometry as THREE.BufferGeometry).clone()
-  geo.computeBoundingBox()
-  const bb = geo.boundingBox!
+  if (!facesBack) turnAround(geo)
+  // Só as posições: a caixa do three soma os 52 morphs e deixaria o esqueleto bem maior que a malha.
+  const bb = new THREE.Box3().setFromBufferAttribute(geo.getAttribute('position') as THREE.BufferAttribute)
   const min = bb.min
   const size = new THREE.Vector3()
   bb.getSize(size)
@@ -91,7 +110,7 @@ export function buildSkinned(mesh: THREE.Mesh): { scene: THREE.Object3D; skinned
   for (const b of BONES) {
     const bone = new THREE.Bone()
     bone.name = b.name
-    const wp = new THREE.Vector3(cx + (b.x ?? 0) * h, min.y + b.y * h, cz)
+    const wp = new THREE.Vector3(cx - (b.x ?? 0) * h, min.y + b.y * h, cz)
     world[b.name] = wp
     if (b.parent) {
       bones[b.parent].add(bone)
@@ -123,7 +142,7 @@ export function buildSkinned(mesh: THREE.Mesh): { scene: THREE.Object3D; skinned
 
   const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
   const skinned = new THREE.SkinnedMesh(geo, (mat as THREE.Material) ?? new THREE.MeshStandardMaterial())
-  skinned.name = 'GR3D_Avatar'
+  skinned.name = EXPORTED_MESH_NAME
   if (mesh.morphTargetDictionary) skinned.morphTargetDictionary = { ...mesh.morphTargetDictionary }
   if (mesh.morphTargetInfluences) skinned.morphTargetInfluences = mesh.morphTargetInfluences.slice()
 
@@ -152,6 +171,7 @@ export function buildSkinned(mesh: THREE.Mesh): { scene: THREE.Object3D; skinned
       const g = m.isMesh ? (m.geometry as THREE.BufferGeometry) : undefined
       if (!g?.getAttribute('position')) return
       const cg = g.clone()
+      if (!facesBack) turnAround(cg)
       cg.translate(-headPos.x, -headPos.y, -headPos.z)
       if (m.morphTargetDictionary) {
         cg.userData.targetNames = Object.keys(m.morphTargetDictionary).sort(
@@ -201,9 +221,10 @@ const VRM_GROUPS: { name: string; preset: string; morphs: string[] }[] = [
 /**
  * Bake a VRM 0.0 (.glb + VRM extension) from a mesh that already carries ARKit
  * morphs. Returns the .vrm bytes. All-in-browser, single coordinate space.
+ * `facesBack`: the mesh already looks at −Z (it came from a VRM 0.x).
  */
-export async function exportVrm(mesh: THREE.Mesh, meta: VrmMeta = {}): Promise<ArrayBuffer> {
-  const { scene } = buildSkinned(mesh)
+export async function exportVrm(mesh: THREE.Mesh, meta: VrmMeta = {}, facesBack = false): Promise<ArrayBuffer> {
+  const { scene } = buildSkinned(mesh, facesBack)
   const glb = await exportGlb(scene)
   return injectVrm0(glb, meta)
 }
@@ -248,7 +269,7 @@ function injectVrm0(glb: ArrayBuffer, meta: VrmMeta): ArrayBuffer {
   json.extensionsUsed = Array.from(new Set([...(json.extensionsUsed ?? []), 'VRM']))
   json.extensions = json.extensions ?? {}
   json.extensions.VRM = {
-    exporterVersion: 'Gerador3D-0.4',
+    exporterVersion: 'Gerador3D-0.6',
     specVersion: '0.0',
     meta: {
       title: meta.title || 'Gerador3D Avatar',
@@ -286,7 +307,7 @@ interface Gltf {
 
 function parseGlb(buf: ArrayBuffer): { json: Gltf; bin: Uint8Array } {
   const dv = new DataView(buf)
-  const length = dv.getUint32(12, true)
+  const length = dv.getUint32(8, true) // tamanho do arquivo (o byte 12 é o do 1º bloco)
   let offset = 12
   let json: Gltf | null = null
   let bin = new Uint8Array(0)

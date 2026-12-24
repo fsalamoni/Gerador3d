@@ -2,7 +2,10 @@
 
 Plataforma para criar **avatares 3D** a partir de texto ou imagem, fazer o
 **rigging facial e corporal** e **animar o avatar em tempo real pela webcam**,
-pronto para uso em RPG em mesas virtuais (VTT) via **OBS**.
+para que o personagem substitua a sua imagem em transmissões de vídeo via **OBS**
+(lives, videochamadas e RPG em mesas virtuais).
+
+Metas, estado atual e plano: [`docs/AVATAR-AO-VIVO.md`](docs/AVATAR-AO-VIVO.md).
 
 > Platform to create **3D avatars** from text or image, **rig** face and body,
 > and **animate the avatar in real time from the webcam**, ready for tabletop
@@ -22,7 +25,7 @@ A plataforma foi construída do zero, utilizando uma arquitetura moderna e escal
 
 - **👤 Estúdio de Avatar**:
   - Visualizador de modelos 3D (`.glb`, `.vrm`) com controles de câmera.
-  - **Animação facial em tempo real** via webcam, utilizando MediaPipe para detecção de face e Kalidokit para rigging.
+  - **Animação facial em tempo real** via webcam, utilizando MediaPipe para captura e mapeamento próprio para os morphs ARKit e expressões VRM.
   - Interface preparada para captura de tela com fundo transparente, ideal para streaming em softwares como OBS.
 
 - **⚙️ Gerenciamento e Administração**:
@@ -63,7 +66,7 @@ provedores de IA** (BYOK) e escolhe os **modelos** por tarefa.
 | Arquivos | Firebase Storage |
 | Proxy de geração 3D | Firebase Cloud Functions (Node 22, 2ª geração) |
 | 3D no browser | three.js · @pixiv/three-vrm |
-| Captura facial | MediaPipe FaceLandmarker · Kalidokit |
+| Captura facial | MediaPipe FaceLandmarker |
 | i18n | react-i18next |
 
 A geração 3D usa um **Cloud Function como proxy** (resolve CORS, jobs assíncronos

@@ -1,0 +1,734 @@
+/**
+ * Rig de focinho: boca de animal ou réptil, que rasga o focinho dos dois lados e abre pela
+ * mandíbula, como uma dobradiça. A cabeça humana de referência (face-rig.ts) não serve aqui:
+ * ela tem lábios que se afastam num rosto chato, e esticada sobre um focinho põe boca e olhos
+ * no lugar errado.
+ *
+ * O que se fabrica: o corte ao longo da linha da boca (de um canto, em volta da ponta do
+ * focinho, até o outro canto), o céu da boca, o assoalho, os dentes de cima e de baixo e a
+ * língua. A mandíbula e tudo o que vai nela giram em volta da linha que liga os dois cantos.
+ *
+ * Referencial do focinho, em larguras de boca: x para a direita, y para cima, z do meio dos
+ * cantos para a ponta do focinho. O plano da boca é y = 0.
+ */
+import * as THREE from 'three'
+import { EditMesh } from './face-mesh-cut'
+import type { FaceLandmarks, V3 } from './face-frame'
+import type { MouthOptions } from './face-rig'
+
+export interface Muzzle {
+  origin: THREE.Vector3
+  right: THREE.Vector3
+  up: THREE.Vector3
+  fwd: THREE.Vector3
+  /** Distância entre os cantos da boca, em unidades da malha. */
+  width: number
+  /** Dos cantos à ponta do focinho, em larguras de boca. */
+  length: number
+  /** Modelo espelhado: a ordem dos triângulos novos inverte. */
+  mirrored: boolean
+}
+
+const v = (a: V3) => new THREE.Vector3(a[0], a[1], a[2])
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
+const smooth = (x: number) => { const t = clamp01(x); return t * t * (3 - 2 * t) }
+
+/** Focinho mais comprido que isto (em larguras de boca) usa este rig. Humano fica em 0,2 a 0,3. */
+const MIN_LENGTH = 0.6
+/** Abertura da mandíbula com jawOpen = 1. */
+const GAPE = (30 * Math.PI) / 180
+/** A mandíbula só gira inteira a partir desta fração do focinho; antes disso a pele estica. */
+const HINGE_BLEND = 0.35
+const NAMES = ['jawOpen', 'jawLeft', 'jawRight', 'jawForward', 'mouthFunnel', 'mouthPucker', 'tongueOut',
+  ...['noseSneer', 'mouthUpperUp', 'mouthLowerDown', 'mouthSmile', 'mouthFrown', 'mouthStretch'].flatMap((q) => [q + 'Left', q + 'Right'])]
+
+/** O referencial do focinho, ou `null` se os pontos descrevem um rosto chato. */
+export function muzzleFrame(lm: FaceLandmarks): Muzzle | null {
+  const [mL, mR] = [v(lm.mouthLeft), v(lm.mouthRight)]
+  const right = mR.clone().sub(mL)
+  const width = right.length()
+  if (!(width > 1e-9)) return null
+  right.divideScalar(width)
+  const origin = mL.clone().add(mR).multiplyScalar(0.5)
+  const fwd = v(lm.upperLip).add(v(lm.lowerLip)).multiplyScalar(0.5).sub(origin)
+  fwd.addScaledVector(right, -fwd.dot(right))
+  const length = fwd.length() / width
+  if (!(length > MIN_LENGTH) || !Number.isFinite(length)) return null
+  fwd.normalize()
+  const up = new THREE.Vector3().crossVectors(fwd, right)
+  const eyes = v(lm.eyeLeft).add(v(lm.eyeRight)).multiplyScalar(0.5).sub(origin)
+  const mirrored = eyes.dot(up) < 0
+  if (mirrored) up.negate()
+  return { origin, right, up, fwd, width, length, mirrored }
+}
+
+export interface MuzzleRig {
+  geometry: THREE.BufferGeometry
+  /** Interior da boca, para pendurar na malha do rosto. */
+  mouth: THREE.Mesh | null
+  /** Pálpebras, para pendurar na malha do rosto. */
+  lids: THREE.Mesh | null
+  /** Quantos globos esculpidos foram achados (0, 1 ou 2). */
+  eyes: number
+  names: string[]
+}
+
+type Delta = (x: number, y: number, z: number, lower: boolean) => V3 | null
+
+export function buildMuzzleRig(
+  source: THREE.BufferGeometry, m: Muzzle, opts: { gain: number; mouth: boolean; eyes: boolean; mouthOptions?: MouthOptions },
+  eyePoints: [V3, V3], material: THREE.Material, groupName: string, lidName: string,
+): MuzzleRig {
+  const { origin: o, right: r, up: u, fwd: w, width: W, length: Lz } = m
+  const toFace = (x: number, y: number, z: number): V3 => {
+    const [dx, dy, dz] = [(x - o.x) / W, (y - o.y) / W, (z - o.z) / W]
+    return [dx * r.x + dy * r.y + dz * r.z, dx * u.x + dy * u.y + dz * u.z, dx * w.x + dy * w.y + dz * w.z]
+  }
+  const turn = (x: number, y: number, z: number): V3 => [
+    (x * r.x + y * u.x + z * w.x) * W, (x * r.y + y * u.y + z * w.y) * W, (x * r.z + y * u.z + z * w.z) * W,
+  ]
+  const toMesh = (x: number, y: number, z: number): V3 => {
+    const d = turn(x, y, z)
+    return [d[0] + o.x, d[1] + o.y, d[2] + o.z]
+  }
+
+  // ── Corte ao longo da linha da boca ───────────────────────────────────────
+  const edit = new EditMesh(source, toFace, new Set(NAMES))
+  const P = edit.p
+  const REACH = 0.95
+  const inMouth = (x: number, z: number) => z > 0 && z < Lz * 1.4 && Math.abs(x) < REACH
+  // A linha da boca de verdade não é reta: o vinco entre os beiços sobe e desce ao longo do
+  // focinho. Procura-se o vinco em volta do focinho (ângulo visto de cima), perto do plano.
+  const BINS = 48
+  const [STEP, HALF] = [0.012, 16]
+  const outer = Array.from({ length: BINS + 1 }, () => new Float32Array(2 * HALF + 1).fill(NaN))
+  for (let i = 0; i < edit.count; i++) {
+    const [x, y, z] = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]
+    const row = Math.round(y / STEP) + HALF
+    if (!(z > -0.05) || row < 0 || row > 2 * HALF || !(Math.abs(x) < REACH) || !(z < Lz * 1.4)) continue
+    const cell = outer[Math.round((Math.atan2(Math.max(z, 0), x) / Math.PI) * BINS)]
+    const rad = Math.hypot(x, z)
+    if (!(cell[row] >= rad)) cell[row] = rad
+  }
+  const seam = new Float32Array(BINS + 1)
+  {
+    const cost: number[][] = []
+    const from: number[][] = []
+    for (let b = 0; b <= BINS; b++) {
+      const cell = outer[b]
+      // Perto dos cantos e na ponta a linha passa pelos pontos marcados.
+      const pin = b === 0 || b === BINS ? 1e3 : 1.5
+      // Vinco = a pele mais funda que os dois lados dela (beiço de cima e de baixo). Medir só a
+      // fundura puxava a linha para onde o focinho afina, acima da boca (visto pelo dono no kobold).
+      const crease = (row: number) => {
+        const q = cell[row]
+        let [lo, hi] = [-Infinity, -Infinity]
+        for (let k = 1; k <= 4; k++) {
+          if (cell[row - k] > lo) lo = cell[row - k]
+          if (cell[row + k] > hi) hi = cell[row + k]
+        }
+        return Number.isNaN(q) || !Number.isFinite(lo) || !Number.isFinite(hi) ? 0 : Math.max(0, Math.min(lo, hi) - q)
+      }
+      cost.push(Array.from(cell, (_q, row) => pin * ((row - HALF) * STEP) ** 2 - crease(row)))
+      from.push([])
+      if (!b) continue
+      for (let row = 0; row <= 2 * HALF; row++) {
+        let best = row
+        for (let q = Math.max(0, row - 2); q <= Math.min(2 * HALF, row + 2); q++) {
+          if (cost[b - 1][q] + 0.006 * Math.abs(q - row) < cost[b - 1][best] + 0.006 * Math.abs(best - row)) best = q
+        }
+        cost[b][row] += cost[b - 1][best] + 0.006 * Math.abs(best - row)
+        from[b][row] = best
+      }
+    }
+    let row = cost[BINS].indexOf(Math.min(...cost[BINS]))
+    for (let b = BINS; b >= 0; b--) {
+      seam[b] = (row - HALF) * STEP
+      if (b) row = from[b][row]
+    }
+    for (let pass = 0; pass < 2; pass++) for (let b = 1; b < BINS; b++) seam[b] = (seam[b - 1] + 2 * seam[b] + seam[b + 1]) / 4
+  }
+  function seamAt(x: number, z: number): number {
+    const f = clamp01(Math.atan2(Math.max(z, 0), x) / Math.PI) * BINS
+    const b = Math.min(BINS - 1, Math.floor(f))
+    // Atrás dos cantos a linha volta ao plano: lá não há corte.
+    return (seam[b] + (seam[b + 1] - seam[b]) * (f - b)) * smooth(z / 0.05 + 1)
+  }
+  const above = (i: number) => P[i * 3 + 1] - seamAt(P[i * 3], P[i * 3 + 2])
+  // Sem a opção da boca não se corta (como no caminho humano): a mandíbula só deforma a pele.
+  if (opts.mouth) edit.split((a, b) => {
+    const [ya, yb] = [above(a), above(b)]
+    if (!(ya * yb < 0)) return 0
+    const t = ya / (ya - yb)
+    return inMouth(P[a * 3] + (P[b * 3] - P[a * 3]) * t, P[a * 3 + 2] + (P[b * 3 + 2] - P[a * 3 + 2]) * t) ? t : 0
+  })
+  // ── Movimentos (os mesmos para a pele e para o que vai dentro da boca) ─────
+  const hinge = (z: number) => smooth(z / (HINGE_BLEND * Lz))
+  const open = (angle: number): Delta => (_x, y, z, lower) => {
+    if (!lower) return null
+    // Some para baixo: o corte seco em y = -1,2 deixava um degrau no pescoço (visto na ave de teste).
+    const a = angle * hinge(z) * (1 - smooth((-y - 0.8) / 0.4))
+    return [0, y * Math.cos(a) - z * Math.sin(a) - y, y * Math.sin(a) + z * Math.cos(a) - z]
+  }
+  const side = (x: number, s: number) => smooth((x * s + 0.05) / 0.25)
+  const along = (z: number, a: number, b: number) => smooth((z - a * Lz) / (0.2 * Lz)) * (1 - smooth((z - b * Lz) / (0.2 * Lz)))
+  /** Beiço de cima (ou de baixo) de um lado: sobe mostrando os dentes. */
+  const lip = (s: number, upper: boolean, amount: number): Delta => (x, y, z, lower) => {
+    if (lower === upper || z <= 0) return null
+    const k = side(x, s) * along(z, 0.1, 0.85) * (1 - smooth(Math.abs(y - seamAt(x, z)) / 0.22))
+    return k > 1e-4 ? [0, (upper ? 1 : -1) * amount * k, 0] : null
+  }
+  /** O canto da boca de um lado: puxa para trás e para cima (sorriso) ou para baixo. */
+  const corner = (s: number, back: number, lift: number): Delta => (x, y, z) => {
+    const d = Math.hypot(x - 0.5 * s, y, z)
+    const k = Math.exp(-(d * d) / (2 * 0.22 * 0.22))
+    return k > 0.02 ? [0, lift * k, -back * k] : null
+  }
+  const sum = (...parts: Delta[]): Delta => (x, y, z, lower) => {
+    let out: V3 | null = null
+    for (const p of parts) {
+      const d = p(x, y, z, lower)
+      if (d) out = out ? [out[0] + d[0], out[1] + d[1], out[2] + d[2]] : d
+    }
+    return out
+  }
+  const g = opts.gain
+  // Bico não tem beiço: as formas de lábio e canto ficam com o nome (o driver as procura) e sem movimento.
+  const soft = opts.mouthOptions?.beak ? 0 : g
+  const moves: [string, Delta][] = [
+    ['jawOpen', open(GAPE * g)],
+    ['jawLeft', (_x, _y, z, lower) => (lower ? [-0.1 * g * z * hinge(z), 0, 0] : null)],
+    ['jawRight', (_x, _y, z, lower) => (lower ? [0.1 * g * z * hinge(z), 0, 0] : null)],
+    ['jawForward', (_x, _y, z, lower) => (lower ? [0, 0, 0.06 * g * hinge(z)] : null)],
+    // Vogais fechadas: num focinho o que se vê é a mandíbula abrir um pouco.
+    ['mouthFunnel', open(GAPE * 0.25 * g)],
+    ['mouthPucker', open(GAPE * 0.15 * g)],
+    ...(['Left', 'Right'] as const).flatMap((name): [string, Delta][] => {
+      const s = name === 'Left' ? -1 : 1
+      return [
+        // Beiço e canto andam pouco: somados (sorriso + beiço de cima) têm de abrir menos que a
+        // altura de um dente (0,065), senão a boca fechada mostra uma faixa escura (visto pelo dono
+        // no kobold).
+        [`noseSneer${name}`, lip(s, true, 0.045 * soft)],
+        [`mouthUpperUp${name}`, lip(s, true, 0.025 * soft)],
+        [`mouthLowerDown${name}`, lip(s, false, 0.025 * soft)],
+        [`mouthSmile${name}`, sum(corner(s, 0.04 * soft, 0.03 * soft), lip(s, true, 0.008 * soft))],
+        [`mouthFrown${name}`, corner(s, 0, -0.03 * soft)],
+        [`mouthStretch${name}`, corner(s, 0.035 * soft, 0)],
+      ]
+    }),
+  ]
+
+  const nt = edit.tri.length / 3
+  // Lado de cada triângulo dentro da região da boca: 1 em cima, -1 embaixo, 0 fora.
+  const sideOf = new Int8Array(nt)
+  for (let t = 0; t < nt; t++) {
+    let [cx, cy, cz] = [0, 0, 0]
+    for (let k = 0; k < 3; k++) {
+      const i = edit.tri[t * 3 + k] * 3
+      cx += P[i] / 3; cy += P[i + 1] / 3; cz += P[i + 2] / 3
+    }
+    if (inMouth(cx, cz) && Math.abs(cy) < 0.6) sideOf[t] = cy < seamAt(cx, cz) ? -1 : 1
+  }
+  const n0 = edit.count
+  const touch = new Int8Array(n0) // bit 1: usado em cima, bit 2: usado embaixo
+  for (let t = 0; t < nt; t++) if (sideOf[t]) for (let k = 0; k < 3; k++) touch[edit.tri[t * 3 + k]] |= sideOf[t] > 0 ? 1 : 2
+  const twin = new Map<number, number>()
+  for (let i = 0; i < n0; i++) if (touch[i] === 3 && opts.mouth) twin.set(i, edit.clone(i))
+  for (let t = 0; t < nt; t++) {
+    if (sideOf[t] < 0) for (let k = 0; k < 3; k++) edit.tri[t * 3 + k] = twin.get(edit.tri[t * 3 + k]) ?? edit.tri[t * 3 + k]
+  }
+
+  // ── Quem é mandíbula: o que está ligado à borda de baixo do corte, à frente dos cantos ──
+  const n = edit.count
+  const parent = new Int32Array(n).map((_, i) => i)
+  const find = (i: number): number => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i }
+  const join = (a: number, b: number) => { parent[find(a)] = find(b) }
+  // Vértices duplicados (costura de UV) contam como um só, menos na borda do corte.
+  const lowerRim = new Set(twin.values())
+  const spot = new Map<string, number>()
+  for (let i = 0; i < n; i++) {
+    if (!(P[i * 3 + 2] > 0)) continue
+    const key = `${Math.round(P[i * 3] * 1e4)},${Math.round(P[i * 3 + 1] * 1e4)},${Math.round(P[i * 3 + 2] * 1e4)},${lowerRim.has(i) ? 'b' : twin.has(i) ? 'c' : ''}`
+    const first = spot.get(key)
+    if (first === undefined) spot.set(key, i)
+    else join(i, first)
+  }
+  for (let t = 0; t < nt; t++) {
+    const tri = [edit.tri[t * 3], edit.tri[t * 3 + 1], edit.tri[t * 3 + 2]].filter((i) => P[i * 3 + 2] > 0)
+    for (let k = 1; k < tri.length; k++) join(tri[0], tri[k])
+  }
+  const jawRoots = new Set([...lowerRim].map(find))
+  const topRoots = new Set([...twin.keys()].map(find))
+  const leak = !opts.mouth || [...jawRoots].some((x) => topRoots.has(x))
+  const lower = new Uint8Array(n)
+  for (let i = 0; i < n; i++) {
+    const [x, y, z] = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]
+    if (!(z > 0)) continue
+    // Malha com furos ou dobras pode ligar os dois lados por fora do corte: aí vale a posição.
+    lower[i] = leak ? Number((y < seamAt(x, z) || lowerRim.has(i)) && !twin.has(i) && y > -1.2 && Math.abs(x) < REACH) : Number(jawRoots.has(find(i)))
+  }
+
+
+  // ── Olhos: o globo já está esculpido; acha-se a esfera dele e a abertura das pálpebras ──
+  interface Eye { name: 'Left' | 'Right'; c: V3; R: number; n: V3; a: V3; b: V3; top: number; bottom: number; az: [number, number] }
+  const eyes: Eye[] = []
+  const around: number[] = []
+  const eyeSpan = Math.hypot(...eyePoints[0].map((q, k) => q - eyePoints[1][k])) / W
+  for (const [e, name] of [[0, 'Left'], [1, 'Right']] as const) {
+    const E = toFace(...eyePoints[e])
+    const near: number[] = []
+    for (let i = 0; i < n; i++) if (Math.hypot(P[i * 3] - E[0], P[i * 3 + 1] - E[1], P[i * 3 + 2] - E[2]) < 0.3 * eyeSpan) near.push(i)
+    // Amostras da superfície em volta do clique (pontos dentro dos triângulos: o globo é liso e
+    // tem poucos vértices depois da redução).
+    const pts: number[] = []
+    const nE = [0, 0, 0]
+    const isNear = new Uint8Array(n)
+    for (const q of near) isNear[q] = 1
+    for (let t = 0; t < edit.tri.length; t += 3) {
+      const [i0, i1, i2] = [edit.tri[t], edit.tri[t + 1], edit.tri[t + 2]]
+      if (!isNear[i0] && !isNear[i1] && !isNear[i2]) continue
+      const [A, B, C] = [i0, i1, i2].map((q) => [P[q * 3], P[q * 3 + 1], P[q * 3 + 2]])
+      const cr = [
+        (B[1] - A[1]) * (C[2] - A[2]) - (B[2] - A[2]) * (C[1] - A[1]),
+        (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]),
+        (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]),
+      ]
+      const area = Math.hypot(...cr) / 2
+      for (let a1 = 0; a1 < 4; a1++) for (let b1 = 0; a1 + b1 < 4; b1++) {
+        const [fa, fb] = [(a1 + 0.33) / 4, (b1 + 0.33) / 4]
+        const q = [0, 1, 2].map((k) => A[k] + (B[k] - A[k]) * fa + (C[k] - A[k]) * fb)
+        pts.push(q[0], q[1], q[2], area / 10)
+        if (Math.hypot(q[0] - E[0], q[1] - E[1], q[2] - E[2]) < 0.03 * eyeSpan) for (let k = 0; k < 3; k++) nE[k] += cr[k]
+      }
+    }
+    const nrm = (q: V3): V3 => { const l = Math.hypot(...q) || 1; return [q[0] / l, q[1] / l, q[2] / l] }
+    let nn = nrm(nE as V3)
+    if (m.mirrored) nn = [-nn[0], -nn[1], -nn[2]]
+    if (!(Math.hypot(...nE) > 0)) continue
+    // O centro fica atrás do clique, na direção da normal; falta só o raio: o que deixa mais
+    // superfície em volta do clique em cima da esfera.
+    const tried: [number, number][] = []
+    for (let cand = 0.03 * eyeSpan; cand < 0.3 * eyeSpan; cand *= 1.06) {
+      const c0 = [0, 1, 2].map((k) => E[k] - cand * nn[k])
+      let [inside, all] = [0, 0]
+      for (let q = 0; q < pts.length; q += 4) {
+        if (Math.hypot(pts[q] - E[0], pts[q + 1] - E[1], pts[q + 2] - E[2]) > 0.6 * cand) continue
+        all += pts[q + 3]
+        if (Math.abs(Math.hypot(pts[q] - c0[0], pts[q + 1] - c0[1], pts[q + 2] - c0[2]) - cand) < 0.03 * cand) inside += pts[q + 3]
+      }
+      if (all > 0) tried.push([cand, inside / all])
+    }
+    const score = Math.max(0, ...tried.map((q) => q[1]))
+    // Olho esculpido não é esfera perfeita (pupila em relevo, pálpebra por cima): basta a maior
+    // parte. Entre raios que servem quase igual, o maior.
+    if (score < 0.6) continue
+    const R = Math.max(...tried.filter((q) => q[1] >= score - 0.03).map((q) => q[0]))
+    const c = [0, 1, 2].map((k) => E[k] - R * nn[k]) as V3
+    // Eixos do olho: `a` para o lado, `b` para cima, os dois na superfície do globo.
+    if (Math.hypot(nn[0], nn[2]) < 1e-3) continue // olho virado direto para cima: sem eixo de lado, o olhar daria NaN
+    const a = nrm([nn[2], 0, -nn[0]]) // (0,1,0) × n
+    const b: V3 = [nn[1] * a[2] - nn[2] * a[1], nn[2] * a[0] - nn[0] * a[2], nn[0] * a[1] - nn[1] * a[0]]
+    const els: number[] = []
+    const azs: number[] = []
+    for (let q = 0; q < pts.length; q += 4) {
+      const d: V3 = [pts[q] - c[0], pts[q + 1] - c[1], pts[q + 2] - c[2]]
+      const len = Math.hypot(...d)
+      const along = (d[0] * nn[0] + d[1] * nn[1] + d[2] * nn[2]) / len
+      if (Math.abs(len - R) > 0.04 * R || along < 0.5) continue
+      els.push(Math.asin((d[0] * b[0] + d[1] * b[1] + d[2] * b[2]) / len))
+      azs.push(Math.atan2(d[0] * a[0] + d[1] * a[1] + d[2] * a[2], len * along))
+    }
+    if (els.length < 12) continue
+    els.sort((x, y) => x - y)
+    azs.sort((x, y) => x - y)
+    const at = (list: number[], f: number) => list[Math.min(list.length - 1, Math.floor(f * list.length))]
+    const [top, bottom] = [at(els, 0.97), at(els, 0.03)]
+    // A pele em volta do olho dá a cor da pálpebra.
+    for (const i of near) {
+      const d = Math.hypot(P[i * 3] - c[0], P[i * 3 + 1] - c[1], P[i * 3 + 2] - c[2])
+      if (d > 1.3 * R && d < 2.2 * R && i < source.getAttribute('position').count) around.push(i)
+    }
+    eyes.push({ name, c, R, n: nn, a, b, top, bottom, az: [at(azs, 0.03), at(azs, 0.97)] })
+  }
+  // Sobrancelha: a pele acima do olho sobe ou desce (deformação, complemento das pálpebras).
+  const brow = (eye: Eye, amount: number, where: -1 | 0 | 1): Delta => (x, y, z) => {
+    const d: V3 = [x - eye.c[0], y - eye.c[1], z - eye.c[2]]
+    const len = Math.hypot(...d)
+    if (len > 3 * eye.R) return null
+    const el = Math.asin(clamp01((d[0] * eye.b[0] + d[1] * eye.b[1] + d[2] * eye.b[2]) / len))
+    const az = (d[0] * eye.a[0] + d[1] * eye.a[1] + d[2] * eye.a[2]) / len
+    // `where`: -1 só a ponta de dentro (perto do focinho), 1 só a de fora, 0 inteira.
+    const inner = eye.a[2] > 0 ? az : -az
+    const part = where === 0 ? 1 : smooth(0.5 + where * -inner * 1.5)
+    const k = smooth((el - eye.top) / 0.25) * (1 - smooth((len / eye.R - 1.6) / 1.2)) * part
+    return k > 1e-3 ? [eye.b[0] * amount * k * eye.R, eye.b[1] * amount * k * eye.R, eye.b[2] * amount * k * eye.R] : null
+  }
+  for (const eye of eyes) {
+    moves.push([`browDown${eye.name}`, brow(eye, -0.35 * g, 0)], [`browOuterUp${eye.name}`, brow(eye, 0.3 * g, 1)])
+  }
+  if (eyes.length) moves.push(['browInnerUp', sum(...eyes.map((eye) => brow(eye, 0.3 * g, -1)))])
+
+  /**
+   * Olhar: o globo é esculpido na pele, não dá para girá-lo inteiro. Gira a superfície do globo
+   * em torno do centro, inteira no meio da abertura e nada na borda das pálpebras, onde ela está
+   * presa. A pupila anda; perto da borda a textura estica.
+   * ponytail: morph linear de uma rotação, bom até uns 20°; globo separado se precisar de mais.
+   */
+  const GAZE = (20 * Math.PI) / 180
+  const gaze = (eye: Eye, t: V3): Delta => (x, y, z) => {
+    const d: V3 = [x - eye.c[0], y - eye.c[1], z - eye.c[2]]
+    const len = Math.hypot(...d)
+    const dot = (q: V3) => (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / len
+    if (Math.abs(len - eye.R) > 0.08 * eye.R || dot(eye.n) < 0.3) return null
+    const el = Math.asin(dot(eye.b))
+    const az = Math.atan2(dot(eye.a), dot(eye.n))
+    const edge = Math.min(el - eye.bottom, eye.top - el, az - eye.az[0], eye.az[1] - az)
+    const w = smooth(edge / (0.35 * Math.min(eye.top - eye.bottom, eye.az[1] - eye.az[0])))
+    if (w < 1e-3) return null
+    // Eixo n × t: leva o ponto da frente do globo na direção t.
+    const k: V3 = [eye.n[1] * t[2] - eye.n[2] * t[1], eye.n[2] * t[0] - eye.n[0] * t[2], eye.n[0] * t[1] - eye.n[1] * t[0]]
+    const [cos, sin] = [Math.cos(GAZE * w * g), Math.sin(GAZE * w * g)]
+    const kd = k[0] * d[0] + k[1] * d[1] + k[2] * d[2]
+    const cr: V3 = [k[1] * d[2] - k[2] * d[1], k[2] * d[0] - k[0] * d[2], k[0] * d[1] - k[1] * d[0]]
+    return [0, 1, 2].map((c) => d[c] * (cos - 1) + cr[c] * sin + k[c] * kd * (1 - cos)) as V3
+  }
+  for (const eye of eyes) {
+    // "Para dentro" num olho de lado é para a ponta do focinho.
+    const s = eye.a[2] > 0 ? 1 : -1
+    const inward: V3 = [eye.a[0] * s, eye.a[1] * s, eye.a[2] * s]
+    const neg = (q: V3): V3 => [-q[0], -q[1], -q[2]]
+    moves.push([`eyeLookIn${eye.name}`, gaze(eye, inward)], [`eyeLookOut${eye.name}`, gaze(eye, neg(inward))],
+      [`eyeLookUp${eye.name}`, gaze(eye, eye.b)], [`eyeLookDown${eye.name}`, gaze(eye, neg(eye.b))])
+  }
+
+  /** Pálpebras: duas cascas sobre o globo; a de cima desce a maior parte, a de baixo sobe o resto. */
+  function buildLids(): THREE.Mesh {
+    const [ROWS, COLS] = [6, 14]
+    const at: number[] = []
+    const index: number[] = []
+    const shut = new Map<string, number[]>()
+    for (const eye of eyes) {
+      const gap = eye.top - eye.bottom
+      // Um vértice vai em linha reta da margem até o lugar: o raio folgado evita que o caminho
+      // corte o globo no meio do piscar.
+      const Rl = eye.R * Math.min(1.16, 1.04 / Math.cos(gap / 2))
+      const spot = (az: number, el: number): V3 => [0, 1, 2].map((k) =>
+        eye.c[k] + Rl * (Math.cos(el) * (Math.cos(az) * eye.n[k] + Math.sin(az) * eye.a[k]) + Math.sin(el) * eye.b[k])) as V3
+      const base0 = at.length / 3
+      const move: number[] = []
+      // [margem de onde sai, fração do caminho que percorre (negativa: sobe)]
+      for (const [edge, share] of [[eye.top + 0.06, 0.72], [eye.bottom - 0.06, -0.33]]) {
+      const base = at.length / 3
+      for (let j = 0; j <= ROWS; j++) {
+        for (let k = 0; k <= COLS; k++) {
+          const f = k / COLS
+          const az = eye.az[0] - 0.25 + (eye.az[1] - eye.az[0] + 0.5) * f
+          // Lente: nos cantos do olho a pálpebra quase não anda.
+          const travel = (gap + 0.25) * (1 - 0.9 * (2 * f - 1) ** 6)
+          const open = spot(az, edge)
+          const closed = spot(az, edge - (share * travel * j) / ROWS)
+          at.push(...open)
+          move.push(closed[0] - open[0], closed[1] - open[1], closed[2] - open[2])
+        }
+      }
+      for (let j = 0; j < ROWS; j++) for (let k = 0; k < COLS; k++) {
+        const q = base + j * (COLS + 1) + k
+        index.push(q, q + COLS + 1, q + 1, q + 1, q + COLS + 1, q + COLS + 2)
+      }
+      // A frente dos triângulos tem de ficar para fora do globo (a pele costuma ter uma face só).
+      const mid = COLS + 1 + (COLS >> 1)
+      const [p0, p1, p2] = [mid, mid + COLS + 1, mid + 1].map((q) => [0, 1, 2].map((k) => at[(base + q) * 3 + k] + move[(base - base0 + q) * 3 + k]))
+      const e1 = [0, 1, 2].map((k) => p1[k] - p0[k])
+      const e2 = [0, 1, 2].map((k) => p2[k] - p0[k])
+      const face = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]
+      const outward = face[0] * eye.n[0] + face[1] * eye.n[1] + face[2] * eye.n[2] > 0
+      if (outward === m.mirrored) for (let t = index.length - ROWS * COLS * 6; t < index.length; t += 3) [index[t + 1], index[t + 2]] = [index[t + 2], index[t + 1]]
+      }
+      const full = new Array<number>(0)
+      full.length = base0 * 3
+      full.fill(0)
+      shut.set(eye.name, [...full, ...move])
+    }
+    const count = at.length / 3
+    const geo = new THREE.BufferGeometry()
+    const out = new Float32Array(count * 3)
+    for (let i = 0; i < count; i++) out.set(toMesh(at[i * 3], at[i * 3 + 1], at[i * 3 + 2]), i * 3)
+    geo.setAttribute('position', new THREE.BufferAttribute(out, 3))
+    geo.setIndex(index)
+    // A normal vale para a pálpebra fechada (aberta ela não tem área): aponta para fora do globo.
+    const normal = new Float32Array(count * 3)
+    eyes.forEach((eye, e) => {
+      const per = 2 * (ROWS + 1) * (COLS + 1)
+      for (let i = e * per; i < (e + 1) * per; i++) {
+        const d = [0, 1, 2].map((k) => at[i * 3 + k] + shut.get(eye.name)![i * 3 + k] - eye.c[k])
+        normal.set(new THREE.Vector3(...turn(d[0], d[1], d[2])).normalize().toArray(), i * 3)
+      }
+    })
+    geo.setAttribute('normal', new THREE.BufferAttribute(normal, 3))
+    geo.morphTargetsRelative = true
+    geo.morphAttributes.position = eyes.flatMap((eye) => [['eyeBlink', 1], ['eyeSquint', 0.35]].map(([name, amount]) => {
+      const d = shut.get(eye.name)!
+      const attr = new THREE.BufferAttribute(new Float32Array(count * 3), 3)
+      for (let i = 0; i < count; i++) if (d[i * 3] !== undefined) attr.setXYZ(i, ...turn(d[i * 3] * +amount, d[i * 3 + 1] * +amount, d[i * 3 + 2] * +amount))
+      attr.name = `${name}${eye.name}`
+      return attr
+    }))
+    const skin = material as THREE.MeshStandardMaterial
+    const lidMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: skinColor(skin, source, around), roughness: 0.8, metalness: 0 }))
+    lidMesh.name = lidName
+    lidMesh.updateMorphTargets()
+    return lidMesh
+  }
+
+  const morphs = moves.map(([name, move]) => {
+    const position = new Float32Array(n * 3)
+    for (let i = 0; i < n; i++) {
+      const d = move(P[i * 3], P[i * 3 + 1], P[i * 3 + 2], !!lower[i])
+      if (d) position.set(turn(d[0], d[1], d[2]), i * 3)
+    }
+    return { name, position }
+  })
+  morphs.push({ name: 'tongueOut', position: new Float32Array(n * 3) })
+  const lids = eyes.length && opts.eyes ? buildLids() : null
+  const names = [...morphs.map((q) => q.name), ...(lids ? eyes : []).flatMap((eye) => [`eyeBlink${eye.name}`, `eyeSquint${eye.name}`])]
+  const geometry = edit.toGeometry(toMesh, morphs, new Float32Array(n * 3), n)
+  if (!source.getAttribute('normal')) geometry.computeVertexNormals()
+
+  // ── Interior da boca ──────────────────────────────────────────────────────
+  if (!opts.mouth || twin.size < 8) return { geometry, mouth: null, lids, names, eyes: eyes.length }
+  const o2 = opts.mouthOptions ?? {}
+  const pos: number[] = []
+  const col: number[] = []
+  const low: boolean[] = []
+  const tri: number[] = []
+  const add = (x: number, y: number, z: number, c: THREE.Color, isLower: boolean) => {
+    pos.push(x, y, z); col.push(c.r, c.g, c.b); low.push(isLower)
+    return low.length - 1
+  }
+  const gum = new THREE.Color(o2.gumColor ?? 0x9c4450)
+  const dark = new THREE.Color(0x2a0a0c)
+  const tooth = new THREE.Color(o2.teethColor ?? 0xeee6d2)
+  const tongue = new THREE.Color(o2.tongueColor ?? 0xc0606a)
+  /** Mais escuro no fundo da boca e logo atrás do beiço (sombra dele): claro ali, aparecia como um risco vermelho no sorriso. */
+  // Perto da beirada quase preto: a luz de frente bate ali em cheio e o vinho-escuro virava vermelho vivo no /obs.
+  const depth = (rho: number, z: number) => dark.clone().lerp(gum, (0.15 + 0.5 * rho * rho) * (1 - 0.8 * smooth((rho - 0.3) / 0.4)) * (0.3 + 0.7 * smooth(z / (0.7 * Lz))))
+    .multiplyScalar(1 - 0.85 * smooth((rho - 0.55) / 0.3))
+
+  // Contorno da boca: a borda do corte, do canto esquerdo à ponta e ao canto direito.
+  // A ordem é a das próprias arestas da borda: ordenar por ângulo erra onde o contorno dobra.
+  const place = (i: number) => `${Math.round(P[i * 3] * 1e4)},${Math.round(P[i * 3 + 1] * 1e4)},${Math.round(P[i * 3 + 2] * 1e4)}`
+  const node = new Map<string, number>()
+  const links = new Map<number, Set<number>>()
+  for (let t = 0; t < nt; t++) {
+    if (sideOf[t] <= 0) continue
+    for (let k = 0; k < 3; k++) {
+      const [e0, e1] = [edit.tri[t * 3 + k], edit.tri[t * 3 + ((k + 1) % 3)]]
+      if (!twin.has(e0) || !twin.has(e1)) continue
+      const [n0a, n1a] = [e0, e1].map((i) => { const key = place(i); if (!node.has(key)) node.set(key, i); return node.get(key)! })
+      if (n0a === n1a) continue
+      if (!links.has(n0a)) links.set(n0a, new Set())
+      if (!links.has(n1a)) links.set(n1a, new Set())
+      links.get(n0a)!.add(n1a)
+      links.get(n1a)!.add(n0a)
+    }
+  }
+  const chain: number[] = []
+  {
+    // Do nó mais à esquerda (o canto esquerdo da boca) ao mais à direita, pelo caminho mais curto
+    // ao longo da borda. Seguir aresta por aresta até acabar parava no primeiro ramo sem saída, e
+    // o interior cobria só um pedaço da boca (visto no kobold: meio milímetro de diferença no
+    // clique do canto mudava a boca inteira).
+    let [start, end] = [-1, -1]
+    for (const i of links.keys()) {
+      if (start < 0 || P[i * 3] < P[start * 3]) start = i
+      if (end < 0 || P[i * 3] > P[end * 3]) end = i
+    }
+    const from = new Map<number, number>([[start, -1]])
+    const queue = [start]
+    for (let k = 0; k < queue.length && !from.has(end); k++) {
+      for (const q of links.get(queue[k])!) if (!from.has(q)) { from.set(q, queue[k]); queue.push(q) }
+    }
+    // Borda em pedaços: vai até o nó alcançado mais à direita.
+    if (!from.has(end)) end = queue.reduce((best, i) => (P[i * 3] > P[best * 3] ? i : best), start)
+    for (let at = end; at >= 0; at = from.get(at)!) chain.push(at)
+    chain.reverse()
+  }
+  const rim = chain.map((i) => ({ x: P[i * 3], y: P[i * 3 + 1], z: P[i * 3 + 2], a: Math.atan2(P[i * 3 + 2], P[i * 3]) }))
+  const radius = new Array<number>(BINS + 1).fill(NaN)
+  const count = new Array<number>(BINS + 1).fill(0)
+  for (const p of rim) {
+    const b = Math.round((p.a / Math.PI) * BINS)
+    radius[b] = (Number.isNaN(radius[b]) ? 0 : radius[b]) + Math.hypot(p.x, p.z)
+    count[b]++
+  }
+  for (let b = 0; b <= BINS; b++) radius[b] = count[b] ? radius[b] / count[b] : NaN
+  radius[0] = radius[BINS] = 0.5
+  for (let b = 1; b < BINS; b++) {
+    if (!Number.isNaN(radius[b])) continue
+    let [lo, hi] = [b - 1, b + 1]
+    while (Number.isNaN(radius[hi])) hi++
+    while (Number.isNaN(radius[lo])) lo--
+    radius[b] = radius[lo] + ((radius[hi] - radius[lo]) * (b - lo)) / (hi - lo)
+  }
+  const outline = (a: number): number => {
+    const f = clamp01(a / Math.PI) * BINS
+    const b = Math.min(BINS - 1, Math.floor(f))
+    return radius[b] + (radius[b + 1] - radius[b]) * (f - b)
+  }
+  /**
+   * Um ponto da borda levado para dentro da boca: `rho` = 1 na borda, 0 na linha do meio. Encolhe
+   * em direção a um ponto da linha do meio logo atrás dele, e não ao meio dos cantos: num focinho
+   * comprido isso andaria ao longo da parede, e onde a bochecha alarga sairia pela pele.
+   */
+  // A altura da cavidade acompanha a largura da boca ali: num bico fino, uma cúpula de altura
+  // fixa saía por baixo da mandíbula (visto na ave de teste, de boca fechada).
+  const dome = (z: number) => 0.11 * Math.min(1, widthAt(z) / 0.35)
+  const inset = (x: number, y: number, z: number, rho: number, isLower: boolean): V3 => {
+    const back = Math.max(0, z - Math.max(Math.abs(x), 0.25))
+    const deep = back + (z - back) * rho
+    return [x * rho, y * rho * rho + (isLower ? -0.8 : 1) * dome(deep) * (1 - rho * rho), deep]
+  }
+  const shell = (a: number, rho: number, isLower: boolean): V3 =>
+    inset(outline(a) * Math.cos(a), seamAt(Math.cos(a), Math.sin(a)), outline(a) * Math.sin(a), rho, isLower)
+  const quad = (a: number, b: number, c: number, d: number, flip: boolean) => {
+    if (flip !== m.mirrored) tri.push(a, c, b, a, d, c)
+    else tri.push(a, b, c, a, c, d)
+  }
+  const RINGS = [0.92, 0.75, 0.5, 0.25, 0]
+  for (const isLower of [false, true]) {
+    // O primeiro anel é a própria borda do corte: não sobra fresta entre a pele e o interior.
+    // A beirada é escura: em cor de gengiva ela aparecia como um risco vermelho quando o beiço sobe.
+    let prev = rim.map((p) => add(p.x, p.y, p.z, depth(1, p.z), isLower))
+    for (const rho of RINGS) {
+      const ring = rim.map((p) => { const q = inset(p.x, p.y, p.z, rho, isLower); return add(q[0], q[1], q[2], depth(rho, q[2]), isLower) })
+      for (let i = 0; i + 1 < rim.length; i++) quad(prev[i], prev[i + 1], ring[i + 1], ring[i], isLower)
+      prev = ring
+    }
+  }
+  // Dentes: cones ao longo do contorno, os de baixo entre os de cima.
+  const TEETH = 30
+  const cone = (base: V3, height: number, rad: number, isLower: boolean) => {
+    const tip = add(base[0], base[1] + (isLower ? height : -height), base[2], tooth, isLower)
+    const ring = Array.from({ length: 6 }, (_, k) => {
+      const t = (k / 6) * 2 * Math.PI
+      return add(base[0] + rad * Math.cos(t), base[1], base[2] + rad * Math.sin(t), tooth, isLower)
+    })
+    for (let k = 0; k < 6; k++) {
+      const [p, q] = [ring[k], ring[(k + 1) % 6]]
+      if (isLower !== m.mirrored) tri.push(tip, q, p)
+      else tri.push(tip, p, q)
+    }
+  }
+  for (const isLower of [false, true]) {
+    for (let k = 0; k < TEETH && !o2.beak; k++) {
+      const a = ((24 + ((k + (isLower ? 0.5 : 0)) * 132) / TEETH) * Math.PI) / 180
+      const rho = isLower ? 0.78 : 0.84
+      // Presas: os dentes a um terço do caminho entre a ponta e o canto, de cada lado.
+      const fang = o2.fangs ? Math.exp(-((Math.abs(a - Math.PI / 2) - 0.6) ** 2) / 0.02) : 0
+      const size = (0.065 + 0.06 * fang) * (o2.toothScale ?? 1) * Math.min(1, outline(a) / 0.5 + 0.4)
+      const base = shell(a, rho, isLower)
+      // A base fica na altura da linha da boca: mais alta, furaria a pele inclinada do focinho.
+      base[1] = seamAt(Math.cos(a), Math.sin(a)) * rho * rho + (isLower ? -0.004 : 0.004)
+      cone(base, size, size * 0.22, isLower)
+    }
+  }
+  // Língua: uma folha grossa sobre o assoalho, mais fina na ponta.
+  const tongueAt: number[] = []
+  const [LONG, AROUND] = [10, 8]
+  const grid: number[][] = []
+  for (let i = 0; i <= LONG; i++) {
+    const t = i / LONG
+    const z = (0.08 + 0.66 * t) * Lz
+    const half = 0.3 * widthAt(z) * Math.sqrt(1 - Math.pow(t, 3) * 0.8)
+    const floor = -0.8 * dome(z)
+    const row: number[] = []
+    for (let k = 0; k < AROUND; k++) {
+      const a = (k / AROUND) * 2 * Math.PI
+      const id = add(half * Math.cos(a), floor + 0.02 + 0.03 * Math.sin(a) * (1 - 0.6 * t), z, tongue, true)
+      tongueAt.push(id)
+      row.push(id)
+    }
+    grid.push(row)
+  }
+  for (let i = 0; i < LONG; i++) for (let k = 0; k < AROUND; k++) quad(grid[i][k], grid[i][(k + 1) % AROUND], grid[i + 1][(k + 1) % AROUND], grid[i + 1][k], false)
+  for (let k = 1; k + 1 < AROUND; k++) {
+    if (m.mirrored) tri.push(grid[LONG][0], grid[LONG][k + 1], grid[LONG][k])
+    else tri.push(grid[LONG][0], grid[LONG][k], grid[LONG][k + 1])
+  }
+  /** Meia largura da boca na altura z (o contorno visto de cima). */
+  function widthAt(z: number): number {
+    let best = 0
+    for (let b = 0; b <= BINS; b++) {
+      const a = (b / BINS) * Math.PI
+      if (Math.abs(radius[b] * Math.sin(a) - z) < 0.08 * Lz) best = Math.max(best, Math.abs(radius[b] * Math.cos(a)))
+    }
+    return best || 0.2
+  }
+
+  const count3 = low.length
+  const geo = new THREE.BufferGeometry()
+  const out = new Float32Array(count3 * 3)
+  for (let i = 0; i < count3; i++) out.set(toMesh(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]), i * 3)
+  geo.setAttribute('position', new THREE.BufferAttribute(out, 3))
+  geo.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(col), 3))
+  geo.setIndex(tri)
+  geo.computeVertexNormals()
+  geo.morphTargetsRelative = true
+  const isTongue = new Uint8Array(count3)
+  for (const i of tongueAt) isTongue[i] = 1
+  const inner: [string, Delta][] = [
+    // O interior acompanha todo movimento da boca, não só a mandíbula: com ele parado, o beiço
+    // que sobe e o canto que recua descolavam e mostravam a casca por fora (visto no kobold
+    // sorrindo de boca fechada).
+    ...moves.filter(([name]) => /^(jaw|mouth|noseSneer)/.test(name)),
+    ['tongueOut', () => null],
+  ]
+  geo.morphAttributes.position = inner.map(([name, move]) => {
+    const a = new THREE.BufferAttribute(new Float32Array(count3 * 3), 3)
+    for (let i = 0; i < count3; i++) {
+      const [x, y, z] = [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]
+      const d = name === 'tongueOut'
+        ? (isTongue[i] ? ([0, 0.03 * smooth(z / Lz), 0.3 * Lz * smooth(z / (0.8 * Lz))] as V3) : null)
+        : move(x, y, z, low[i])
+      if (d) a.setXYZ(i, ...turn(d[0], d[1], d[2]))
+    }
+    a.name = name
+    return a
+  })
+  const mouth = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, side: THREE.DoubleSide }))
+  mouth.name = `${groupName}_muzzle`
+  mouth.updateMorphTargets()
+  return { geometry, mouth, lids, names, eyes: eyes.length }
+}
+
+/** Cor média da pele nos vértices `ids`: textura (ou cor por vértice) vezes a cor do material. */
+export function skinColor(material: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, ids: number[], S = 256): THREE.Color {
+  const out = material.color?.clone() ?? new THREE.Color(0x888888)
+  const uv = geo.getAttribute('uv')
+  const tint = geo.getAttribute('color')
+  const image = material.map?.image as CanvasImageSource | undefined
+  const sum = [0, 0, 0]
+  let count = 0
+  if (uv && image && typeof document !== 'undefined') {
+    try {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = S
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      ctx.drawImage(image, 0, 0, S, S)
+      const px = ctx.getImageData(0, 0, S, S).data
+      const wrap = (t: number) => Math.min(S - 1, Math.floor((t - Math.floor(t)) * S))
+      for (const i of ids) {
+        const at = (wrap(material.map!.flipY ? 1 - uv.getY(i) : uv.getY(i)) * S + wrap(uv.getX(i))) * 4
+        const texel = new THREE.Color().setRGB(px[at] / 255, px[at + 1] / 255, px[at + 2] / 255, THREE.SRGBColorSpace)
+        sum[0] += texel.r; sum[1] += texel.g; sum[2] += texel.b
+        count++
+      }
+    } catch {
+      count = 0 // textura de outra origem (canvas "sujo"): fica a cor do material
+    }
+  } else if (tint) {
+    for (const i of ids) { sum[0] += tint.getX(i); sum[1] += tint.getY(i); sum[2] += tint.getZ(i); count++ }
+  }
+  return count ? out.multiply(new THREE.Color(sum[0] / count, sum[1] / count, sum[2] / count)) : out
+}

@@ -8,7 +8,7 @@
 import { useCallback, useRef, useState, type RefObject } from 'react'
 import { Camera, KeyRound, Loader2 } from 'lucide-react'
 import type { AvatarCanvasHandle } from './AvatarCanvas'
-import type { FaceLandmarks } from '../lib/procedural-face-rig'
+import type { FaceLandmarks } from '../lib/face-frame'
 import { proposeLandmarksFromImage, image2DToMeshLandmarks } from '../lib/copilot-client'
 import { loadFeatureKeys, saveFeatureKeys } from '../lib/feature-keys'
 

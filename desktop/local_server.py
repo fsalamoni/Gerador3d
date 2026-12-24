@@ -29,7 +29,7 @@ import importlib.util
 from pathlib import Path
 
 import requests
-from fastapi import FastAPI, UploadFile, File, HTTPException, Body
+from fastapi import FastAPI, UploadFile, File, HTTPException, Body, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -259,6 +259,9 @@ def run_generate(store: Store, job):
             not_installed = isinstance(e, (ImportError, ModuleNotFoundError))
             motivo = "não instalado" if not_installed else f"falhou ({type(e).__name__})"
             print(f"[engine] backend '{backend}' {motivo}: {e}; usando TripoSR.", flush=True)
+            store.update(jid, warning=(
+                f"O modelo escolhido ({backend}) {motivo} e este resultado saiu do TripoSR, "
+                f"que tem qualidade bem menor. Detalhe: {str(e)[:200]}"))
             # Só troca a seleção em definitivo quando o backend realmente não
             # está instalado. Falhas de runtime (ex.: falta de VRAM) podem ser
             # transitórias — outro app pode ter liberado a GPU depois —, então
@@ -466,6 +469,16 @@ def _download(url, dest, label=""):
         shutil.copyfileobj(r, f)
 
 
+# Troca de versão em pylibs: `pip --target` não substitui pasta existente sem --upgrade, e sem
+# --no-deps puxa dependências que já estão lá (torch de CPU, numpy 2).
+_PIN = ("--upgrade", "--no-deps")
+# Versão que convive com transformers 4.35.0 / huggingface_hub 0.17.3; o hy3dgen precisa dela.
+_DIFFUSERS = "diffusers==0.21.4"
+# O Python embutido do app ignora PYTHONPATH (python311._pth): subprocessos de verificação
+# precisam pôr pylibs no caminho por conta própria, senão acusam falta do que está instalado.
+_SEE_PYLIBS = "import os, sys; sys.path[:0] = [p for p in [os.environ.get('PIP_TARGET')] if p]; "
+
+
 def _write_constraints(data_dir: Path) -> Path:
     """Arquivo de constraints do pip que TRAVA o conjunto de versões compatível
     com o TripoSR. O TripoSR exige transformers==4.35.0; este só funciona com
@@ -491,7 +504,7 @@ def _selftest_imports(py, extra_paths=()):
     em vez de só na hora de gerar. Levanta em caso de falha."""
     pre = "".join(f"sys.path.insert(0, r'''{p}'''); " for p in extra_paths)
     code = (
-        "import sys; " + pre +
+        _SEE_PYLIBS + pre +
         "from transformers.generation import utils as _u; "
         "import mcubes, rembg, trimesh, PIL, numpy; "
         "print('[selftest] transformers/mcubes/rembg/trimesh OK; numpy', numpy.__version__)"
@@ -501,7 +514,7 @@ def _selftest_imports(py, extra_paths=()):
 
 def _deps_chain_ok(py) -> bool:
     """True se a cadeia crítica de imports funciona (transformers↔hf_hub↔numpy)."""
-    code = "from transformers.generation import utils; import huggingface_hub, numpy"
+    code = _SEE_PYLIBS + "from transformers.generation import utils; import huggingface_hub, numpy"
     try:
         r = subprocess.run([py, "-c", code], capture_output=True, timeout=180)
         return r.returncode == 0
@@ -541,10 +554,11 @@ def ensure_generation_env(data_dir: Path, force=False):
             # 'split_torch_state_dict_into_shards'. Sem --no-deps o pip recusava o
             # downgrade por conflito de dependências e o reparo falhava silenciosamente.
             _run([py, "-m", "pip", "install", "--no-warn-script-location",
-                  "--force-reinstall", "--no-deps",
+                  "--upgrade", "--force-reinstall", "--no-deps",
                   "transformers==4.35.0", "huggingface_hub==0.17.3", "tokenizers==0.14.1"])
+            _run([py, "-m", "pip", "install", "--no-warn-script-location", *_PIN, "numpy==1.26.4"])
             _run([py, "-m", "pip", "install", "--no-warn-script-location", "-c", str(cons),
-                  "numpy<2", "safetensors"])
+                  "safetensors"])
             # Remove módulos possivelmente meio-importados para que o re-import
             # pegue as versões consertadas no mesmo processo.
             for m in list(sys.modules):
@@ -588,9 +602,10 @@ def provision_generation(data_dir: Path):
         # mesmo se o Hunyuan já tiver subido o transformers. Depois o resto sob
         # constraints (accelerate pinado p/ não exigir hf_hub novo).
         _run([py, "-m", "pip", "install", "--no-warn-script-location",
-              "--force-reinstall", "--no-deps",
+              "--upgrade", "--force-reinstall", "--no-deps",
               "transformers==4.35.0", "huggingface_hub==0.17.3", "tokenizers==0.14.1"])
-        pip("numpy<2", "safetensors", "accelerate==0.25.0")
+        _run([py, "-m", "pip", "install", "--no-warn-script-location", *_PIN, "numpy==1.26.4"])
+        pip("safetensors", "accelerate==0.25.0")
         _pset(progress=55)
 
         repos = _repos_dir()
@@ -646,7 +661,7 @@ def provision_generation(data_dir: Path):
         u2 = str(data_dir / "u2net")
         try:
             _plog("Baixando o modelo de remoção de fundo (rembg/u2net, ~170 MB)...")
-            _run([py, "-c", "import rembg; rembg.new_session('u2net')"],
+            _run([py, "-c", _SEE_PYLIBS + "import rembg; rembg.new_session('u2net')"],
                  env={**os.environ, "U2NET_HOME": u2}, timeout=600)
             _plog("Modelo de remoção de fundo pronto.")
         except Exception as e:  # noqa: BLE001
@@ -658,7 +673,7 @@ def provision_generation(data_dir: Path):
         # (caminho principal) continua 100% funcional.
         try:
             _plog("Tentando libs de texto→3D (opcional)...")
-            pip("diffusers==0.25.1")
+            pip(*_PIN, _DIFFUSERS)
         except Exception as e:  # noqa: BLE001
             _plog(f"(texto→3D opcional indisponível — image→3D não é afetado: {str(e)[:120]})")
         _pset(progress=92)
@@ -689,10 +704,11 @@ def _ensure_torch(py, cons):
     # Trio EXATO via --force-reinstall --no-deps (snap-back determinístico), depois
     # o resto sob constraints — igual ao reparo, p/ não ficar skewed após o Hunyuan.
     _run([py, "-m", "pip", "install", "--no-warn-script-location",
-          "--force-reinstall", "--no-deps",
+          "--upgrade", "--force-reinstall", "--no-deps",
           "transformers==4.35.0", "huggingface_hub==0.17.3", "tokenizers==0.14.1"])
+    _run([py, "-m", "pip", "install", "--no-warn-script-location", *_PIN, "numpy==1.26.4"])
     _run([py, "-m", "pip", "install", "--no-warn-script-location", "-c", str(cons),
-          "numpy<2", "safetensors", "accelerate==0.25.0"])
+          "safetensors", "accelerate==0.25.0"])
 
 
 def provision_hunyuan(data_dir: Path):
@@ -766,10 +782,16 @@ def provision_hunyuan(data_dir: Path):
         # foi quebrado por uma instalação antiga do Hunyuan, isto o conserta —
         # reinstalar QUALQUER um dos dois deixa a geração funcionando de novo.
         _plog("Garantindo libs compatíveis com o TripoSR (reparo)...")
-        _run([py, "-m", "pip", "install", "--no-warn-script-location", "-c", str(cons),
+        _run([py, "-m", "pip", "install", "--no-warn-script-location", *_PIN,
               "transformers==4.35.0", "huggingface_hub==0.17.3", "tokenizers==0.14.1",
-              "numpy<2"])
+              "numpy==1.26.4", _DIFFUSERS])
         _pset(progress=92)
+
+        # Só diz "instalado" se o pipeline de forma importa de verdade (faltava o diffusers e o
+        # app caía para o TripoSR sem avisar).
+        _plog("Verificando o Hunyuan3D (import de fumaça)...")
+        _run([py, "-c", _SEE_PYLIBS + f"sys.path.insert(0, r'''{hdir}'''); "
+              "from hy3dgen.shapegen import Hunyuan3DDiTFlowMatchingPipeline; print('[selftest] hy3dgen OK')"])
 
         # O backend importa `hy3dgen` via sys.path (não precisa de pip install -e).
         set_backend(data_dir, "hunyuan-mini")
@@ -1019,6 +1041,17 @@ def create_app(data_dir: Path) -> FastAPI:
     store = Store(data_dir)
     app = FastAPI(title="Gerador3D Local Engine")
 
+    # A porta é fixa, logo previsível: sem isto, qualquer site aberto no navegador
+    # poderia mandar uploads para cá, ou alcançar a API por DNS rebinding.
+    @app.middleware("http")
+    async def only_this_app(request: Request, call_next):
+        host = request.headers.get("host", "")
+        origin = request.headers.get("origin")
+        if host.rsplit(":", 1)[0] not in ("127.0.0.1", "localhost") or (
+                origin and origin != f"http://{host}"):
+            return JSONResponse({"detail": "origem não permitida"}, status_code=403)
+        return await call_next(request)
+
     # Instala/persiste pacotes Python e repositórios de modelo numa pasta GRAVÁVEL
     # (%APPDATA%), não no resources/ somente-leitura. Resolve "instalar falha em
     # Program Files" e "reinstalar após atualizar".
@@ -1154,6 +1187,32 @@ def create_app(data_dir: Path) -> FastAPI:
         if not j:
             raise HTTPException(404, "Job not found")
         return j
+
+    # Receita do avatar (rosto, intensidade, partes, cores), ao lado do modelo. É por
+    # aqui que o OBS, que é outro navegador, recebe o que foi montado no Studio.
+    @app.get("/api/local/jobs/{jid}/recipe")
+    def recipe_get(jid: str):
+        f = store.assets / jid / "recipe.json"
+        if not store.get(jid) or not f.exists():
+            return None
+        try:
+            return json.loads(f.read_text("utf-8"))
+        except ValueError:
+            return None
+
+    @app.put("/api/local/jobs/{jid}/recipe")
+    def recipe_put(jid: str, recipe: dict = Body(...)):
+        if not store.get(jid):
+            raise HTTPException(404, "Job not found")
+        text = json.dumps(recipe)
+        if len(text) > 64_000:
+            raise HTTPException(413, "receita grande demais")
+        f = store.assets / jid / "recipe.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(text, "utf-8")
+        tmp.replace(f)  # troca atômica: o OBS nunca lê pela metade
+        return {"ok": True}
 
     @app.delete("/api/local/jobs/{jid}")
     def job_delete(jid: str):

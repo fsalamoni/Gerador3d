@@ -25,6 +25,16 @@ export interface FaceFrame {
 
 export type FaceFrameHandler = (frame: FaceFrame) => void
 
+/** Detector para uma imagem parada (localizar o rosto no próprio modelo 3D). */
+export async function createImageLandmarker(): Promise<FaceLandmarker> {
+  return FaceLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(WASM_CDN), {
+    baseOptions: { modelAssetPath: MODEL_URL },
+    runningMode: 'IMAGE',
+    numFaces: 1,
+    minFaceDetectionConfidence: 0.3,
+  })
+}
+
 export class FaceTracker {
   private landmarker: FaceLandmarker | null = null
   private rafId = 0

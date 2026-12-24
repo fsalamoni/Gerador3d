@@ -1,0 +1,585 @@
+# Avatar ao vivo: finalidade, metas e plano
+
+> Documento que define a prioridade do projeto. `ROADMAP-IA.md` continua valendo
+> para geração 3D e rigging, mas uma tarefa de lá só passa na frente se melhorar o
+> resultado ao vivo. Estado verificado em 2026-12-22.
+
+## Finalidade
+
+Substituir a imagem do Flavio pela do personagem 3D que ele criar, **em tempo real,
+em transmissão de vídeo**, com movimentação facial completa, expressões e tudo mais
+que puder ser implementado.
+
+O produto é o personagem se mexendo na transmissão. Gerar, riggar e exportar são
+meios para chegar lá.
+
+## O caminho ao vivo
+
+```
+webcam → MediaPipe → FaceStabilizer → AvatarCanvas → /obs → OBS → live ou câmera virtual
+         face-tracking  face-smoothing  avatar-mapping  ObsView
+```
+
+O OBS atende os dois usos: transmite direto (YouTube, Twitch) e, com a Câmera
+Virtual dele, entrega o personagem como webcam para Zoom, Meet e Teams.
+
+## Metas
+
+Os números são uma proposta inicial, ainda não medidos no PC do Flavio. Ajustar
+depois da primeira medição real.
+
+| # | Meta | Como saber que chegou |
+|---|---|---|
+| M1 | O personagem que aparece no OBS é igual ao montado no Studio | Mesmos morphs, boca, olhos, cabelo e materiais em `/obs` com perfil de navegador limpo |
+| M2 | Configurar uma vez só | Fechar e abrir o app mantém o rig, a calibração e o endereço usado no OBS |
+| M3 | Resposta imediata | Até 100 ms entre o gesto e o avatar; 30 capturas/s; 60 quadros/s de render |
+| M4 | Rosto completo | Todo sinal que o MediaPipe emite move algo visível, inclusive o olhar |
+| M5 | Estável por horas | 2 h ao vivo sem travar, sem crescer memória e sem parar com a janela coberta |
+| M6 | A imagem real nunca vaza | Se a câmera ou o rastreio falhar, aparece o personagem em repouso, nunca o vídeo real |
+| M7 | Presença além do rosto | Ombros, tronco e mãos acompanham |
+
+## O que funciona hoje
+
+Testado em Chromium com câmera simulada (foto de um rosto sorrindo) e uma cabeça
+GLB de teste:
+
+- Da câmera ao avatar, o caminho funciona: o sorriso da foto chegou ao modelo em `/obs`
+  (`mouthSmileLeft/Right` = 0,9).
+- O rig de um clique (`face-rig.ts`, v0.6.0) corta lábios e pálpebras na malha do personagem,
+  transfere as 52 expressões ARKit do ICT-FaceKit e fabrica gengivas, dentes, língua, cavidade
+  e globos oculares. Detalhes, medidas e limites em "Rosto real", abaixo.
+- `npm run build` e os 7 scripts de teste Python passam.
+
+Não testado: OBS real, Windows, GPU, webcam real, latência e desempenho.
+
+## Defeitos do caminho ao vivo
+
+**Resolvidos na Etapa 1 (v0.5.5)**, cada um reproduzido antes e testado depois, salvo indicação:
+
+| # | Era assim |
+|---|---|
+| D1 | Fechar o painel "Mapear rosto" apagava boca, dentes, língua e olhos |
+| D2 | Em `/obs`, um GLB aparecia sem nenhuma expressão |
+| D3 | O `.vrm` exportado saía sem geometria (36 KB em vez de 6 MB) |
+| D4 | O `.vrm` exportado abria de costas |
+| D5 | O app abria em outra porta a cada vez, mudando o endereço do OBS (o motor foi testado; a troca de porta no Electron, só por leitura) |
+| D9 | VRM 1.0 abria de costas (só por leitura: falta testar com um VRM 1.0 real) |
+| D11 | Intensidade, espécie, cabelo e cores não eram salvos |
+| D12 | Mudar a intensidade não alterava o rosto na tela: o three.js reaproveitava os morphs antigos |
+| D13 | Em VRM 0.x a cabeça inclinava para o lado contrário |
+
+**Resolvido no rosto real (v0.6.0):** D15, o ponto claro no centro da pupila. Pupila, íris e
+branco passaram a ser faixas da mesma esfera, então nada atravessa nada ao girar o olho.
+
+**Abertos:**
+
+| # | Defeito | Onde |
+|---|---|---|
+| D6 | A captura pode parar com a janela coberta ou minimizada | O laço usa `requestAnimationFrame`; o Chromium para de renderizar janelas cobertas no Windows |
+| D7 | `/obs` abre a própria webcam dentro do OBS, que pode negar o acesso | `ObsView.tsx`. Há relato de que exige iniciar o OBS com `--enable-media-stream` |
+| D8 | Sem internet não há rastreio, embora o app seja "100% local" | WASM e modelo vêm de CDN; a URL fixa 0.10.20 e o pacote instalado é 0.10.35 |
+| D10 | Rosto perdido congela o avatar na última expressão | `toFaceFrame` devolve quadro vazio e ninguém volta ao repouso |
+| D14 | A cabeça gira em torno do ponto errado: o GLB gira inteiro pela origem e o `.vrm` exportado por um osso a 92% da altura, então o mesmo gesto desloca cada um de um jeito | `AvatarCanvas.tsx`, `BONES` em `avatar-export.ts` |
+| D16 | Em VRM de terceiros a cabeça se move como espelho, mas piscar e olhar não | `applyFaceToVrm` |
+| D17 | A calibração do rosto neutro vale só na janela em que foi feita, não no OBS | `useFaceTracking.ts` |
+
+**Lacunas de expressão:** o rig cobre os 52 nomes ARKit, incluindo os 8 `eyeLook*` (os olhos
+criados acompanham o olhar). O MediaPipe emite 51 sinais úteis: o morph `tongueOut` existe,
+mas pôr a língua para fora exige outra detecção. Em VRM
+de terceiros só cerca de 13 expressões são dirigidas, a não ser que os morphs da malha
+tenham os nomes ARKit exatos.
+
+## Plano, em ordem
+
+**Etapa 1: o que se monta é o que se transmite (M1, M2). Feita, falta validar no PC do Flavio.**
+A receita do avatar (`avatar-recipe.ts`: pontos, intensidade, partes, espécie, cores) fica no
+motor local, ao lado do modelo, e o Studio e `/obs` reconstroem tudo pela mesma função.
+A porta é fixa (8765), com alternativa se estiver ocupada.
+
+**Etapa 2: confiável ao vivo (M3, M5, M6).** D6, D7, D8, D10, D14 e D17. Direção recomendada: o app captura o rosto e
+envia os coeficientes para `/obs` por WebSocket no motor local. Assim o OBS não
+precisa de câmera. Incluir medidor de latência e quadros por segundo, e volta
+suave ao repouso quando o rosto some.
+
+**Etapa 3: rosto completo (M4).** Feito no v0.6.0: rosto real com as 52 expressões e olhar nos
+olhos criados. Falta: D16, calibração por expressão, atalhos para expressões e detecção de língua.
+
+**Etapa 4: presença (M7).** Respiração e movimento ocioso, tronco e ombros (MediaPipe Pose), mãos
+(Hand Landmarker), esqueleto de corpo (UniRig, já estruturado), luz e cenário.
+
+**Depois:** adaptar cada etapa para criaturas, conforme o `CLAUDE.md`.
+
+## Rosto real (v0.6.0)
+
+**Como funciona.** Uma cabeça de referência (ICT-FaceKit, USC, licença MIT: rosto neutro, 53
+formas, dentes, gengivas, língua e bolsa da boca, em `assets/ict-face.bin`) é ajustada ao
+personagem por pontos do rosto. A malha do personagem é refinada e cortada na linha dos lábios
+e das pálpebras; cada vértice recebe o movimento do triângulo de referência mais próximo, na
+escala da boca do próprio personagem. Interior da boca e globos oculares são geometria nova,
+filhos da malha do rosto, com os mesmos nomes ARKit. Studio e `/obs` usam a mesma função
+(`applyRecipe`).
+
+**Pontos do rosto.** Em rosto humano ou humanoide, 68 pontos são detectados sozinhos
+(MediaPipe sobre uma imagem do modelo de frente, tudo local). Em animais, monstros e
+criaturas o detector não acha rosto: o usuário marca 4 pontos (os dois olhos e os dois cantos
+da boca; o meio dos lábios sai deles e pode ser corrigido; sobrancelhas e queixo são
+opcionais) e escolhe a espécie (dentes e pupila mudam com ela).
+
+**Focinho.** O referencial do rosto tirava a frente do plano olhos-boca. Num focinho a boca
+fica bem à frente dos olhos, o plano inclina para baixo (23° com focinho de meio vão dos
+olhos, 33° com um vão, 41° com um vão e meio) e cortes, olhos e interior da boca iam junto:
+com um vão o interior da boca saía pelo queixo. Agora `faceForward` (`face-frame.ts`) pergunta
+à superfície para onde o rosto olha (normais em volta dos olhos e dos lábios) e soma 17°, que
+é o desvio dela para o plano em rosto humano (medido em 3 cabeças: 12°, 21° e 23°). Se as duas
+respostas ficam a menos de 7°, vale o plano, e rosto humano monta igual a antes (mesma
+contagem de vértices nas 5 cabeças de teste). Acima de 12° vale a superfície. O meio dos
+lábios estimado dos 4 pontos usa a mesma frente. Testado só com focinho sintético (a cabeça
+humana esticada para a frente), em malha densa, em malha de poucos polígonos e com 9 pontos
+manuais; falta um modelo real de animal com boa malha. O cabelo (`hair-anatomy.ts`) ainda usa
+o plano.
+
+**Malha densa.** Os três modelos que o dono importou no app têm de 277 mil a 1 milhão de
+vértices, e o rig recusava todos ("Malha muito densa", limite de 200 mil). Agora
+`mesh-reduce.ts` reduz a malha para cerca de 100 mil vértices antes do rig, com o
+`meshoptimizer` (MIT, já vinha com o three.js), guardando UV, cor e morphs. O kobold foi de
+1.030.510 para cerca de 124 mil em uns 2 s; a distância normal de câmera não mostra diferença,
+de muito perto o relevo fino fica um pouco mais suave. Malha com mais de um material não é
+reduzida. Quadros por segundo antes e depois não foram medidos.
+
+**Busto humano realista do dono** (309 mil vértices, texturizado, olhos abertos): reduzido
+para 133 mil, pontos achados sozinhos, 52 formas sem NaN, rig em 13 a 26 s conforme a carga da máquina de teste (lento; o tempo
+cresce com os vértices e não foi atacado). O olho saía arregalado: na cabeça de referência os
+pontos das pálpebras ficam por dentro do contorno do corte, então, encaixados nas pálpebras
+detectadas, o contorno caía fora delas (1,17 de altura para pálpebras a 0,75). Agora, com
+pontos detectados e olho aberto, a altura do corte é a das pálpebras do personagem. A cor
+da íris, quando ninguém escolheu outra, vem da textura: média num anel em volta do centro do
+olho detectado, só a metade de baixo. No busto (olho azul-acinzentado) saiu cinza-claro em vez
+do castanho padrão: a média perde saturação. **Corrigido em 2026-12-23:** o motivo era outro, na
+malha reduzida quase não há vértice dentro da íris e a média pegava branco do olho e pálpebra.
+Agora o detector lê os texels pelo UV do ponto visto, num disco em volta dos centros de íris do
+MediaPipe (pontos 468 e 473), tira o que é escuro ou cor de pele e fica com o terço mais
+colorido; a cor vai na receita (`irisColor`), então chega ao `/obs`, e o seletor do painel
+mostra essa cor. No busto saiu azul-acinzentado, perto do original (conferido no `/obs`; um
+modelo só). Só vale quando o rosto é detectado e há textura; a leitura por vértice continua
+como reserva. Se a cor do anel fica a menos de 0,1 da cor da
+bochecha (cabeça com o olho em malha separada, onde ali só há pálpebra), vale o castanho; a
+cabeça do readyplayer.me continuou castanha. Quando a cor vem só da leitura por vértice (a reserva), o
+seletor de cor do painel ainda mostra castanho, embora o olho esteja com a cor lida.
+
+**Focinho comprido com olho esculpido (`muzzle-rig.ts`).** Quando o meio dos lábios fica mais
+de 0,6 da largura da boca à frente dos cantos, a boca humana não serve: num kobold de teste a
+cabeça de referência dava globos gigantes fora da cabeça e a boca virava um rasgo sem forma.
+Esse rig é outro e não usa a cabeça de referência:
+
+- acha a linha da boca esculpida (o sulco entre os lábios, seguido dos cantos até a ponta) e
+  corta a malha nela;
+- a mandíbula gira em dobradiça na linha dos cantos; lábio de cima, rosnar, sorriso e os
+  outros movimentos da boca são deformações em volta dessa linha;
+- fabrica céu da boca, assoalho, dentes em cone (com presas) e língua;
+- acha o globo ocular esculpido e fabrica duas pálpebras (a de cima desce uns dois terços do caminho e a de baixo sobe o resto) sobre ele, com a cor
+  média da pele em volta;
+- sobrancelhas sobem e descem por deformação;
+- olhar: a superfície do globo esculpido gira em torno do centro (até 20°), inteira no meio da
+  abertura e nada na borda das pálpebras. A pupila anda; perto da borda a textura estica.
+
+São 36 formas ARKit, não 52. Montou em cerca de 3 s no kobold reduzido, sem NaN. Se o globo
+esculpido não é encontrado, o modelo segue o caminho da cabeça de referência (é o caso dos
+focinhos sintéticos, que montam igual a antes). Limites: o olhar é curto (20°) e é
+deformação da pele do globo, não um globo separado; as pálpebras são lisas, de uma cor só; beiço e canto andam pouco (0,025 a 0,045), para o sorriso de boca fechada não abrir uma faixa escura, então rosnar mostra pouco dente; os dentes são genéricos e
+não seguem os dentes esculpidos, se houver; a língua é uma faixa simples; o kobold exportado tem 90 MB
+(.glb) e 93 MB (.vrm), 3 malhas, 36 formas, sem NaN ao reler; não foi montado pela tela do
+Studio, só pela mesma função (`applyRecipe`). Testado em **um** modelo real (o kobold do dono). Bico: ver
+"Próxima rodada". Cliques ruins no kobold (4 casos): olhos trocados ou cantos da boca trocados montam
+igual; um clique de olho fora do globo dá aviso ("Só achei o globo de um dos olhos"), porque
+antes a boca ia parar na testa; os dois cliques de olho fora do globo caem no caminho da
+cabeça de referência, que nesse modelo dá um resultado inutilizável e não avisa. Com a opção da boca desligada o
+focinho não é cortado: a mandíbula só estica a pele. Com a opção dos olhos desligada o focinho
+continua no caminho próprio, só sem pálpebras. Limite conhecido (lido no código, não visto em
+modelo real): se outra casca da mesma malha cruza a linha da boca (dentes ou língua já
+esculpidos, cabeça e focinho em cascas separadas), o interior fabricado pode seguir o contorno
+errado.
+
+**Na tela do Studio e em `/obs`, com câmera simulada (2026-12-23).** Os dois modelos do dono
+foram enviados ao motor local, montados pela tela do Studio num navegador sem placa de vídeo
+e abertos em `/obs` num perfil limpo com um vídeo de rosto sorrindo no lugar da webcam.
+Busto humano: "Riggar tudo automaticamente" montou as 52 formas e `/obs` mostrou o mesmo
+rosto sorrindo com os dentes. Kobold: girando o modelo e clicando olhos e cantos da boca na
+tela, montou as 36 formas (32 na pele e 4 na pálpebra; repetido duas vezes) e `/obs` abriu a boca com o sorriso. Defeitos vistos:
+
+- **O kobold aparecia de perfil em `/obs`** (o arquivo dele olha para o lado e em `/obs` não
+  dá para girar). Corrigido: depois de montar, `turnToCamera` (`AvatarCanvas.tsx`)
+  vira a raiz pelo referencial do rosto, igual no Studio e em `/obs`, e a pose da cabeça é
+  composta com esse giro. Só age quando o rosto está a mais de 25° da frente; o busto e a
+  cabeça de teste não mudaram (13 testes de ponta a ponta passam). Em focinho comprido a
+  frente vem da linha dos olhos até a ponta do lábio; os olhos vão para a altura da câmera e
+  a ponta do focinho é afastada dela. Visto no kobold: de frente e com a cabeça inteira no
+  quadro. Sem rosto montado o modelo continua como veio no arquivo. Testado em um modelo só.
+- **Montar o kobold pela tela levou cerca de 4 minutos** nesse navegador sem placa de vídeo
+  (pela função sozinha são segundos). Não foi separado quanto é a redução da malha de 1 milhão
+  de vértices, quanto é desenhar essa malha sem GPU.
+- **Sem o detector de rosto (sem internet para baixá-lo), "Riggar tudo automaticamente" cai na
+  estimativa por proporção**, que no busto pôs os pontos no peito e montou olhos e boca fora
+  do rosto, sem aviso. **Corrigido (2026-12-23):** sem rosto reconhecido o botão só mostra os
+  pontos estimados e avisa; a pessoa confere e clica em "Gerar expressões". Custo: uma cabeça
+  estilizada em que a estimativa acertava agora pede esse clique a mais. Os pontos estimados
+  no busto continuam caindo no peito; a estimativa em si não foi melhorada.
+- **As bolinhas dos pontos ficam grandes demais no busto** (2% do modelo inteiro) e cobrem o
+  rosto na hora de ajustar. **Reduzidas para 1%** (2026-12-23); não revistas na tela.
+
+**Interior aparecendo com a boca fechada (visto pelo dono no kobold, 2026-12-23).** Com
+sorriso e a mandíbula fechada, o beiço de cima subia e o canto recuava, mas o interior só
+acompanhava a mandíbula: ficava parado e a casca aparecia por fora como uma faixa vermelha
+lisa, inclusive além do canto da boca. Agora o interior recebe todas as formas da boca. Com
+sorriso forte aparecem os dentes; sobra uma borda vermelha fina na linha do lábio, mais visível
+de frente. Em repouso não aparecia nada, antes nem depois.
+
+**Olho fabricado menos "de boneco" (2026-12-23).** No busto do dono o olho fabricado tinha o
+branco liso e claro, a pupila grande e a íris chapada, longe do original. Agora o branco
+escurece para longe da íris (a sombra das pálpebras), a pupila padrão caiu de 0,18 para 0,13
+do raio do globo e a íris tem fibras e a borda mais escura. São tons por vértice, sem textura.
+Os valores foram escolhidos comparando com o original desse busto na página `/obs`; não foram
+medidos em outras cabeças realistas. Vale para todo olho fabricado sem espécie escolhida.
+
+**Os 4 cliques num focinho de olhos de lado.** `lipsFromCorners` (agora em `face-frame.ts`)
+estimava o meio dos lábios com a frente tirada da linha olhos-boca. No kobold os cantos da
+boca ficam atrás dos olhos, essa frente apontava para cima e o meio dos lábios caía no alto
+do focinho. Agora, quando as normais dos dois olhos divergem mais de 60°, a frente parte da
+soma delas, a ponta do focinho é o ponto mais longe do meio dos cantos em volta dessa direção
+(51 raios, pesados pelo cosseno para não escolher chifre nem testa) e a linha da boca é o
+primeiro entalhe do perfil abaixo da ponta (61 raios de meio em meio grau). Os raios usam a
+malha reduzida: 4,7 s no kobold, uma vez, depois do quarto clique (20 s na malha inteira). Esse
+kobold tem dois sulcos parecidos na frente do focinho, um por cima e outro por baixo de uma
+fileira de escamas, e não dá para afirmar pela malha qual é a boca. O peso que segura o corte
+perto do plano dos pontos subiu de 0,5 para 3 para o corte não pular de um para o outro no
+meio do caminho, mas a escolha entre os dois ainda depende do clique: deslocando os cantos da
+boca ou os olhos de 10 a 18 px (4 variações), três cortaram por cima da fileira e uma por
+baixo. Todas montaram, com 36 formas e sem NaN, e a mandíbula abre nas quatro.
+**Corrigido em 2026-12-23, a pedido do dono ("a boca está acima do que realmente é a boca"):**
+a busca media só a fundura da pele em cada altura, e por isso subia para onde o focinho afina,
+acima da boca. Agora mede o vinco: quanto a pele fica mais funda que os dois lados dela (os
+dois beiços), em janelas de 4 passos. O peso do plano dos pontos caiu para 1,5 e o custo de
+mudar de altura para 0,006, porque a escala do vinco é menor que a da fundura. No kobold o
+corte passou a ficar embaixo da fileira de escamas de cima, com os 7 pontos e com só os 4
+cliques, e de lado segue a linha esculpida. Conferido só nesse modelo e nos focinhos
+sintéticos da bateria; as 4 variações de clique não foram repetidas. Rosto de olhos
+para a frente não entra nesse caminho; nele o raio só passou a partir de fora do modelo.
+Testado só no kobold.
+
+Achar os pontos de criaturas sozinho, só pelo relevo do modelo, foi tentado e descartado
+(dez/2026): o par de cavidades simétricas mais forte ora é o olho, ora o encontro da orelha
+com a cabeça; o sulco horizontal mais forte ora é a boca, ora a dobra acima do nariz ou o
+pescoço; em busto a largura é a dos ombros. Cada regra nova consertava um modelo e quebrava
+outro. O OmniFaceRig resolve esse passo com um modelo de visão grande e ainda relata erros
+(duas bocas numa raposa). O caminho que existe aqui para isso é "Sugerir pontos por foto (IA)".
+
+**Medido** (Chromium sem GPU, uma execução cada, todas as 52 formas sem NaN):
+
+| Modelo | Vértices | Tempo do rig | Dados de morph |
+|---|---|---|---|
+| Cabeça de captura (facecap) | 2,7 mil | 1,6 s | |
+| Cabeça esculpida de olhos fechados (Lee Perry-Smith) | 9,3 mil | 2,3 s | |
+| A mesma, subdividida | 71 mil | 7,3 s | 47 MB |
+| A mesma, subdividida | 123 mil | 11,3 s | 79 MB |
+
+Acima de 40 mil vértices os morphs saem sem normais próprias (sombreamento menos fiel nas
+dobras). Só cerca de 13% dos valores de morph são diferentes de zero numa cabeça, e menos num
+corpo inteiro: gravar o `.vrm` com acessores esparsos reduziria o arquivo nessa proporção
+(não feito). Quadros por segundo com malha densa não foram medidos.
+
+**Aproximações e limites conhecidos:**
+
+- Escultura de olhos fechados: a pálpebra é cortada e aberta, mas a pele dela estica e fica
+  facetada de perto ao levantar a sobrancelha; a pálpebra fechada fica levemente arredondada.
+- Cabeça com olho em casca separada (Suzanne, do Blender): no piscar completo sobra um entalhe
+  no terço externo da pálpebra.
+- Boca esculpida com um lábio por cima do outro (Lee Perry-Smith): a tira de pele que ficava
+  pendurada no lábio de cima com a boca aberta foi resolvida. Ela era o topo do lábio de baixo,
+  que passa por trás do de cima; depois do corte ficava solta do resto do rosto, e agora todo
+  pedaço acima do corte sem ligação com o rosto é retirado (a ligação conta por posição, senão
+  malhas com vértices duplicados, como a Suzanne, perdiam pele boa). A borda nova que essa retirada
+  deixa é alisada (8 passadas ao longo da borda). De perto ainda sobram pontas pequenas do forro
+  da boca nos cantos: o corte continua sendo
+  uma linha vista de frente, não a silhueta em 3D.
+- A língua para fora atravessa os dentes de baixo (o MediaPipe não emite esse sinal).
+- Focinho fino (Suzanne) com lábios estimados: um ponto do interior da boca pode aparecer
+  por trás, visto de 3/4.
+- Intensidade perto de 2 exagera: a boca aberta pode mostrar pele por dentro e a bochecha
+  fica ondulada.
+- Criaturas dependem dos pontos manuais. Boca que rasga o focinho até perto do olho tem o rig
+  de dobradiça acima, testado num só modelo real. Bico: testado só numa ave sintética. Rosto modelo humano: ver "Próxima rodada". Modelos com esqueleto
+  (SkinnedMesh) não foram testados.
+- Não testado: personagem gerado pelo próprio app com textura, OBS real, Windows, webcam real.
+
+**Comparação com o estado da arte (pesquisa de dez/2026).** Os métodos mais novos são redes
+neurais: OmniFaceRig (Meta, arXiv 2606.08043) gera até 155 formas com dentes, gengiva e língua
+por arquétipo (humano, canino, monstro, plano) em 20 a 30 s numa GPU A100; RigAnyFace
+(Roblox, arXiv 2511.18601) leva 3,1 s numa T4. Nenhum dos dois declara código ou pesos
+públicos, e ambos pedem GPU. O caminho daqui é o clássico que eles usam de comparação
+(transferência de deformação, Sumner e Popović 2004) com a mesma ideia de arquétipos para o
+interior da boca, rodando no navegador sem GPU. No RigAnyFace, a transferência clássica teve
+erro médio de 2,93 mm contra 1,01 mm do método neural em 12 cabeças humanoides: é a medida
+de quanto ainda se pode ganhar se um deles publicar o modelo.
+
+### Focinho: o interior cobre a boca inteira (2026-12-23)
+
+Montando o kobold pela tela do Studio várias vezes, a boca saía diferente de uma rodada para
+outra: em 3 de 6 o interior tinha 6 mil vértices e a boca abria inteira, nas outras 2 mil e só
+um pedaço. A diferença entre as rodadas era de meio milímetro no clique do canto da boca. Causa:
+o contorno do interior seguia a borda do corte aresta por aresta, a partir da ponta solta mais à
+esquerda, e parava no primeiro ramo sem saída. Agora vai do nó mais à esquerda ao mais à direita
+pelo caminho mais curto ao longo da borda; com 7 variações do clique (de 226 a 234 pixels) o
+contorno ficou entre 447 e 480 nós de cerca de 500. Ou seja, as imagens anteriores do kobold
+"de boca aberta" mostravam, em parte das rodadas, uma boca incompleta. Com a boca inteira
+coberta, o sorriso de boca fechada voltou a mostrar um risco vermelho no `/obs` (a luz de
+frente clareia o vinho-escuro); a beirada do interior agora é quase preta e o risco ficou
+escuro. Limite: se a borda do corte vier em pedaços separados, o contorno ainda para no fim
+do primeiro pedaço.
+
+### Próxima rodada: bico e rosto modelo humano (caminho proposto, nada disto foi escrito nem testado)
+
+**Bico: primeiro passo feito (2026-12-23).** Espécie "Ave (bico)" no painel (`beak` nas
+opções da boca). No rig de focinho ela tira os dentes e zera as formas de beiço e de canto;
+ficam mandíbula, língua, pálpebra e olhar. Só age no rig de focinho (focinho comprido com globo
+esculpido); numa ave sem olho esculpido cai no caminho humano e a opção não faz nada.
+
+**Testado numa ave feita do zero (2026-12-23).** Não achei modelo de ave de licença livre que
+desse para baixar aqui, então `scripts/build-test-bird.py` fabrica uma cabeça de ave de rapina
+(campo de distância + marching cubes, 49 mil vértices, cor por vértice, vinco do bico e globos
+esculpidos). Com olhos e cantos do bico marcados e os lábios achados pelo app: entra no rig de
+focinho, 36 formas, sem NaN, o bico abre pela linha esculpida, sem dentes, com língua; as
+pálpebras fecham na cor da pena; o olhar mexe. Dois defeitos apareceram e foram corrigidos no
+rig (valem para todo focinho): a cúpula do interior tinha altura fixa e saía por baixo da
+mandíbula fina, agora acompanha a largura da boca naquele ponto; a mandíbula girava tudo até um
+corte seco abaixo da boca e deixava um degrau no pescoço, agora some aos poucos. Limites: é
+**um** modelo, sintético e feito por mim com o que o rig procura, então não prova que uma ave
+qualquer monta; uma ave com o globo ocular não esculpido continua caindo no caminho humano;
+testado pela função `applyRecipe`, não pelos cliques na tela do Studio; a ave de teste com as
+faces viradas para dentro (meu primeiro arquivo) caía no caminho humano sem aviso. O texto
+abaixo é o plano original.
+
+**Bico.** Reaproveitar `muzzle-rig.ts`, que já acha a linha da boca esculpida, corta e gira a
+mandíbula num eixo. O que muda num bico: as duas metades são rígidas, então saem as formas de
+lábio (sorriso, bico de beijo, esticar, rosnar) e ficam `jawOpen`, os desvios da mandíbula,
+língua, pálpebra e olhar; o interior não leva dentes. Falta decidir como reconhecer um bico
+(proposta: opção de espécie no painel, como já existe para réptil e felino, em vez de
+adivinhar pela forma) e arranjar um modelo de ave para testar, porque não há nenhum aqui.
+
+**Rosto modelo humano: primeira versão feita (2026-12-23).** Em vez de esperar cabeças
+texturizadas de licença livre, o rosto modelo é a própria cabeça do ICT-FaceKit (USC, MIT), a
+mesma que já servia de molde para o rig. `scripts/build-model-head.py` grava
+`frontend/public/models/rosto-modelo.glb` (14,0 MB, 40 mil vértices): pele com cabeça e pescoço,
+cavidade da boca, gengiva, língua, dentes e globos oculares, com as **51 expressões de fábrica**
+em todas as partes (acessores esparsos). Não passa pelo rig: os morphs já vêm com os nomes que o
+driver ao vivo procura, então não há erro de transferência nem corte. No Studio é o botão "Rosto
+humano modelo"; por ser arquivo do próprio app, o `/obs` abre igual. Conferido com a câmera
+simulada: sorriso com dentes, piscar, olhar, boca aberta, sobrancelha e nariz no Studio e no
+`/obs`. O site e o instalador ficam 14,0 MB maiores.
+
+**Pele, cílios e cabelo (2026-12-23).** O ICT-FaceKit não traz nenhuma textura; as daqui são
+feitas pelo próprio script (ruído que se repete nas bordas) e embutidas no arquivo. Pele: cor por
+vértice (tom, lábios, sobrancelhas, rubor) mais um mapa de relevo de poros e uma variação de cor
+em manchas pequenas, repetidos sobre as coordenadas de textura do ICT. Cílios: as 6 tiras por olho
+do ICT, com uma textura de fios com transparência atravessada da raiz à ponta; acompanham o
+piscar porque já têm as expressões. Cabelo: uma casca de 1 cm sobre o couro cabeludo, cada vértice
+copiando as formas do vértice de origem (acompanha o formato do rosto), com relevo de fios e a
+borda cortada em fios (alfa do vértice × alfa da textura, `alphaMode MASK`); liga/desliga e cor
+pela receita (`hair`, `hairColor`). O busto pede o próprio enquadramento pelo arquivo (extras da
+cena `fit`/`lift`, lidos em `frameObject`), senão o alto da cabeça saía do quadro.
+O que fica aquém, com clareza: não há foto nem escaneamento de pele, então de perto ainda parece
+um boneco bem acabado, não uma pessoa; sem espalhamento de luz na pele; um só corte de cabelo
+(curto, penteado para trás, com a lateral alta) e ele é uma casca, não fios; as sobrancelhas são
+pintadas e não seguem a cor do cabelo; falta `tongueOut` (o ICT não tem); sem barba.
+
+**Rodada de qualidade (2026-12-23, tarde).** O que mudou no arquivo, tudo feito pelo script e
+embutido (o app só ganhou uma linha, a cor de pele em `rm_pele`):
+- *Textura do rosto* (2048, JPEG): pintada nas coordenadas de textura do ICT, que no rosto são uma
+  planificação frontal limpa. Cada pixel sabe sua posição 3D (interpolação dos vértices), então
+  lábios saem do contorno dos pontos 48–59 com vincos e mais escuros junto à fenda, sobrancelhas
+  são 800 pelos desenhados um a um ao longo dos pontos 17–26, há linha dos cílios (36–47), sardas
+  e zonas de cor. Na borda a textura vira pele lisa para emendar com cabeça e pescoço, que são
+  outro material (`rm_pele`) sem essa textura. Mapa de brilho: lábio úmido, nariz e testa oleosos.
+- *Sombra de reentrâncias*: 48 raios por vértice da pele (trimesh + embree), no máximo entre
+  boca fechada e aberta, gravada na cor do vértice. O app não tem oclusão ambiente.
+- *Olhos*: esclera com textura polar (veias, borda rosada, anel escuro em volta da íris); a íris é
+  uma película transparente 0,04 mm acima (`rm_iris`, cor trocável) com fibras, anel claro perto
+  da pupila e pupila preta; verniz (`KHR_materials_clearcoat`) para o brilho úmido; a peça de
+  oclusão do ICT entrou como sombra preta com transparência (`rm_sombra`), opaca junto à pálpebra.
+- *Pele e boca*: `KHR_materials_sheen` na pele (brilho aveludado na borda), verniz em dentes,
+  gengiva e língua.
+- *Normais por expressão*: cada forma leva também o deslocamento das normais (8 bits, esparso),
+  então a luz marca o sulco do sorriso e a bochecha cheia. Antes a luz era a do rosto parado.
+Conferido em closes no Studio (câmera simulada) e Studio = `/obs` pelo link. Não medido: custo
+por quadro das normais por expressão e dos materiais com verniz (o shader fica mais pesado); sem
+medição em máquina real não se afirma que a fluidez ficou igual.
+Continua aquém: nenhuma foto ou escaneamento (os poros são ruído, não poros de verdade); a luz
+não atravessa a pele de verdade (ver abaixo); cabelo ainda é casca, agora em três camadas; as
+veias do olho só aparecem de muito perto.
+
+**Luz de estúdio e segunda rodada do rosto (2026-12-23, noite).**
+- *Iluminação (todos os personagens, `AvatarCanvas.tsx`, logo igual no Studio e em `/obs`)*:
+  ambiente refletido (`RoomEnvironment` do three.js, passado pelo `PMREMGenerator` uma vez na
+  montagem da cena; nada por quadro), intensidade 0,3; luz principal levemente quente de cima e
+  de lado; contraluz fraca; luz de preenchimento reduzida; tom de imagem `NeutralToneMapping`
+  (Khronos PBR Neutral), que segura o estouro de branco sem lavar a cor. Comparado antes e depois
+  no rosto modelo, na ave de teste, no busto e no kobold: mais contraste e reflexo, tom de pele
+  mantido. As duas primeiras tentativas (ambiente 0,55 e 0,4) lavavam a pele e foram descartadas.
+- *Custo por quadro, medido*: só há aqui desenho por software (Chromium sem GPU, 1280×720, média
+  de 6 s em `/obs`, ruído de uns 10%). Tempo entre quadros antes → depois: ave 77 → 139 ms, busto
+  286 → 383 ms, kobold 914 → 1130 ms. Rosto modelo: 101 ms (arquivo e luz antigos) → 223 ms
+  (arquivo e luz novos); no arquivo, o que mais pesa são as normais por expressão e o relevo de
+  poros (uns 15 ms cada), `sheen` e verniz uns 5 ms cada. Desenho por software é limitado pelo
+  preenchimento de pixels e exagera o custo de material; **não vale como número de GPU**. Para
+  medir na máquina real: `&fps=1` no link do `/obs` mostra os quadros por segundo no canto.
+  Se cair abaixo da taxa da transmissão, o primeiro corte é o ambiente refletido.
+- *Sobrancelha*: saiu da textura do rosto e virou uma película sobre a pele (`rm_sobrancelha`),
+  com os pelos na transparência e a cor no material; `tintRecipe` dá a ela a cor do cabelo.
+- *Pele fina*: espessura medida com um raio para dentro; orelha, asa do nariz e pálpebra ganham
+  tom quente fixo na cor do vértice. É imitação: não muda com a direção da luz. Luz atravessando
+  de verdade pede outro material (transmissão, com um passe extra de desenho) e não foi feito.
+- *Cabelo*: primeiro três cascas (na têmpora as camadas apareciam como lâminas); trocadas por
+  **mechas** ("hair cards", o método dos jogos): uma casca fechada tapa o couro cabeludo e por cima
+  vão 1.200 fitas de 4 trechos, cada uma nascendo num ponto do couro cabeludo, seguindo a
+  superfície na direção do penteado e se afastando até a ponta; a textura de fios cortada pela
+  transparência faz de cada fita um punhado de fios. Cada vértice herda as formas do vértice de
+  pele mais próximo (acompanha o formato da cabeça) e a normal da pele (pega a luz como a cabeça).
+  Custo medido por software: 236 ms por quadro contra 223 ms antes das mechas, dentro do ruído.
+  Erro achado: as fitas saíram viradas para dentro e ficavam pretas; a ordem dos triângulos foi
+  trocada. Aquém: um só penteado (curto, para trás), as mechas não balançam, sem cabelo comprido.
+- **Criaturas prontas (2026-12-23)**: botões Lobo, Dragão, Onça e Águia no Studio carregam `/models/lobo.glb`,
+  `dragao.glb`, `onca.glb` e `ave.glb`, esculpidos do zero por `scripts/build-creature-heads.py` (campo de distância +
+  marching cubes, como a ave de teste; cor por vértice; 74 mil e 87 mil vértices). Ao lado de cada um
+  vai `<nome>.rig.json`, a receita de fábrica (pontos do rosto e espécie), que `loadRecipe` busca quando
+  não há receita salva: o rig de focinho monta ao abrir, no Studio e no `/obs`, sem clique e sem nada
+  no link. Medido por software: rig em 2 a 4 s. O ponto do olho na receita tem de estar na superfície
+  do globo, no meio da abertura da órbita (com o centro da esfera o rig não acha o globo e cai no
+  caminho humano, que rasga o focinho). Dentes do lobo maiores pela opção `toothScale` da espécie.
+  Cada arquivo leva o enquadramento nos extras da cena (`fit`, `lift`): sem isso o pescoço comprido da
+  onça e da águia punha os olhos fora do quadro.
+  Relevo fino (2026-12-24): cada arquivo leva um mapa de normais que se repete (fios de pelo, escamas
+  sobrepostas ou penas), gerado pelo script, com UV por projeção em caixa (os vértices na divisa são
+  duplicados com a mesma normal; o arquivo vai a 84 a 111 mil vértices e 5 a 6 MB). O UV é zerado no globo
+  do olho e no bico. Olhos com íris de fibras, anel escuro e brilho pintado. A onça foi refeita: focinho
+  curto mais estreito que a bochecha, boca pequena sob as almofadas do bigode, queixo e focinho claros.
+  Segunda passada no mesmo dia: lobo com focinho mais curto e alto (era um tubo fino; com os sulcos de pelo
+  esculpidos mais rasos os dentes e o interior passaram a aparecer na boca inteira) e onça com focinho mais
+  estreito e arredondado. Tom da pelagem no Studio (`CreatureTint`): multiplica a cor pintada, então escurece
+  e tinge mas não clareia, e pega os olhos junto; vai em `material.color` da receita e chega ao `/obs` pelo
+  link. Da receita salva de uma criatura pronta só a cor é usada: os pontos do rosto vêm sempre do arquivo.
+  Limite do método: esculpir por fórmula dá forma estilizada. Bicho realista pede malha feita por artista
+  ou escaneada, com textura de foto; o rig de focinho já monta em malha importada.
+  Tentado e descartado: esticar o rosto humano num focinho (saía um babuíno). Aquém: escultura de
+  desenho animado (lobo sem pelo de verdade, olho que é só íris), sem sobrancelha nem bochecha que se
+  mexam além do que o rig de focinho dá (32 formas, contra 77 do humano), sem controle de cor nem de
+  formato no painel. No rosto humano: traços `id24` (orelhas no alto) e `id25` (chifres, curtos e em
+  parte sob o cabelo) e a raça Tiefling.
+- *Defeito corrigido (2026-12-23)*: `faceMeshRef` é a maior malha, e desde o cabelo em camadas a maior
+  malha do rosto modelo é o cabelo; a cor da pele ia para o cabelo e era sobrescrita. `tintRecipe`
+  agora pinta o material `pele` pelo nome. As imagens de raça anteriores tinham o rosto cor de pele humana.
+- *Visto no teste*: ao abrir o Studio ou o `/obs`, o rosto padrão aparece antes de a receita
+  (formato e cores) ser aplicada; no desenho por software isso leva de 10 a 25 s. Não medido em GPU.
+- *Lição de teste*: a sala do ambiente também é uma `Scene`; o gancho de teste `__scenes` passou
+  a filtrar pela cena que tem `environment`.
+
+**Raças e traços de criatura (2026-12-23, noite).** O ICT só tem gente, então os traços são
+fabricados no script como campos de deslocamento no espaço, gravados como morphs `id16`…`id23`
+depois dos 16 de formato: orelhas pontudas, orelhas (tamanho), arcada da testa, mandíbula para a
+frente, presas (os caninos de baixo esticados), nariz largo e chato, nariz comprido, focinho
+curto. Como o campo vale para todo vértice da região, dentes, gengiva e língua vão junto com a
+pele, e as 51 expressões continuam por cima. Vão na mesma lista `shape` da receita, então Studio
+e `/obs` não precisaram de código novo. No painel (`ModelHeadPanel.tsx`) há raças prontas, que
+são só pesos e cores: Humano, Elfo, Orc, Goblin. Conferido em imagem: frente, 3/4, perfil, boca
+aberta e cara de bravo em cada uma. Dois defeitos achados e corrigidos: pontas dos dentes de cima
+eram esticadas junto com as presas (a escolha era pela altura; agora é por quem desce com a
+mandíbula) e a mandíbula do orc fazia um degrau na bochecha.
+Aquém: são humanoides; o "focinho curto" só dá um rosto prognata, não um animal (a raça "Fera"
+foi testada e tirada por isso). Animal, dragão ou monstro de focinho continua sendo importar o
+modelo e montar (rig de focinho). As presas atravessam o lábio de cima em vez de empurrá-lo. A
+cor do lábio é uma razão sobre a pele, então em pele verde ele sai oliva escuro. Sem barba
+(anão), sem chifres.
+
+**Construtor de rosto (2026-12-23).** Os 100 modos de identidade do ICT-FaceKit são componentes
+estatísticas misturadas (um modo mexe em crânio, pescoço e queixo ao mesmo tempo). O script mede
+16 coisas no rosto pelos 68 pontos do ICT (tamanho da cabeça, largura e comprimento do rosto,
+mandíbula, queixo, nariz, boca, lábios, olhos, sobrancelhas, testa, pescoço) e, para cada uma,
+calcula a combinação dos 100 modos que a muda segurando as outras (mínimos quadrados com
+amortecimento), normalizada para um desvio-padrão do espaço de rostos por unidade. Vão no arquivo
+como morphs `id0`…`id15`; o driver ao vivo só toca nos nomes ARKit, então eles ficam onde a
+receita os põe. Medido: cada controle muda a própria medida em 0,4 a 0,9 desvio por unidade e o
+maior vazamento para outra medida é 0,38. No Studio, sob o botão do rosto modelo
+(`ModelHeadPanel.tsx`): "Sortear rosto", "Rosto médio", os 16 controles com nome, cor da pele
+(vai no material; os vértices guardam a razão para lábios e sobrancelhas), cor dos olhos (a íris
+é uma peça com material próprio), cabelo e cor do cabelo. Tudo entra na receita (`shape`,
+`material.color`, `irisColor`, `hair`, `hairColor`) e é aplicado por `tintRecipe`, igual no
+Studio e no `/obs`. Conferido: link do `/obs` com rosto sorteado, pele e olhos trocados mostra os
+mesmos pesos e cores; reabrir o Studio mantém.
+Limites: como o modelo é do app e não do motor local, a receita viaja no link do `/obs`, então
+**depois de mexer no rosto é preciso copiar o link de novo para o OBS**; alguns controles são
+sutis (olhos, sobrancelhas) porque a população do ICT varia pouco neles; as normais não
+acompanham o formato; os morphs são inteiros de 16 bits (KHR_mesh_quantization, passo de 30 µm).
+Próximos passos: guardar rostos prontos, mais cortes de cabelo, barba, sobrancelha na cor do
+cabelo. O texto abaixo é o plano original.
+
+**Rosto modelo humano.** A ideia da "maquiagem" sobre rostos modelo precisa de cabeças
+humanas texturizadas e de licença livre para embutir no app; não achei nenhuma nesta rodada.
+O que funciona hoje para humano realista é o caminho do busto do dono: modelo texturizado
+importado, detecção automática e as 52 formas. O que mais separa esse resultado do original
+são os olhos fabricados (globo e íris lisos); melhorar isso rende mais do que uma biblioteca
+de rostos. Passos propostos: (1) íris com textura no olho fabricado;
+(2) procurar cabeças CC0 texturizadas e medir se montam; (3) só então a tela de escolha.
+
+### Modelo importado deitado ou virado (2026-12-23)
+
+Prioridade dita pelo dono: o que importa é o modelo 3D que o usuário importa; a plataforma tem de
+desmontá-lo e gerá-lo de novo com olhos, boca, língua e pálpebras. Criaturas prontas e rosto modelo
+são secundários.
+
+Um busto gerado por IA que ele importou vem deitado no arquivo (cabeça para +X, rosto para +Z). O
+botão automático não achava o rosto e mostrava pontos chutados. Agora `detectFaceLandmarks`, quando
+não acha na posição do arquivo, tenta as outras 23 posições de um cubo; e `turnToCamera` põe o rosto
+de pé (pela linha da boca e pelos olhos acima dela) antes de virar para a câmera, no Studio e em
+`/obs`. Medido nesse busto pela tela: 52 formas em 33 s por software, de pé e de frente nos dois.
+
+Fora da posição do arquivo o detector acha rosto onde não há (no kobold: na sola do pé e num relevo
+da armadura, e o rig humano montava ali). Por isso, nas posições tentadas, o achado só vale com
+relevo de rosto (nariz 0,2 a 0,7 da distância entre os olhos à frente do plano olhos-boca) e
+tamanho de pelo menos 6% do modelo. Limites: corpo inteiro deitado não passa nesse tamanho (marcar à
+mão); os limiares saíram de um busto e dois enganos, é pouco; criatura continua sem detecção
+automática (4 cliques); a busca nas 23 posições custa tempo quando não há rosto humano (não medido
+em GPU).
+
+Medido na mesma noite, ainda sem correção:
+
+- **Personagem de corpo inteiro com esqueleto e várias peças** (Michelle do Mixamo e um Ready Player
+  Me, pelo botão automático): não montava; **corrigido em 2026-12-24**. Três causas e o que foi feito:
+  a geometria de uma `SkinnedMesh` está na pose de ligação (deitada, outra escala), então ao carregar
+  o `.glb` cada peça com esqueleto vira malha comum na pose do arquivo (`bake-skinned.ts`; o ao vivo
+  não usa os ossos de um `.glb`); o rosto era procurado só na maior peça (a roupa), agora cada peça é
+  tentada, da maior para a menor, até 8; e em corpo inteiro (olhos a menos de 0,12 um do outro)
+  `turnToCamera` amplia até a escala de busto e leva a origem da raiz para o pescoço, senão a pose
+  da cabeça giraria o personagem pelos pés. Igual no Studio e em `/obs`. Limites: o corpo fica na
+  pose do arquivo (pose em T se for assim que ele vem); óculos sobre os olhos atrapalham (na
+  Michelle os globos fabricados aparecem por cima das lentes); o CesiumMan (rosto de poucos
+  polígonos) continua sem detecção; custo de memória de assar malhas grandes não medido.
+- **Criatura sem cliques**: existe detector aberto de animais (RTMPose-m treinado no AP-10K, 54 MB em
+  ONNX, dá olhos e focinho; Apache 2.0, dados do AP-10K com licença própria a conferir). Não foi
+  medido: a rede da sessão de trabalho bloqueia o huggingface.co. Achar olho e boca pelo relevo já
+  tinha sido tentado e descartado.
+- **Olhos fabricados com película úmida** (`MeshPhysicalMaterial`, verniz): ganham o ponto de luz; sem
+  ele o olhar ficava morto no busto realista. Custo por quadro não medido (três materiais pequenos).
+
+## Pronto para entregar
+
+Uma mudança no caminho ao vivo só está pronta quando:
+
+1. `npm run build` passa.
+2. Foi exercitada em `/obs` com perfil de navegador limpo, não só no Studio.
+3. Continua certa depois de recarregar a página e de reabrir o app.
+4. Foi testada sem rosto na câmera e sem modelo.
+5. O relato diz o que foi medido e o que ainda depende do PC do Flavio.
+
+## Fontes
+
+- [MediaPipe Face Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker)
+- [Chromium: detecção de janela coberta no Windows](https://chromium.googlesource.com/chromium/src/+/master/docs/windows_native_window_occlusion_tracking.md)
+- [Fórum do OBS: câmera em Browser Source](https://obsproject.com/forum/threads/cant-get-mediastream-permissions-in-browser-source.143858/latest) (relatos de usuários, não documentação oficial)
+- three-vrm 3.5.4, `VRMUtils.rotateVRM0`: gira apenas modelos com `metaVersion` 0
