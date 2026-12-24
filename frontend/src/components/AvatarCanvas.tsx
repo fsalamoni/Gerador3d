@@ -39,6 +39,7 @@ import {
 import { estimateFaceLandmarks } from '../lib/face-landmark-estimate'
 import { detectFaceLandmarks } from '../lib/face-landmark-detect'
 import { bakeSkinnedMeshes } from '../lib/bake-skinned'
+import { addMissingNormals } from '../lib/smooth-normals'
 import { sourceGeometry } from '../lib/face-rig'
 import { loadFaceTemplate } from '../lib/face-template'
 import type { Bounds3 } from '../lib/copilot-client'
@@ -62,7 +63,7 @@ export interface AvatarCanvasHandle {
   setMarkers: (points: { local: [number, number, number]; color?: number }[]) => void
   /** Finds the face on the model (same detector as the webcam). `detected: false`
    * = it saw no face and the points are only a guess from proportions. */
-  guessLandmarks: () => Promise<{ landmarks: FaceLandmarks; detected: boolean; iris?: string } | null>
+  guessLandmarks: () => Promise<{ landmarks: FaceLandmarks; detected: boolean; iris?: string; sclera?: string } | null>
   /** Meio dos lábios de cima e de baixo, na superfície do modelo, a partir dos dois olhos e
    * dos dois cantos da boca já marcados. Poupa dois cliques em criaturas, onde o detector
    * de rosto não funciona. O rig depois acha a linha exata entre os lábios. */
@@ -226,7 +227,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       root.updateWorldMatrix(true, true)
       const upright = (m: THREE.Mesh) => new THREE.Matrix4().makeRotationY(facesBackRef.current ? Math.PI : 0)
         .multiply(root.matrixWorld.clone().invert()).multiply(m.matrixWorld)
-      const seen: { iris?: string } = {}
+      const seen: { iris?: string; sclera?: string } = {}
       // Personagem em várias peças: o rosto pode não estar na maior (que costuma ser a roupa).
       // Primeiro cada peça como o arquivo a traz, da maior para a menor; só depois as outras posições.
       const count = (m: THREE.Mesh) => sourceGeometry(m).getAttribute('position')?.count ?? 0
@@ -235,10 +236,10 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         const found = await detectFaceLandmarks(piece, sourceGeometry(piece), upright(piece), seen, false)
         if (!found) continue
         faceMeshRef.current = piece
-        return { landmarks: found, detected: true, iris: seen.iris }
+        return { landmarks: found, detected: true, ...seen }
       }
       const found = await detectFaceLandmarks(mesh, sourceGeometry(mesh), upright(mesh), seen)
-      if (found) return { landmarks: found, detected: true, iris: seen.iris }
+      if (found) return { landmarks: found, detected: true, ...seen }
       const guess = (landmarks: FaceLandmarks) => ({ landmarks, detected: false })
       // Geometry-based estimate: snaps to the real surface + mirrors L/R, so it
       // works on stylized/drawn humanoids too. Falls back to a bbox guess.
@@ -551,6 +552,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
           if (disposed) return
           glbRoot = gltf.scene
           bakeSkinnedMeshes(glbRoot)
+          addMissingNormals(glbRoot)
           glbRoot.traverse((o) => {
             const mesh = o as THREE.Mesh
             if (mesh.isMesh) {

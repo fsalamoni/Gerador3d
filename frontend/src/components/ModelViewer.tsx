@@ -7,6 +7,7 @@ import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { addMissingNormals } from '../lib/smooth-normals'
 
 interface Props {
   url?: string
@@ -74,6 +75,7 @@ export default function ModelViewer({ url, className = '', autoRotate = true }: 
         url,
         (gltf) => {
           if (disposed) return
+          addMissingNormals(gltf.scene)
           // Modelos gerados (marching cubes) podem ter faces com orientação
           // invertida; renderizar double-sided evita o modelo "sumir".
           gltf.scene.traverse((o) => {

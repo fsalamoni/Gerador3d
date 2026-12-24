@@ -110,6 +110,7 @@ export default function FaceRigPanel({
   const recipeRef = useRef<AvatarRecipe>(DEFAULT_RECIPE)
   /** Cor da íris que o detector leu na textura, até a pessoa montar. */
   const irisSeen = useRef<string>()
+  const scleraSeen = useRef<string>()
 
   const ready = REQUIRED.every((k) => marks[k])
 
@@ -242,6 +243,7 @@ export default function FaceRigPanel({
     if (!g) return
     showLandmarks(g.landmarks)
     irisSeen.current = g.iris
+    scleraSeen.current = g.sclera
     if (g.iris && !recipeRef.current.irisColor) setIrisColor(g.iris)
     if (built) setDirty(true)
     setError(g.detected ? 'Rosto encontrado. Gire o modelo e corrija qualquer ponto fora do lugar.' : GUESSED)
@@ -273,7 +275,7 @@ export default function FaceRigPanel({
       // A íris vista na textura vale enquanto ninguém escolheu outra.
       const iris = recipeRef.current.irisColor ? {} : { irisColor: g.iris }
       if (iris.irisColor) setIrisColor(iris.irisColor)
-      await applyAndSave({ landmarks: g.landmarks, gain, mouth: true, eyes: true, hair, presetId, ...iris })
+      await applyAndSave({ landmarks: g.landmarks, gain, mouth: true, eyes: true, hair, presetId, ...iris, scleraColor: g.sclera })
       setInterior(true)
       setEyes(true)
       setBuilt(true)
@@ -319,6 +321,7 @@ export default function FaceRigPanel({
         }
         await applyAndSave({
           landmarks: lm, gain: g, mouth: withMouth, eyes: withEyes, hair: withHair, presetId: pid,
+          ...(scleraSeen.current ? { scleraColor: scleraSeen.current } : {}),
           // Trocar de espécie traz a íris dela; a cor escolhida à mão valia para a anterior.
           ...(pid !== recipeRef.current.presetId ? { irisColor: undefined } : !recipeRef.current.irisColor && irisSeen.current ? { irisColor: irisSeen.current } : {}),
         })
