@@ -500,6 +500,17 @@ def _load_hunyuan_pipeline(model_id, subfolder):
     return pipe
 
 
+def _tirar_hastes(mesh):
+    """Tira os poucos triângulos gigantes que às vezes ligam pontos distantes (hastes finas da
+    mão ao pé; 8 de 16 formas no PC do dono, conforme a semente). No marching cubes nenhuma
+    aresta passa da diagonal de um voxel; as defeituosas passaram de 3 vezes o percentil 99.
+    Deixa furos pequenos no lugar."""
+    import numpy as np
+    tri = mesh.triangles
+    aresta = np.linalg.norm(tri - np.roll(tri, 1, axis=1), axis=2).max(axis=1)
+    mesh.update_faces(aresta <= 3 * np.quantile(aresta, .99))
+
+
 def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
                  image_path, out_path, progress, params=None):
     """Núcleo compartilhado pelos backends Hunyuan3D (2.1 e 2mini).
@@ -558,6 +569,7 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
     # Quase metade dos triângulos do mini vinha vazia (área zero) no PC do dono.
     try:
         mesh.update_faces(mesh.nondegenerate_faces())
+        _tirar_hastes(mesh)
         mesh.remove_unreferenced_vertices()
     except Exception as exc:  # noqa: BLE001
         print(f"[backends] limpeza da malha pulada ({exc}).", flush=True)
@@ -684,6 +696,8 @@ def _paint_isolated(mesh, image, params, progress, cache_key):
         return paint_texture(mesh, image, params, progress, cache_key=cache_key)
     if not Path(texlibs).is_dir():
         raise RuntimeError("as bibliotecas de cor não estão instaladas; reinstale o Hunyuan3D")
+    if isinstance(image, (str, os.PathLike)):
+        image = _cutout(image)  # foto com fundo (texture_mesh) manchava a nuca e a roupa
     import shutil
     import subprocess
     import trimesh
