@@ -1,5 +1,7 @@
-import sys, types
-sys.path.insert(0, "/home/claude/Gerador3d/worker-3dgen")
+"""Recorte do fundo, com um rembg falso que apaga os ombros (precisa de opencv):
+python worker-3dgen/tests/test_recorte.py"""
+import os, sys, types
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import numpy as np
 from PIL import Image, ImageDraw
 import backends
