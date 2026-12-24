@@ -57,6 +57,20 @@ alvo = np.array([200, 60, 40]) / 255
 assert np.abs(centro - alvo).max() < .02, centro              # de frente: a cor da foto
 assert np.abs(costas - alvo).sum() < np.abs(np.array([.3, .3, .6]) - alvo).sum(), costas  # costas acompanham
 
+# O acerto de cor muda a cor das costas, não apaga o desenho fino da pintura.
+fina = pintura + .04 * (torch.arange(LADO) // 2 % 2 * 2 - 1)[None, :, None]
+nova, aviso = backends._projetar_foto(r, fina.clone(), foto)
+assert "foto projetada" in aviso, aviso
+miolo = (slice(LADO // 2 - 60, LADO // 2 + 60), slice(324, 444))
+
+
+def detalhe(t):
+    g = t[miolo].mean(2)
+    return float((g[:, 2:] - g[:, :-2]).abs().mean())
+
+
+assert detalhe(nova) > .8 * detalhe(fina), (detalhe(nova), detalhe(fina))
+
 # Silhueta que não bate, ou foto sem recorte: a pintura fica como estava.
 for ruim in (elipse(280, 60), foto.convert("RGB"), None):
     igual, aviso = backends._projetar_foto(r, pintura.clone(), ruim)
