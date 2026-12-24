@@ -394,18 +394,78 @@ def _trellis(task, prompt, image_path, out_path, progress, params=None):
 
 def _cutout(image_path):
     """Imagem recortada do fundo (RGBA) para o Hunyuan, que não remove o fundo sozinho: com
-    fundo liso ele esculpia uma parede em volta da cabeça. Imagem que já tem transparência
-    passa como está; se o rembg falhar, segue o caminho do arquivo e avisa no registro."""
+    fundo liso ele esculpia uma parede em volta da cabeça. Se o recorte falhar, segue o caminho
+    do arquivo e avisa no registro."""
     try:
         from PIL import Image
-        image = Image.open(image_path)
-        if image.mode == "RGBA" and image.getextrema()[3][0] < 250:
-            return image
-        import rembg
-        return rembg.remove(image.convert("RGB"), session=_get_rembg_session())
+        return _recortar(Image.open(image_path))
     except Exception as exc:  # noqa: BLE001
         print(f"[backends] fundo nao removido ({exc}); usando a imagem como veio.", flush=True)
         return image_path
+
+
+def _recortar(imagem):
+    """Recorte do fundo. Imagem que já tem transparência (RGBA ou paleta) passa como está.
+    O rembg sozinho apagava ombros e roupa num retrato que encosta na borda (personagem azul do
+    dono, 2026-12-24). Então, quando o fundo é liso (medido pelas bordas) E a figura encosta na
+    borda, refina com o grabCut do OpenCV, semeado pela diferença de cor para o fundo e pelo
+    que o rembg tem certeza. Em qualquer outro caso devolve o rembg puro.
+    Testado em 1 foto real e exemplos do Hunyuan; não em cabelo solto ou roupa da cor do fundo."""
+    import numpy as np
+    from PIL import Image
+    if "transparency" in imagem.info or imagem.mode in ("LA", "PA"):
+        imagem = imagem.convert("RGBA")  # PNG de paleta também pode vir recortado
+    if imagem.mode == "RGBA" and imagem.getextrema()[3][0] < 250:
+        return imagem
+    import rembg
+    rgb = imagem.convert("RGB")
+    puro = rembg.remove(rgb, session=_get_rembg_session())
+    try:
+        import cv2
+    except ImportError:
+        return puro
+    pq = rgb.copy()
+    pq.thumbnail((1024, 1024))  # grabCut em tamanho limitado; a máscara volta ao tamanho original
+    x = np.asarray(pq)
+    h, w = x.shape[:2]
+    f = max(3, round(.04 * min(h, w)))
+    faixas = [x[:f], x[-f:], x[:, :f], x[:, -f:]]
+    amostra = np.concatenate([q.reshape(-1, 3) for q in faixas]).astype(float)
+    fundo = np.median(amostra, 0)
+    # Desvio robusto: a figura costuma encostar numa borda e isso não é fundo irregular.
+    dist = np.abs(amostra - fundo).max(1)
+    desvio = float(np.median(dist))
+    lim = max(12., 4 * desvio)
+    if desvio > 6 or float((dist < lim).mean()) < .6:
+        return puro  # fundo não uniforme
+    toca = max(float((np.abs(q.astype(float) - fundo).max(2) >= lim).mean()) for q in faixas)
+    if toca < .1:
+        return puro  # figura inteira no quadro: o rembg acerta e o grabCut traria a sombra do chão
+    d = np.abs(x.astype(float) - fundo).max(2)
+    alfa = np.asarray(puro.getchannel("A").resize((w, h), Image.BILINEAR))
+    mk = np.where(d < lim, cv2.GC_PR_BGD, cv2.GC_PR_FGD).astype("uint8")
+    borda = np.zeros((h, w), bool)
+    borda[:f] = borda[-f:] = True
+    borda[:, :f] = borda[:, -f:] = True
+    mk[borda & (d < lim)] = cv2.GC_BGD
+    mk[alfa > 240] = cv2.GC_FGD
+    if not (mk == cv2.GC_FGD).any() or not (mk == cv2.GC_BGD).any():
+        return puro
+    cv2.grabCut(cv2.cvtColor(x, cv2.COLOR_RGB2BGR), mk, None, np.zeros((1, 65)),
+                np.zeros((1, 65)), 5, cv2.GC_INIT_WITH_MASK)
+    a = ((mk == cv2.GC_FGD) | (mk == cv2.GC_PR_FGD)).astype("uint8")
+    n, lb, st, _ = cv2.connectedComponentsWithStats(a)
+    if n < 2:
+        return puro
+    a = (lb == 1 + st[1:, cv2.CC_STAT_AREA].argmax()).astype("uint8")
+    k = max(3, round(.008 * min(h, w)) | 1)
+    a = cv2.copyMakeBorder(a, k, k, k, k, cv2.BORDER_REPLICATE)  # não comer a borda encostada
+    a = cv2.erode(cv2.morphologyEx(a, cv2.MORPH_CLOSE, np.ones((k, k), "uint8")),
+                  np.ones((3, 3), "uint8"), iterations=max(1, round(min(h, w) / 350)))[k:-k, k:-k]
+    if (a[alfa > 240] > 0).mean() < .9:
+        return puro  # perdeu parte do que o rembg tinha certeza
+    rgb.putalpha(Image.fromarray(cv2.GaussianBlur(a * 255, (3, 3), 0)).resize(rgb.size, Image.BILINEAR))
+    return rgb
 
 
 def _load_hunyuan_pipeline(model_id, subfolder):
@@ -440,6 +500,17 @@ def _load_hunyuan_pipeline(model_id, subfolder):
     return pipe
 
 
+def _tirar_hastes(mesh):
+    """Tira os poucos triângulos gigantes que às vezes ligam pontos distantes (hastes finas da
+    mão ao pé; 8 de 16 formas no PC do dono, conforme a semente). No marching cubes nenhuma
+    aresta passa da diagonal de um voxel; as defeituosas passaram de 3 vezes o percentil 99.
+    Deixa furos pequenos no lugar."""
+    import numpy as np
+    tri = mesh.triangles
+    aresta = np.linalg.norm(tri - np.roll(tri, 1, axis=1), axis=2).max(axis=1)
+    mesh.update_faces(aresta <= 3 * np.quantile(aresta, .99))
+
+
 def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
                  image_path, out_path, progress, params=None):
     """Núcleo compartilhado pelos backends Hunyuan3D (2.1 e 2mini).
@@ -455,6 +526,8 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
         subfolder = os.environ.get("HUNYUAN_SUBFOLDER", default_subfolder)
         _MODELS[cache_key] = _load_hunyuan_pipeline(model_id, subfolder)
     pipe = _MODELS[cache_key]
+    if cuda_available() and hasattr(pipe, "to"):
+        pipe.to("cuda")  # a geração anterior com cor pode tê-lo deixado na RAM
 
     if task == "text_to_3d" or not image_path:
         tmp = str(Path(tempfile.gettempdir()) / "gr3d_t2i.png")
@@ -493,23 +566,28 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
         # (o dict de vistas no caminho multi-view; não rebaixa para 1 imagem).
         mesh = pipe(image=image_arg)[0]
 
-    # Textura PBR (opt-in): exige o paint pipeline + módulos compilados
-    # (custom_rasterizer/differentiable_renderer), que não vêm no caminho de
-    # instalação padrão. Habilite com params{"texture": true} se compilou-os.
-    if params.get("texture", False):
-        try:
-            mesh = paint_texture(mesh, image_path, params, progress,
-                                 cache_key=cache_key + ":paint")
-        except Exception as exc:  # noqa: BLE001
-            print(f"[backends] textura PBR indisponível ({exc}); exportando geometria.",
-                  flush=True)
-
     # Quase metade dos triângulos do mini vinha vazia (área zero) no PC do dono.
     try:
         mesh.update_faces(mesh.nondegenerate_faces())
+        _tirar_hastes(mesh)
         mesh.remove_unreferenced_vertices()
     except Exception as exc:  # noqa: BLE001
         print(f"[backends] limpeza da malha pulada ({exc}).", flush=True)
+
+    # Cor (opt-in, params{"texture": true}). Se falhar, sai só a forma.
+    if params.get("texture", False):
+        try:
+            cut = image_arg.get("front") if isinstance(image_arg, dict) else image_arg
+            if os.environ.get("GERADOR3D_TEXLIBS"):
+                # A cor roda em outro processo e chegou a 15,6 de 16 GB com a forma ainda na
+                # placa: guarda o modelo de forma na RAM (0,5 s; volta em 0,6 s). Só tirá-lo do
+                # cache não basta: algo no hy3dgen ainda o referencia e a VRAM não é devolvida.
+                if cuda_available() and hasattr(pipe, "to"):
+                    pipe.to("cpu")
+                    get_torch().cuda.empty_cache()
+            mesh = _paint_isolated(mesh, cut, params, progress, cache_key + ":paint")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[backends] cor indisponível ({exc}); exportando só a forma.", flush=True)
     _validate_mesh(mesh, cache_key)
     if progress:
         progress(90, "exportando GLB")
@@ -589,7 +667,7 @@ def _load_paint_pipeline(params):
         torch_rasterizer.install()
         from hy3dgen.texgen import Hunyuan3DPaintPipeline  # type: ignore
         model = os.environ.get("HUNYUAN_PAINT_MODEL", "tencent/Hunyuan3D-2")
-        return ("v2", Hunyuan3DPaintPipeline.from_pretrained(model))
+        return ("v2", Hunyuan3DPaintPipeline.from_pretrained(model))  # turbo é o padrão deles
     except Exception as exc:  # noqa: BLE001
         errors.append(f"2.0 (hy3dgen.texgen): {exc}")
 
@@ -597,6 +675,56 @@ def _load_paint_pipeline(params):
         "Hunyuan3D-Paint indisponível. Requer o repositório Hunyuan3D-2.1 (hy3dpaint, "
         "com custom_rasterizer + differentiable_renderer compilados) OU hy3dgen.texgen "
         "(Hunyuan3D-2). Detalhes: " + " | ".join(errors))
+
+
+_PAINT_CHILD = (
+    "import os, sys; "
+    "sys.path[:0] = [p for p in (os.environ.pop('GERADOR3D_TEXLIBS', None), os.environ.get('PIP_TARGET'), "
+    "os.environ.get('GERADOR3D_WORKER')) if p]; "
+    "import backends; backends.texture_mesh(sys.argv[1], sys.argv[2], sys.argv[3], "
+    "progress=lambda p, m: print(m, flush=True))")
+
+
+def _paint_isolated(mesh, image, params, progress, cache_key):
+    """Pinta a malha em OUTRO processo do Python. A cor do Hunyuan3D-2 exige diffusers e
+    transformers mais novos que os travados para o TripoSR; eles ficam numa pasta à parte
+    (GERADOR3D_TEXLIBS) que só esse processo põe na frente. De quebra a VRAM da forma e a da
+    cor não se somam para sempre: o processo da cor devolve a dele ao terminar.
+    Sem GERADOR3D_TEXLIBS (ambiente de desenvolvimento), pinta no próprio processo."""
+    texlibs = os.environ.get("GERADOR3D_TEXLIBS")
+    if texlibs is None:
+        return paint_texture(mesh, image, params, progress, cache_key=cache_key)
+    if not Path(texlibs).is_dir():
+        raise RuntimeError("as bibliotecas de cor não estão instaladas; reinstale o Hunyuan3D")
+    if isinstance(image, (str, os.PathLike)):
+        image = _cutout(image)  # foto com fundo (texture_mesh) manchava a nuca e a roupa
+    import shutil
+    import subprocess
+    import trimesh
+    tmp = Path(tempfile.mkdtemp(prefix="gr3d_cor_"))
+    try:
+        return _paint_child(mesh, image, progress, tmp, trimesh, subprocess)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _paint_child(mesh, image, progress, tmp, trimesh, subprocess):
+    ref = tmp / "ref.png"
+    if isinstance(image, (str, os.PathLike)):
+        ref = Path(image)
+    else:
+        image.save(ref)
+    mesh.export(tmp / "in.glb")
+    if progress:
+        progress(78, "pintando com as cores da imagem")
+    env = dict(os.environ, GERADOR3D_WORKER=str(Path(__file__).resolve().parent))
+    done = subprocess.run([sys.executable, "-c", _PAINT_CHILD, str(tmp / "in.glb"), str(ref),
+                           str(tmp / "out.glb")], env=env, capture_output=True, text=True,
+                          errors="replace")
+    print(done.stdout[-2000:], flush=True)
+    if done.returncode != 0 or not (tmp / "out.glb").exists():
+        raise RuntimeError(done.stderr.strip()[-600:] or f"processo da cor saiu com {done.returncode}")
+    return trimesh.load(tmp / "out.glb", force="mesh")
 
 
 def paint_texture(mesh, image_path, params=None, progress=None, cache_key="paint"):
@@ -625,7 +753,16 @@ def paint_texture(mesh, image_path, params=None, progress=None, cache_key="paint
         out = res if isinstance(res, str) and Path(res).exists() else tmp_out
         return trimesh.load(out, force="mesh")
 
-    # layout "v2": pinta direto na malha.
+    # layout "v2": pinta direto na malha. A forma sai com centenas de milhares de triângulos e
+    # o desdobramento UV (xatlas) não anda com isso; o exemplo do próprio Hunyuan reduz a 40 mil.
+    faces = int(params.get("textureFaces") or os.environ.get("HUNYUAN_PAINT_FACES", "40000"))
+    if len(getattr(mesh, "faces", ())) > faces:
+        # O trimesh do app (4.0.5) só reduz pelo open3d, que não vem; o fast-simplification vem
+        # com as bibliotecas de cor. A malha reduzida pode deixar de ser estanque.
+        import fast_simplification
+        import trimesh
+        verts, tris = fast_simplification.simplify(mesh.vertices, mesh.faces, target_count=faces)
+        mesh = trimesh.Trimesh(verts, tris)
     return pipe(mesh, image=image_path)
 
 
@@ -640,7 +777,7 @@ def texture_mesh(mesh_path, image_path, out_path, progress=None, params=None):
         progress(20, "carregando malha")
     import trimesh
     mesh = trimesh.load(mesh_path, force="mesh")
-    mesh = paint_texture(mesh, image_path, params, progress, cache_key="paint")
+    mesh = _paint_isolated(mesh, image_path, params, progress, "paint")
     if progress:
         progress(90, "exportando GLB")
     mesh.export(out_path)
