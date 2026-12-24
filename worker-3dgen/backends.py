@@ -582,8 +582,11 @@ def _load_paint_pipeline(params):
         return ("v21", Hunyuan3DPaintPipeline(conf))
     except Exception as exc:  # noqa: BLE001
         errors.append(f"2.1 (hy3dpaint): {exc}")
-    # 2) Cai para o 2 / 2mini.
+    # 2) Cai para o 2 / 2mini. O único módulo compilado que a textura do 2 usa é o
+    #    custom_rasterizer; sem ele entra o rasterizador em PyTorch (torch_rasterizer.py).
     try:
+        import torch_rasterizer
+        torch_rasterizer.install()
         from hy3dgen.texgen import Hunyuan3DPaintPipeline  # type: ignore
         model = os.environ.get("HUNYUAN_PAINT_MODEL", "tencent/Hunyuan3D-2")
         return ("v2", Hunyuan3DPaintPipeline.from_pretrained(model))
