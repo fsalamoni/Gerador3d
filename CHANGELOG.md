@@ -2,6 +2,17 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.6.1 — 2026-12-24 (gerador com cor)
+
+- **Gerar com as cores da imagem:** com o Hunyuan3D-2mini instalado, a tela de geração ganha a
+  caixa "Pintar com as cores da imagem" (Hunyuan3D-Paint 2.0, Tencent). Não precisa de CUDA
+  Toolkit nem de compilar nada. Medido numa RTX 5060 Ti de 16 GB: cerca de 80 s no total,
+  modelo final com 40 mil faces e textura de 2048x2048. Na primeira vez baixa cerca de 17 GB.
+  Quem já tinha o Hunyuan instalado precisa instalá-lo de novo para receber as bibliotecas de cor.
+- **Limites conhecidos da cor:** usa quase toda a memória de uma placa de 16 GB (feche outros
+  programas que usem a placa); o recorte automático do fundo pode apagar ombros e roupa; sombra
+  forte na imagem vira preto nas laterais e na nuca; a malha reduzida pode não ser estanque.
+
 ## 0.6.0 — 2026-12-22 (rosto real)
 
 - **A boca abre de verdade:** os lábios são cortados na malha do personagem e por dentro há

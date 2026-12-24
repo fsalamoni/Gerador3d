@@ -504,6 +504,15 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
     if params.get("texture", False):
         try:
             cut = image_arg.get("front") if isinstance(image_arg, dict) else image_arg
+            if os.environ.get("GERADOR3D_TEXLIBS"):
+                # A cor roda em outro processo e chegou a 15,6 de 16 GB com a forma ainda na
+                # placa: solta o modelo de forma antes (volta a carregar na próxima geração).
+                _MODELS.pop(cache_key, None)
+                del pipe
+                import gc
+                gc.collect()
+                if cuda_available():
+                    get_torch().cuda.empty_cache()
             mesh = _paint_isolated(mesh, cut, params, progress, cache_key + ":paint")
         except Exception as exc:  # noqa: BLE001
             print(f"[backends] cor indisponível ({exc}); exportando só a forma.", flush=True)
@@ -615,9 +624,17 @@ def _paint_isolated(mesh, image, params, progress, cache_key):
         return paint_texture(mesh, image, params, progress, cache_key=cache_key)
     if not Path(texlibs).is_dir():
         raise RuntimeError("as bibliotecas de cor não estão instaladas; reinstale o Hunyuan3D")
+    import shutil
     import subprocess
     import trimesh
     tmp = Path(tempfile.mkdtemp(prefix="gr3d_cor_"))
+    try:
+        return _paint_child(mesh, image, progress, tmp, trimesh, subprocess)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _paint_child(mesh, image, progress, tmp, trimesh, subprocess):
     ref = tmp / "ref.png"
     if isinstance(image, (str, os.PathLike)):
         ref = Path(image)
@@ -666,7 +683,12 @@ def paint_texture(mesh, image_path, params=None, progress=None, cache_key="paint
     # o desdobramento UV (xatlas) não anda com isso; o exemplo do próprio Hunyuan reduz a 40 mil.
     faces = int(params.get("textureFaces") or os.environ.get("HUNYUAN_PAINT_FACES", "40000"))
     if len(getattr(mesh, "faces", ())) > faces:
-        mesh = mesh.simplify_quadric_decimation(face_count=faces)
+        # O trimesh do app (4.0.5) só reduz pelo open3d, que não vem; o fast-simplification vem
+        # com as bibliotecas de cor. A malha reduzida pode deixar de ser estanque.
+        import fast_simplification
+        import trimesh
+        verts, tris = fast_simplification.simplify(mesh.vertices, mesh.faces, target_count=faces)
+        mesh = trimesh.Trimesh(verts, tris)
     return pipe(mesh, image=image_path)
 
 
