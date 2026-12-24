@@ -2,13 +2,25 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
-## 0.7.2 — 2026-12-24 (mesa trava menos)
+## 0.7.3 — 2026-12-24 (mesa trava menos)
 
 - **Quem entra na mesa trava menos os outros:** boca, olhos e expressões do personagem são montados
   fora da linha que desenha. O trabalho que parava a tela caiu de 1,4 s para 0,3 s com o lobo e de
   2,3 s para 0,3 s com a águia, medido sem placa de vídeo. O personagem sai idêntico ao do Estúdio.
 - **O personagem volta sozinho se a placa de vídeo reiniciar**, na mesa, no `/obs` e no Estúdio. Antes
   ele sumia da transmissão até alguém recarregar a fonte no OBS.
+
+## 0.7.2 — 2026-12-24 (modelo gerado no Studio)
+
+- **Modelo gerado com cor não aparece mais facetado:** o arquivo pintado sai sem normais e o
+  carregador o mostrava com faces chapadas. Agora o Studio, o `/obs` e o visualizador calculam
+  normais suaves quando o arquivo não traz (`smooth-normals.ts`), juntando os vértices duplicados
+  nas costuras da textura. Modelos que já trazem normais não mudam.
+- **Olho fabricado com a cor do olho pintado:** quando o "branco" do olho do personagem não é
+  branco (criatura de olho todo vermelho, por exemplo), o globo fabricado pega essa cor da textura.
+  Vai na receita (`scleraColor`), então chega igual ao `/obs`. Conferido em dois modelos gerados
+  (um de olho vermelho, um de olho branco, que ficou como estava); a íris continua pela regra antiga
+  e pode sair pálida nesses casos.
 
 ## 0.7.1 — 2026-12-24 (gerador com cor)
 

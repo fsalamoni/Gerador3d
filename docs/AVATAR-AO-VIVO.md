@@ -242,7 +242,11 @@ Agora o detector lê os texels pelo UV do ponto visto, num disco em volta dos ce
 MediaPipe (pontos 468 e 473), tira o que é escuro ou cor de pele e fica com o terço mais
 colorido; a cor vai na receita (`irisColor`), então chega ao `/obs`, e o seletor do painel
 mostra essa cor. No busto saiu azul-acinzentado, perto do original (conferido no `/obs`; um
-modelo só). Só vale quando o rosto é detectado e há textura; a leitura por vértice continua
+modelo só). **2026-12-24:** a mesma leitura dá também a cor do globo (`scleraColor` na
+receita), num anel logo fora da íris, metade de baixo; só é usada quando essa cor é viva (olho
+todo vermelho de criatura), senão fica o branco padrão. Conferido em dois modelos gerados pelo
+app. No mesmo dia: modelo sem normais (o que o gerador com cor produz) ganhava faces chapadas;
+`addMissingNormals` calcula normais suaves uma vez na carga, no Studio e no `/obs`. Só vale quando o rosto é detectado e há textura; a leitura por vértice continua
 como reserva. Se a cor do anel fica a menos de 0,1 da cor da
 bochecha (cabeça com o olho em malha separada, onde ali só há pálpebra), vale o castanho; a
 cabeça do readyplayer.me continuou castanha. Quando a cor vem só da leitura por vértice (a reserva), o
