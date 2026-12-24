@@ -454,7 +454,14 @@ veias do olho só aparecem de muito perto.
   do globo, no meio da abertura da órbita (com o centro da esfera o rig não acha o globo e cai no
   caminho humano, que rasga o focinho). Dentes do lobo maiores pela opção `toothScale` da espécie.
   Cada arquivo leva o enquadramento nos extras da cena (`fit`, `lift`): sem isso o pescoço comprido da
-  onça e da águia punha os olhos fora do quadro. A onça é a mais fraca (boca larga e reta, lembra um réptil).
+  onça e da águia punha os olhos fora do quadro.
+  Relevo fino (2026-12-24): cada arquivo leva um mapa de normais que se repete (fios de pelo, escamas
+  sobrepostas ou penas), gerado pelo script, com UV por projeção em caixa (os vértices na divisa são
+  duplicados com a mesma normal; o arquivo vai a 84 a 111 mil vértices e 5 a 6 MB). O UV é zerado no globo
+  do olho e no bico. Olhos com íris de fibras, anel escuro e brilho pintado. A onça foi refeita: focinho
+  curto mais estreito que a bochecha, boca pequena sob as almofadas do bigode, queixo e focinho claros.
+  Ainda aquém nela: o focinho visto de frente é quadrado e a mandíbula desce como uma placa. No lobo quase
+  não se veem dentes e a mandíbula é fina demais.
   Tentado e descartado: esticar o rosto humano num focinho (saía um babuíno). Aquém: escultura de
   desenho animado (lobo sem pelo de verdade, olho que é só íris), sem sobrancelha nem bochecha que se
   mexam além do que o rig de focinho dá (32 formas, contra 77 do humano), sem controle de cor nem de
