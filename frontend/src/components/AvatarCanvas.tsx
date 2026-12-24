@@ -728,7 +728,8 @@ function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks 
   if (!lm) return
   root.quaternion.identity()
   root.updateWorldMatrix(true, true)
-  const fwd = computeFaceFrame(lm).fwd.clone()
+  const frame = computeFaceFrame(lm)
+  const fwd = frame.fwd.clone()
   // Sentido: os lábios ficam do lado da frente do meio da malha.
   mesh.geometry.computeBoundingBox()
   const lips = new THREE.Vector3(...lm.upperLip).sub(mesh.geometry.boundingBox!.getCenter(new THREE.Vector3()))
@@ -738,9 +739,22 @@ function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks 
   const snout = new THREE.Vector3(...lm.upperLip).sub(eyes)
   if (snout.length() > new THREE.Vector3(...lm.eyeLeft).distanceTo(new THREE.Vector3(...lm.eyeRight))) fwd.copy(snout)
   fwd.transformDirection(mesh.matrixWorld)
+  // Arquivo deitado ou de cabeça para baixo (visto num busto gerado por IA, com a cabeça para +X):
+  // primeiro põe o rosto de pé, pela linha da boca e pelos olhos acima dela.
+  const up = frame.up.clone().transformDirection(mesh.matrixWorld)
+  const side = frame.right.clone().transformDirection(mesh.matrixWorld)
+  const stand = new THREE.Quaternion()
+  if (Math.abs(side.y) > 0.42 || up.y < 0) {
+    const ahead = frame.fwd.clone().transformDirection(mesh.matrixWorld)
+    if (ahead.dot(fwd) < 0) ahead.negate()
+    const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(up, ahead).normalize(), up, ahead)
+    stand.setFromRotationMatrix(basis).invert()
+    fwd.applyQuaternion(stand)
+  }
+  const lying = stand.w < 0.999
   const yaw = Math.atan2(fwd.x, fwd.z)
-  if (!Number.isFinite(yaw) || Math.abs(yaw) < 0.44) return
-  base.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yaw)
+  if (!Number.isFinite(yaw) || (!lying && Math.abs(yaw) < 0.44)) return
+  base.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yaw).multiply(stand)
   root.quaternion.copy(base)
   root.updateWorldMatrix(true, true)
   const c = new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3())

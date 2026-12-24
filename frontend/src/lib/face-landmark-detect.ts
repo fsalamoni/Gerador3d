@@ -42,14 +42,13 @@ export function movePoints(points: V3[], key: LandmarkKey, from: V3, to: V3): V3
 
 export async function detectFaceLandmarks(
   mesh: THREE.Mesh, source: THREE.BufferGeometry,
-  /** Da malha para um espaço em que o personagem olha para +Z, de pé. */
-  upright = new THREE.Matrix4(),
+  /** Da malha para um espaço em que o personagem olha para +Z, de pé (se o arquivo estiver direito). */
+  given = new THREE.Matrix4(),
   /** Saída: o que o detector viu além dos pontos. `iris` é a cor da íris na textura (#rrggbb). */
   seen: { iris?: string } = {},
 ): Promise<FaceLandmarks | null> {
   if (!source.getAttribute('position')) return null
-  const bb = new THREE.Box3().setFromBufferAttribute(source.getAttribute('position') as THREE.BufferAttribute).applyMatrix4(upright)
-  if (bb.isEmpty()) return null
+  if (new THREE.Box3().setFromBufferAttribute(source.getAttribute('position') as THREE.BufferAttribute).isEmpty()) return null
   let detector: Awaited<ReturnType<typeof createImageLandmarker>>
   try {
     detector = await createImageLandmarker()
@@ -68,13 +67,16 @@ export async function detectFaceLandmarks(
     scene.add(key)
     const copy = new THREE.Mesh(source, mesh.material)
     copy.matrixAutoUpdate = false
+    scene.add(copy)
+    const camera = new THREE.PerspectiveCamera(20, 1, 0.01, 1)
+    const caster = new THREE.Raycaster()
+    const attempt = (upright: THREE.Matrix4, parts: number[], strict = false): FaceLandmarks | null => {
+    const bb = new THREE.Box3().setFromBufferAttribute(source.getAttribute('position') as THREE.BufferAttribute).applyMatrix4(upright)
     copy.matrix.copy(upright)
     copy.updateMatrixWorld(true)
     const back = upright.clone().invert()
-    scene.add(copy)
     const size = bb.getSize(new THREE.Vector3())
     const mid = bb.getCenter(new THREE.Vector3())
-    const camera = new THREE.PerspectiveCamera(20, 1, 0.01, 1)
 
     const look = (x: number, y: number, side: number) => {
       const d = (side / 2) / Math.tan((10 * Math.PI) / 180)
@@ -91,7 +93,7 @@ export async function detectFaceLandmarks(
     // Cabeça, busto ou corpo inteiro: procura com enquadramentos cada vez mais fechados no topo.
     let face: { x: number; y: number }[] | undefined
     let [cx, cy, side] = [mid.x, mid.y, 0]
-    for (const part of [1, 0.65, 0.4, 0.25, 0.16]) {
+    for (const part of parts) {
       side = size.y * part * 1.25
       cy = bb.max.y - (size.y * part) / 2
       face = look(cx, cy, side)
@@ -99,7 +101,6 @@ export async function detectFaceLandmarks(
     }
     if (!face) return null
 
-    const caster = new THREE.Raycaster()
     // Modelo com o buraco dos olhos aberto: vale a pele mais próxima do ponto.
     const hit = (p: { x: number; y: number }): V3 | null => {
       for (const r of [0, 0.008, 0.016, 0.03, 0.045]) {
@@ -126,6 +127,17 @@ export async function detectFaceLandmarks(
     const points = IBUG68.map((i) => hit(face![i]))
     // O contorno do rosto pode cair fora da malha; o rig não usa a profundidade dele.
     if (points.some((p, i) => !p && i >= 17)) return null
+    // Numa posição que não é a do arquivo o detector acha rosto onde não há (visto: um rosto na sola
+    // do pé do kobold e outro num relevo da armadura). Rosto de verdade tem relevo de rosto (a ponta
+    // do nariz à frente do plano dos cantos dos olhos e da boca; medido: 0,37 da distância entre os
+    // cantos de fora dos olhos num busto, 0,00 e 0,89 nos dois enganos) e não é miúdo perto do modelo
+    // (0,24 do tamanho no busto, 0,04 no engano). Corpo inteiro deitado fica de fora: marcar à mão.
+    if (strict) {
+      const z = (i: number) => points[i]![2]
+      const span = Math.hypot(points[45]![0] - points[36]![0], points[45]![1] - points[36]![1])
+      const relief = (z(30) - (z(36) + z(45) + z(48) + z(54)) / 4) / span
+      if (relief < 0.2 || relief > 0.7 || span < 0.06 * Math.max(size.x, size.y, size.z)) return null
+    }
     // De volta à malha; 6 algarismos bastam e a receita também viaja em link.
     const pts = points.map((p) => new THREE.Vector3(...(p ?? nose)).applyMatrix4(back).toArray().map((x) => Number(x.toPrecision(6)))) as V3[]
     const avg = (...ids: number[]): V3 => [0, 1, 2].map((k) => ids.reduce((s, i) => s + pts[i][k], 0) / ids.length) as V3
@@ -146,6 +158,23 @@ export async function detectFaceLandmarks(
       jaw: pts[8],
       points: pts,
     }
+    }
+    // Arquivo importado pode vir deitado ou de costas (visto num busto gerado por IA, com a cabeça
+    // para +X): sem rosto na posição dada, tenta as outras 23 posições de um cubo, com menos
+    // enquadramentos em cada uma. Os pontos voltam sempre no espaço da malha.
+    const first = attempt(given, [1, 0.65, 0.4, 0.25, 0.16])
+    if (first) return first
+    const tips = [[0, 0, 0], [0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [2, 0, 0]]
+    for (const [x, , z] of tips) {
+      for (let yaw = 0; yaw < 4; yaw++) {
+        if (!x && !z && !yaw) continue
+        const turn = new THREE.Matrix4().makeRotationY((yaw * Math.PI) / 2)
+          .multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler((x * Math.PI) / 2, 0, (z * Math.PI) / 2)))
+        const found = attempt(turn.multiply(given), [1, 0.5, 0.25], true)
+        if (found) return found
+      }
+    }
+    return null
   } finally {
     detector.close()
     renderer.dispose()

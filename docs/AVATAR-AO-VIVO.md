@@ -527,6 +527,26 @@ são os olhos fabricados (globo e íris lisos); melhorar isso rende mais do que 
 de rostos. Passos propostos: (1) íris com textura no olho fabricado;
 (2) procurar cabeças CC0 texturizadas e medir se montam; (3) só então a tela de escolha.
 
+### Modelo importado deitado ou virado (2026-12-23)
+
+Prioridade dita pelo dono: o que importa é o modelo 3D que o usuário importa; a plataforma tem de
+desmontá-lo e gerá-lo de novo com olhos, boca, língua e pálpebras. Criaturas prontas e rosto modelo
+são secundários.
+
+Um busto gerado por IA que ele importou vem deitado no arquivo (cabeça para +X, rosto para +Z). O
+botão automático não achava o rosto e mostrava pontos chutados. Agora `detectFaceLandmarks`, quando
+não acha na posição do arquivo, tenta as outras 23 posições de um cubo; e `turnToCamera` põe o rosto
+de pé (pela linha da boca e pelos olhos acima dela) antes de virar para a câmera, no Studio e em
+`/obs`. Medido nesse busto pela tela: 52 formas em 33 s por software, de pé e de frente nos dois.
+
+Fora da posição do arquivo o detector acha rosto onde não há (no kobold: na sola do pé e num relevo
+da armadura, e o rig humano montava ali). Por isso, nas posições tentadas, o achado só vale com
+relevo de rosto (nariz 0,2 a 0,7 da distância entre os olhos à frente do plano olhos-boca) e
+tamanho de pelo menos 6% do modelo. Limites: corpo inteiro deitado não passa nesse tamanho (marcar à
+mão); os limiares saíram de um busto e dois enganos, é pouco; criatura continua sem detecção
+automática (4 cliques); a busca nas 23 posições custa tempo quando não há rosto humano (não medido
+em GPU).
+
 ## Pronto para entregar
 
 Uma mudança no caminho ao vivo só está pronta quando:

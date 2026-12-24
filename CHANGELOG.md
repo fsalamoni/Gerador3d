@@ -9,6 +9,8 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   ocular com íris e pupila que acompanham o olhar.
 - **52 expressões** (antes 44), transferidas de uma cabeça de referência aberta (ICT-FaceKit,
   USC, MIT) na proporção do rosto do personagem: sorriso, bico, bochecha, sobrancelhas, olhar.
+- **Modelo importado deitado ou de costas:** o botão automático acha o rosto mesmo assim e o
+  personagem aparece de pé e de frente, no Studio e no OBS.
 - **Pontos do rosto detectados sozinhos** em humanos e humanoides. Em animais e criaturas
   bastam 4 cliques (olhos e cantos da boca), com dentes e pupila por espécie.
 - **Revisão independente do código, 8 correções:** bocas muito mais largas que a humana não
