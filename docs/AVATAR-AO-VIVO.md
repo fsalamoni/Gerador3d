@@ -109,6 +109,71 @@ olhos criados. Falta: D16, calibração por expressão, atalhos para expressões
 
 **Depois:** adaptar cada etapa para criaturas, conforme o `CLAUDE.md`.
 
+## Mesa: vários jogadores num único OBS
+
+Alternativa ao caminho de cima, pedida pelo dono em 2026-12-23. Não muda o Studio nem o `/obs`.
+
+```
+jogador (/mesa):   webcam → MediaPipe → FaceStabilizer → pacote de 62 bytes ─┐
+                   arquivo do personagem + receita, uma vez ─────────────────┤ WebRTC
+quem transmite (/mesa/tela, no OBS):  AvatarCanvas, um por jogador ◄─────────┘
+painel (/app/mesa): convite, endereços do OBS, quem está na sala
+```
+
+**Como funciona.** Quem transmite manda o convite (`/mesa#sala=…`) e põe `/mesa/tela#sala=…` como
+fonte de navegador no OBS. `?j=<jogador>` mostra um só (uma fonte por pessoa), `nomes=1` escreve os
+nomes, `fps=1` mostra os quadros por segundo. Código em `lib/mesa.ts`, `pages/MesaPage.tsx`,
+`MesaPlayerPage.tsx` e `MesaScreen.tsx`. A tela usa o mesmo `AvatarCanvas` e a mesma receita (M1).
+
+**Encontro sem servidor nosso.** [Trystero](https://github.com/dmotz/trystero) (MIT) apresenta os
+navegadores por relés públicos Nostr; depois os dados vão direto. O código da sala tem 20 letras: 8
+acham a sala, 12 cifram a apresentação e nunca são enviadas. Foram comparados PeerJS (um só
+servidor público para o encontro) e o Firestore do projeto (exigiria login ou regra aberta a
+anônimos). A versão da biblioteca e a lista de relés são fixas, porque o app de quem transmite e o
+site do jogador podem estar em versões diferentes.
+
+**Pacote.** Ordem (2 bytes), "tem rosto" (1), 51 expressões (1 cada), giro da cabeça (4 × 2). Vai num
+canal sem reenvio, então um quadro perdido não atrasa os seguintes. O arquivo vai em outro canal. A
+30 capturas por segundo são 1,9 KB/s por jogador, sem contar os cabeçalhos da rede.
+
+**O que vem de fora é conferido** (`frontend/tests/mesa.ts`): tamanho e ordem dos pacotes, ficha do
+jogador, arquivo só se foi pedido, até 200 MB, com o SHA-256 anunciado e sem endereços externos
+dentro. Quem tem o convite consegue entrar e também abrir a tela e receber os personagens; se ele
+vazar, "Trocar o convite" cria outra sala.
+
+**Janela coberta (D6).** Durante a partida o jogador está em outra janela, e o navegador para o
+`requestAnimationFrame`. Na mesa o rastreio usa um relógio num worker. Medido com a aba escondida:
+zero quadros de `requestAnimationFrame` em 20 s e o rastreio seguiu chegando, 7 capturas por segundo
+sem placa de vídeo. O Studio e o `/obs` continuam como eram; o mesmo parâmetro (`background`)
+serve para eles.
+
+**Rosto perdido (D10).** Na mesa, sem rosto, câmera desligada, 1,5 s sem dados ou conexão caída
+levam o personagem ao repouso. Quem cai continua no lugar, para o arranjo não mudar no ar.
+
+**Medido** (Chromium sem placa de vídeo, tudo na mesma máquina):
+
+| Personagens na tela | Vértices | JavaScript por quadro | Memória da página |
+|---|---|---|---|
+| 1 | 40 mil | 1,2 ms | 199 MB |
+| 4 | 323 mil | 1,8 ms | 491 MB |
+| 6 | 452 mil | 2,6 ms | 747 MB |
+
+A 60 quadros por segundo há 16,7 ms por quadro, então o processador não é o limite. O custo na placa
+de vídeo **não foi medido**: abrir a tela com `&fps=1` no PC de quem transmite.
+
+**Limites conhecidos:**
+
+- Testado com navegadores separados na mesma máquina e um relé local. Relés públicos, internet
+  real, OBS, Windows e webcam: não testados.
+- Sem servidor de retransmissão (TURN). Se a rede de um jogador bloqueia conexão direta (algumas
+  redes de empresa e de celular), ele não entra e a página avisa. Resolver pede uma conta num
+  serviço desses.
+- Quando alguém entra ou troca de personagem, a tela para enquanto monta o novo (segundos sem
+  placa de vídeo; não medido com placa). Vale pedir que todos entrem antes de ir ao ar.
+- Até 8 jogadores: cada um usa um contexto WebGL e o Chromium limita a 16.
+- O convite do app desktop aponta para o site público, então só funciona depois que esta versão
+  estiver publicada lá.
+
 ## Rosto real (v0.6.0)
 
 **Como funciona.** Uma cabeça de referência (ICT-FaceKit, USC, licença MIT: rosto neutro, 53
