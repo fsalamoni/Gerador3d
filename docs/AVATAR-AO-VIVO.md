@@ -614,11 +614,17 @@ em GPU).
 
 Medido na mesma noite, ainda sem correção:
 
-- **Personagem de corpo inteiro com esqueleto e várias peças não monta** (Michelle do Mixamo, um
-  Ready Player Me e o CesiumMan, pelo botão automático): `faceMeshRef` é a maior peça, que é a roupa
-  ou o corpo; o detector desenha só essa peça e a cabeça fica fora do quadro do Studio. Caminho: desenhar
-  o modelo inteiro na detecção, escolher como rosto a peça que os pontos acertam, enquadrar na cabeça
-  depois de montar, e levar `skinIndex`/`skinWeight` para a malha cortada (o rig troca a geometria).
+- **Personagem de corpo inteiro com esqueleto e várias peças** (Michelle do Mixamo e um Ready Player
+  Me, pelo botão automático): não montava; **corrigido em 2026-12-24**. Três causas e o que foi feito:
+  a geometria de uma `SkinnedMesh` está na pose de ligação (deitada, outra escala), então ao carregar
+  o `.glb` cada peça com esqueleto vira malha comum na pose do arquivo (`bake-skinned.ts`; o ao vivo
+  não usa os ossos de um `.glb`); o rosto era procurado só na maior peça (a roupa), agora cada peça é
+  tentada, da maior para a menor, até 8; e em corpo inteiro (olhos a menos de 0,12 um do outro)
+  `turnToCamera` amplia até a escala de busto e leva a origem da raiz para o pescoço, senão a pose
+  da cabeça giraria o personagem pelos pés. Igual no Studio e em `/obs`. Limites: o corpo fica na
+  pose do arquivo (pose em T se for assim que ele vem); óculos sobre os olhos atrapalham (na
+  Michelle os globos fabricados aparecem por cima das lentes); o CesiumMan (rosto de poucos
+  polígonos) continua sem detecção; custo de memória de assar malhas grandes não medido.
 - **Criatura sem cliques**: existe detector aberto de animais (RTMPose-m treinado no AP-10K, 54 MB em
   ONNX, dá olhos e focinho; Apache 2.0, dados do AP-10K com licença própria a conferir). Não foi
   medido: a rede da sessão de trabalho bloqueia o huggingface.co. Achar olho e boca pelo relevo já
