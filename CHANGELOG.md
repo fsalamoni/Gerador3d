@@ -7,6 +7,8 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
 - **Quem entra na mesa trava menos os outros:** boca, olhos e expressões do personagem são montados
   fora da linha que desenha. O trabalho que parava a tela caiu de 1,4 s para 0,3 s com o lobo e de
   2,3 s para 0,3 s com a águia, medido sem placa de vídeo. O personagem sai idêntico ao do Estúdio.
+- **O personagem volta sozinho se a placa de vídeo reiniciar**, na mesa, no `/obs` e no Estúdio. Antes
+  ele sumia da transmissão até alguém recarregar a fonte no OBS.
 
 ## 0.7.1 — 2026-12-24 (gerador com cor)
 
