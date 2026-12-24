@@ -511,6 +511,19 @@ def _tirar_hastes(mesh):
     mesh.update_faces(aresta <= 3 * np.quantile(aresta, .99))
 
 
+def _tirar_soltos(mesh, minimo=.01):
+    """Tira os pedaços soltos com menos de 1% das faces (15 de 16 formas no PC do dono tinham de
+    1 a 8, flutuando). Peça solta de verdade e muito pequena, como um brinco, também sai."""
+    import numpy as np
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    e, n = mesh.edges, len(mesh.vertices)
+    _, rotulo = connected_components(
+        coo_matrix((np.ones(len(e), "int8"), (e[:, 0], e[:, 1])), (n, n)), directed=False)
+    da_face = rotulo[mesh.faces[:, 0]]
+    mesh.update_faces((np.bincount(da_face) >= minimo * len(da_face))[da_face])
+
+
 def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
                  image_path, out_path, progress, params=None):
     """Núcleo compartilhado pelos backends Hunyuan3D (2.1 e 2mini).
@@ -570,6 +583,7 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
     try:
         mesh.update_faces(mesh.nondegenerate_faces())
         _tirar_hastes(mesh)
+        _tirar_soltos(mesh)
         mesh.remove_unreferenced_vertices()
     except Exception as exc:  # noqa: BLE001
         print(f"[backends] limpeza da malha pulada ({exc}).", flush=True)
@@ -626,6 +640,74 @@ def _hunyuan_mini_mv(task, prompt, image_path, out_path, progress, params=None):
 # GPU/pesos — não dá para verificar aqui.
 # ──────────────────────────────────────────────────────────────────────────────
 
+def _corrigir_pintura(pipe):
+    """Corrige a cor do Hunyuan3D-2 sem tocar no repositório deles. Medido no PC do dono
+    (personagem azul de roupa escura, 2026-12-24)."""
+    recentrar, tirar_luz = pipe.recenter_image, pipe.models["delight_model"]
+    # Menos margem: a figura ocupa mais dos 512 px da referência e detalhes finos sobrevivem.
+    pipe.recenter_image = lambda imagem, border_ratio=.05: recentrar(imagem, border_ratio)
+    pipe.models["delight_model"] = lambda imagem: _tirar_luz(tirar_luz, imagem)
+    # A projeção descarta 8 px em volta de cada contorno; com 4 a borda da roupa fica.
+    pipe.render.bake_unreliable_kernel_size = 4
+    pipe.texture_inpaint = lambda textura, mascara: _preencher_3d(pipe.render, textura, mascara)
+
+
+def _tirar_luz(tirar_luz, imagem):
+    """Tira a luz duas vezes (uma só deixa sombra, que a pintura copia para os lados e a nuca) e
+    desfaz dois efeitos colaterais: a pele clareava e a roupa escura ia a quase preto, porque o
+    Hunyuan acerta a cor pela média da figura inteira."""
+    import cv2
+    import numpy as np
+    from PIL import Image
+    primeira = tirar_luz(imagem)
+    original = imagem.convert("RGBA").resize(primeira.size)
+    alfa = original.getchannel("A")
+    segunda = primeira.convert("RGB")
+    segunda.putalpha(alfa)
+    s = np.asarray(tirar_luz(segunda).convert("RGB")).astype("float32")
+    o = np.asarray(original).astype("float32")[..., :3]
+    dentro = np.asarray(alfa) > 250
+    if not dentro.any():
+        return primeira
+    lum = o.mean(2)
+    claros = dentro & (lum >= np.median(lum[dentro]))
+    # Um ganho só para os três canais, e só para baixo: por canal, ele amarelava a pele de outras fotos.
+    s[dentro] *= np.clip(np.median(lum[claros]) / max(np.median(s.mean(2)[claros]), 1), .75, 1)
+    # Região escura na foto (abaixo de 35; some até 55) que o Hunyuan não clareou bem (menos de 1,3
+    # vez; some até 1,6) não é sombra, é cor escura: fica a cor da foto. Decidido por região
+    # (média borrada), porque pixel a pixel manchava a pele.
+    def regiao(x):
+        return cv2.GaussianBlur(x * dentro, (0, 0), 8) / area
+    area = np.maximum(cv2.GaussianBlur(dentro.astype("float32"), (0, 0), 8), 1e-3)
+    escuro = regiao(lum)
+    subiu = (regiao(s.mean(2)) + 4) / (escuro + 4)
+    peso = np.clip((55 - escuro) / 20, 0, 1) * np.clip((1.6 - subiu) / .3, 0, 1) * dentro
+    s += peso[..., None] * (o - s)
+    return Image.fromarray(s.clip(0, 255).round().astype("uint8"))
+
+
+def _preencher_3d(render, textura, mascara):
+    """Cor dos pontos que nenhuma vista enxerga: a dos pontos vistos mais próximos NA MALHA. O
+    original usa os vizinhos no atlas, que podem ser de outra parte do corpo (o risco azul de
+    pele na fenda da gola)."""
+    import cv2
+    import numpy as np
+    from scipy.spatial import cKDTree
+    torch = get_torch()
+    pos = render.uv_feature_map(render.vtx_pos).cpu().numpy()
+    malha = render.uv_feature_map(torch.ones_like(render.vtx_pos)).cpu().numpy()[..., 0] > .5
+    cor = textura.cpu().numpy()
+    visto, falta = malha & (mascara > 0), malha & (mascara == 0)
+    if visto.sum() >= 16 and falta.any():
+        pontos, cores = pos[visto][::4], cor[visto][::4]  # 1 em 4 basta e a busca fica rápida
+        dist, i = cKDTree(pontos).query(pos[falta], k=4, workers=-1)
+        peso = 1 / np.maximum(dist, 1e-5)[..., None]
+        cor[falta] = (cores[i] * peso).sum(1) / peso.sum(1)
+    fora = (~(malha | (mascara > 0))).astype("uint8") * 255
+    cor = cv2.inpaint((cor * 255).clip(0, 255).astype("uint8"), fora, 3, cv2.INPAINT_NS)
+    return torch.tensor(cor / 255).float().to(textura.device)
+
+
 def _load_paint_pipeline(params):
     """Carrega o pipeline de TEXTURA (paint) do Hunyuan3D cobrindo os dois layouts
     de repositório, e devolve `(layout, pipe)`:
@@ -667,7 +749,10 @@ def _load_paint_pipeline(params):
         torch_rasterizer.install()
         from hy3dgen.texgen import Hunyuan3DPaintPipeline  # type: ignore
         model = os.environ.get("HUNYUAN_PAINT_MODEL", "tencent/Hunyuan3D-2")
-        return ("v2", Hunyuan3DPaintPipeline.from_pretrained(model))  # turbo é o padrão deles
+        pipe = Hunyuan3DPaintPipeline.from_pretrained(model)  # turbo é o padrão deles
+        if hasattr(pipe, "render"):
+            _corrigir_pintura(pipe)
+        return ("v2", pipe)
     except Exception as exc:  # noqa: BLE001
         errors.append(f"2.0 (hy3dgen.texgen): {exc}")
 
