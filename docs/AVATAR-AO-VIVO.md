@@ -547,6 +547,20 @@ mão); os limiares saíram de um busto e dois enganos, é pouco; criatura contin
 automática (4 cliques); a busca nas 23 posições custa tempo quando não há rosto humano (não medido
 em GPU).
 
+Medido na mesma noite, ainda sem correção:
+
+- **Personagem de corpo inteiro com esqueleto e várias peças não monta** (Michelle do Mixamo, um
+  Ready Player Me e o CesiumMan, pelo botão automático): `faceMeshRef` é a maior peça, que é a roupa
+  ou o corpo; o detector desenha só essa peça e a cabeça fica fora do quadro do Studio. Caminho: desenhar
+  o modelo inteiro na detecção, escolher como rosto a peça que os pontos acertam, enquadrar na cabeça
+  depois de montar, e levar `skinIndex`/`skinWeight` para a malha cortada (o rig troca a geometria).
+- **Criatura sem cliques**: existe detector aberto de animais (RTMPose-m treinado no AP-10K, 54 MB em
+  ONNX, dá olhos e focinho; Apache 2.0, dados do AP-10K com licença própria a conferir). Não foi
+  medido: a rede da sessão de trabalho bloqueia o huggingface.co. Achar olho e boca pelo relevo já
+  tinha sido tentado e descartado.
+- **Olhos fabricados com película úmida** (`MeshPhysicalMaterial`, verniz): ganham o ponto de luz; sem
+  ele o olhar ficava morto no busto realista. Custo por quadro não medido (três materiais pequenos).
+
 ## Pronto para entregar
 
 Uma mudança no caminho ao vivo só está pronta quando:

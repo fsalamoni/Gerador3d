@@ -1189,9 +1189,11 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   function buildEyes(o: EyeOptions): THREE.Group {
     const group = new THREE.Group()
     group.name = EYE_ANATOMY_NAME
-    const white = new THREE.MeshStandardMaterial({ color: 0xf4f1ec, roughness: 0.25, metalness: 0, vertexColors: true })
-    const iris = new THREE.MeshStandardMaterial({ color: o.irisColor ?? 0x5b3a1e, roughness: 0.3, metalness: 0, vertexColors: true })
-    const pupil = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.15, metalness: 0 })
+    // Película úmida (verniz): dá o ponto de luz no olho; sem ele o olhar fica morto.
+    const wet = { clearcoat: 1, clearcoatRoughness: 0.06 }
+    const white = new THREE.MeshPhysicalMaterial({ color: 0xf4f1ec, roughness: 0.25, metalness: 0, vertexColors: true, ...wet })
+    const iris = new THREE.MeshPhysicalMaterial({ color: o.irisColor ?? 0x5b3a1e, roughness: 0.3, metalness: 0, vertexColors: true, ...wet })
+    const pupil = new THREE.MeshPhysicalMaterial({ color: 0x050505, roughness: 0.15, metalness: 0, ...wet })
     const deg = Math.PI / 180
     const seg = 48
     for (const eye of eyes) {
