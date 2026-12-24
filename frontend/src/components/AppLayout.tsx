@@ -8,6 +8,7 @@ import {
   LogOut,
   Settings,
   Sparkles,
+  Users,
   Video,
   Library,
   BarChart3,
@@ -27,6 +28,7 @@ const NAV_ITEMS = (IS_LOCAL
       { to: '/app/generate', icon: Sparkles, key: 'nav.generate', end: false },
       { to: '/app/library', icon: Library, key: 'nav.library', end: false },
       { to: '/app/studio', icon: Video, key: 'nav.studio', end: false },
+      { to: '/app/mesa', icon: Users, key: 'nav.mesa', end: false },
       { to: '/app/setup', icon: Wrench, key: 'nav.setup', end: false },
     ]
   : [
@@ -34,6 +36,7 @@ const NAV_ITEMS = (IS_LOCAL
       { to: '/app/generate', icon: Sparkles, key: 'nav.generate', end: false },
       { to: '/app/library', icon: Library, key: 'nav.library', end: false },
       { to: '/app/studio', icon: Video, key: 'nav.studio', end: false },
+      { to: '/app/mesa', icon: Users, key: 'nav.mesa', end: false },
       { to: '/app/analytics', icon: BarChart3, key: 'nav.analytics', end: false },
       { to: '/app/settings', icon: Settings, key: 'nav.settings', end: false },
     ]) as ReadonlyArray<{ to: string; icon: typeof LayoutDashboard; key: string; end: boolean }>

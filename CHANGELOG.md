@@ -2,6 +2,24 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.0 — 2026-12-24 (mesa com vários jogadores)
+
+- **Todos os jogadores num único OBS**, como alternativa: o modo de um jogador só continua igual.
+  Em "Mesa", quem transmite copia um convite e uma tela para o OBS. Cada jogador abre o convite no
+  navegador, sem instalar nada e sem login, escolhe o personagem e liga a câmera.
+- **A imagem da câmera não sai do computador do jogador.** Viajam o arquivo do personagem, uma
+  vez, e 62 bytes por captura, direto de um navegador para o outro.
+- **Uma tela com todos ou uma fonte por jogador**, com nome opcional embaixo.
+- **O rastreio do jogador continua com a janela coberta** por outra, e quem perde o rosto, a câmera
+  ou a conexão volta ao repouso em vez de congelar.
+- **Troca de personagem no ar sem lugar vazio:** o antigo fica até o novo estar montado, e quem está
+  entrando só aparece pronto. Um arquivo que não abre não vai ao ar, e o jogador é avisado.
+- **A cabeça inteira cabe no quadro** na mesa, com orelhas, chifres e cabelo, também em `.vrm`.
+- **Trocar muitas vezes de personagem não apaga mais o de outra pessoa:** o navegador derrubava o
+  contexto gráfico mais antigo ao passar de 16. Vale também para o Estúdio.
+- Falta testar com a internet de verdade, no OBS, no Windows e com placa de vídeo. Detalhes em
+  `docs/AVATAR-AO-VIVO.md`, seção "Mesa".
+
 ## 0.6.0 — 2026-12-22 (rosto real)
 
 - **A boca abre de verdade:** os lábios são cortados na malha do personagem e por dentro há

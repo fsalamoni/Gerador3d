@@ -5,6 +5,8 @@
  * Every frame is passed through a {@link FaceStabilizer} first (One-Euro
  * smoothing + neutral-face calibration), so consumers receive a stable,
  * personalized signal. Call `calibrate()` while holding a relaxed face.
+ *
+ * `background` keeps tracking while the page is hidden or covered (used by the table's player page).
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -17,7 +19,7 @@ import { FaceStabilizer } from '../lib/face-smoothing'
 
 export type TrackingStatus = 'idle' | 'loading' | 'running' | 'error'
 
-export function useFaceTracking(onFrame: (frame: FaceFrame) => void) {
+export function useFaceTracking(onFrame: (frame: FaceFrame) => void, background = false) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const trackerRef = useRef<FaceTracker | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -68,7 +70,7 @@ export function useFaceTracking(onFrame: (frame: FaceFrame) => void) {
       tracker.start(videoRef.current, (frame) => {
         const stable = stabilizerRef.current.process(frame, performance.now())
         onFrameRef.current(stable)
-      })
+      }, background)
       setStatus('running')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Tracking failed.')
@@ -76,7 +78,7 @@ export function useFaceTracking(onFrame: (frame: FaceFrame) => void) {
     } finally {
       startingRef.current = false
     }
-  }, [])
+  }, [background])
 
   const stop = useCallback(() => {
     trackerRef.current?.stop()
