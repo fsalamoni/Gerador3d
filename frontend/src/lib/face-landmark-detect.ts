@@ -240,9 +240,13 @@ function eyeColors(
     const around = texels(between)
       .filter((c) => Math.max(c.r, c.g, c.b) > 0.03 && Math.hypot(c.r - skin.r, c.g - skin.g, c.b - skin.b) > 0.15)
     const tint = around.length >= 4 ? mean(around) : undefined
+    const sclera = tint && chroma(tint) > 0.2 ? tint : undefined
     return {
-      iris: vivid.length < 12 ? undefined : `#${mean(vivid.slice(0, vivid.length / 3)).getHexString()}`,
-      sclera: tint && chroma(tint) > 0.2 ? `#${tint.getHexString()}` : undefined,
+      // Olho de uma cor só: a íris lida seria a mesma cor do globo e, iluminada, saía mais clara que
+      // ele (rosada sobre vermelho). Fica um tom mais fundo da própria cor.
+      iris: sclera ? `#${sclera.clone().multiplyScalar(0.45).getHexString()}`
+        : vivid.length < 12 ? undefined : `#${mean(vivid.slice(0, vivid.length / 3)).getHexString()}`,
+      sclera: sclera && `#${sclera.getHexString()}`,
     }
   } catch {
     return {} // textura de outra origem

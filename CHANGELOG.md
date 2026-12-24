@@ -2,6 +2,12 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.5 — 2026-12-24 (qualidade do modelo)
+
+- **Íris em olho de uma cor só** (criatura de olho todo vermelho): a íris fabricada saía rosada,
+  mais clara que o globo. Agora é um tom mais fundo da cor do globo, igual no Studio e no `/obs`.
+  Conferido em dois modelos gerados pelo app; olho de branco normal não muda.
+
 ## 0.7.4 — 2026-12-24 (instalar o Hunyuan com o app aberto)
 
 - **O botão de instalar o Hunyuan3D quebrava a geração** quando clicado com o app aberto (ou seja,
