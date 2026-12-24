@@ -2,6 +2,24 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.3 — 2026-12-24 (cor do gerador mais fiel)
+
+Medido na RTX 5060 Ti do dono, no personagem azul de roupa escura; conferido em mais duas imagens.
+
+- **Roupa escura não vai mais a preto:** a etapa do Hunyuan que tira a luz da foto acerta a cor
+  pela média da figura inteira e esmagava a roupa (brilho 2,7 contra 19,4 na foto). Agora a luz é
+  tirada duas vezes e o que é cor escura, e não sombra, volta à cor da foto: 14,4.
+- **Sombras copiadas para os lados e a nuca** quase somem (partes escuras da pele de 37% para
+  76 a 78% do tom normal).
+- **Risco de pele na fenda da gola:** o que nenhuma vista enxerga era preenchido pelo vizinho no
+  atlas da textura; agora é pelo ponto visto mais próximo na malha.
+- **Pedacinhos soltos da forma** (menos de 1% das faces) saem; 15 de 16 formas de teste tinham de
+  1 a 8. Uma peça solta pequena de verdade, como um brinco, também sai.
+- Tempo e memória iguais ou um pouco menores (82 s, pico 13,7 GB).
+- **Não resolvido:** faixa fina e clara na roupa volta só como um fio; a pele sai um pouco mais
+  esverdeada e o rosto mais chapado; a roupa ainda fica mais escura que na foto; um dos exemplos
+  perdeu parte do desenho do abdômen. Não testado pelo app instalado.
+
 ## 0.7.2 — 2026-12-24 (modelo gerado no Studio)
 
 - **Modelo gerado com cor não aparece mais facetado:** o arquivo pintado sai sem normais e o
