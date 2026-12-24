@@ -11,6 +11,12 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   USC, MIT) na proporção do rosto do personagem: sorriso, bico, bochecha, sobrancelhas, olhar.
 - **Modelo importado deitado ou de costas:** o botão automático acha o rosto mesmo assim e o
   personagem aparece de pé e de frente, no Studio e no OBS.
+- **Personagem de corpo inteiro com esqueleto e várias peças** (Mixamo, Ready Player Me): o botão
+  automático acha a peça do rosto, monta e enquadra na cabeça.
+- **Gerador 3D:** o Hunyuan3D-2mini passa a instalar de verdade (faltava uma biblioteca e o app
+  caía para o TripoSR sem avisar; agora avisa na tela), recorta o fundo da foto e limpa a malha; o
+  TripoSR deixa de sair deitado, do avesso e cinza (eixos trocados no substituto do marching cubes).
+  Conferido no PC do dono com cópias de teste; o código do repositório ainda não rodou em placa.
 - **Pontos do rosto detectados sozinhos** em humanos e humanoides. Em animais e criaturas
   bastam 4 cliques (olhos e cantos da boca), com dentes e pupila por espécie.
 - **Revisão independente do código, 8 correções:** bocas muito mais largas que a humana não
