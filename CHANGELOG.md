@@ -2,13 +2,25 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
-## 0.7.4 — 2026-12-24 (mesa trava menos)
+## 0.7.5 — 2026-12-24 (mesa trava menos)
 
 - **Quem entra na mesa trava menos os outros:** boca, olhos e expressões do personagem são montados
   fora da linha que desenha. O trabalho que parava a tela caiu de 1,4 s para 0,3 s com o lobo e de
   2,3 s para 0,3 s com a águia, medido sem placa de vídeo. O personagem sai idêntico ao do Estúdio.
 - **O personagem volta sozinho se a placa de vídeo reiniciar**, na mesa, no `/obs` e no Estúdio. Antes
   ele sumia da transmissão até alguém recarregar a fonte no OBS.
+
+## 0.7.4 — 2026-12-24 (instalar o Hunyuan com o app aberto)
+
+- **O botão de instalar o Hunyuan3D quebrava a geração** quando clicado com o app aberto (ou seja,
+  sempre): o app já carregou o numpy, o instalador mandava reinstalar a mesma versão e o Windows
+  recusava apagar o arquivo em uso (`WinError 5`), deixando o numpy pela metade. Agora só é
+  instalado o que ainda não está na versão certa (conferida por import), e a forma não é
+  reinstalada quando já funciona (antes baixava de novo até um torch de 132 MB).
+- Conferido no PC do dono em três cópias isoladas, pelo caminho do botão: ambiente bom com o numpy
+  em uso (39 s), numpy quebrado (112 s) e dependência faltando (107 s). Quando falta dependência
+  ainda sobram registros de versão duplicados em `pylibs` (não atrapalham a geração).
+- A 0.7.3 instalada no PC do dono gera com cor pelo app: 87 a 102 s, pico de 14,0 GB.
 
 ## 0.7.3 — 2026-12-24 (cor do gerador mais fiel)
 
