@@ -122,6 +122,8 @@ export interface GenerationJob {
   /** Storage paths / URLs of generated assets once finished. */
   outputs?: JobOutputs
   error?: string
+  /** Aviso de um trabalho que terminou, mas não como pedido (ex.: caiu para outro modelo). */
+  warning?: string
   created_at: string
   updated_at: string
 }
