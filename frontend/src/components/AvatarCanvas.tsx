@@ -225,7 +225,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       // Primeiro cada peça como o arquivo a traz, da maior para a menor; só depois as outras posições.
       const count = (m: THREE.Mesh) => sourceGeometry(m).getAttribute('position')?.count ?? 0
       const pieces = [mesh, ...modelMeshes(root).filter((m) => m !== mesh).sort((a, b) => count(b) - count(a)).slice(0, 7)]
-      for (const piece of pieces) {
+      for (const piece of pieces.length > 1 ? pieces : []) {
         const found = await detectFaceLandmarks(piece, sourceGeometry(piece), upright(piece), seen, false)
         if (!found) continue
         faceMeshRef.current = piece
