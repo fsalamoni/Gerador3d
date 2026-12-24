@@ -150,6 +150,12 @@ serve para eles.
 **Rosto perdido (D10).** Na mesa, sem rosto, câmera desligada, 1,5 s sem dados ou conexão caída
 levam o personagem ao repouso. Quem cai continua no lugar, para o arranjo não mudar no ar.
 
+**Entrada e troca no ar.** Na tela, cada personagem é montado escondido, com os shaders compilados
+antes (`onReady` do `AvatarCanvas`), e só então aparece no lugar do antigo. Ele também mede os
+vértices uma vez e afasta a câmera para a cabeça inteira caber, em qualquer formato de quadro. O
+contexto WebGL de quem sai é devolvido na hora: sem isso, a 17ª montagem derrubava o mais antigo, que
+podia ser o de outro personagem no ar (reproduzido com 20 contextos; com a devolução, não acontece).
+
 **Medido** (Chromium sem placa de vídeo, tudo na mesma máquina):
 
 | Personagens na tela | Vértices | JavaScript por quadro | Memória da página |
@@ -158,7 +164,7 @@ levam o personagem ao repouso. Quem cai continua no lugar, para o arranjo não m
 | 4 | 323 mil | 1,8 ms | 491 MB |
 | 6 | 452 mil | 2,6 ms | 747 MB |
 
-A 60 quadros por segundo há 16,7 ms por quadro, então o processador não é o limite. O custo na placa
+Personagens em repouso; ler cada pacote que chega soma 0,5 µs. A 60 quadros por segundo há 16,7 ms por quadro, então o processador não é o limite. O custo na placa
 de vídeo **não foi medido**: abrir a tela com `&fps=1` no PC de quem transmite.
 
 **Limites conhecidos:**
@@ -168,8 +174,8 @@ de vídeo **não foi medido**: abrir a tela com `&fps=1` no PC de quem transmite
 - Sem servidor de retransmissão (TURN). Se a rede de um jogador bloqueia conexão direta (algumas
   redes de empresa e de celular), ele não entra e a página avisa. Resolver pede uma conta num
   serviço desses.
-- Quando alguém entra ou troca de personagem, a tela para enquanto monta o novo (segundos sem
-  placa de vídeo; não medido com placa). Vale pedir que todos entrem antes de ir ao ar.
+- Quando alguém entra ou troca de personagem, os outros ainda param enquanto o novo é montado:
+  cerca de 1 s só do rig do lobo, mais o envio à placa de vídeo (não medido com placa). Vale pedir que todos entrem antes de ir ao ar.
 - Até 8 jogadores: cada um usa um contexto WebGL e o Chromium limita a 16.
 - O convite do app desktop aponta para o site público, então só funciona depois que esta versão
   estiver publicada lá.
