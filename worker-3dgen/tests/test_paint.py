@@ -207,5 +207,19 @@ with mock.patch.object(main.backends, "generate", side_effect=gen_spy), \
 check("params repassados à geração",
       seen.get("params", {}).get("texture") is True and seen["params"].get("seed") == 7)
 
+# Cor em processo separado: pasta ausente e processo que falha viram erro (a geração segue só
+# com a forma), nunca um arquivo de saída inventado.
+import os
+import tempfile
+box =type("Box", (), {"export": lambda self, p: open(p, "wb").close()})()
+for label, folder in (("pasta ausente", "/nao/existe"), ("processo falha", tempfile.mkdtemp())):
+    os.environ["GERADOR3D_TEXLIBS"] = folder
+    try:
+        backends._paint_isolated(box, "ref.png", {}, None, "iso")
+        check(f"cor isolada: {label} levanta erro", False)
+    except RuntimeError:
+        check(f"cor isolada: {label} levanta erro", True)
+os.environ.pop("GERADOR3D_TEXLIBS")
+
 print("\nRESULT:", "ALL PASS" if all(OK) else "SOME FAILED", f"({sum(OK)}/{len(OK)})")
 sys.exit(0 if all(OK) else 1)

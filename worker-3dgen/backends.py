@@ -493,23 +493,20 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
         # (o dict de vistas no caminho multi-view; não rebaixa para 1 imagem).
         mesh = pipe(image=image_arg)[0]
 
-    # Textura PBR (opt-in): exige o paint pipeline + módulos compilados
-    # (custom_rasterizer/differentiable_renderer), que não vêm no caminho de
-    # instalação padrão. Habilite com params{"texture": true} se compilou-os.
-    if params.get("texture", False):
-        try:
-            mesh = paint_texture(mesh, image_path, params, progress,
-                                 cache_key=cache_key + ":paint")
-        except Exception as exc:  # noqa: BLE001
-            print(f"[backends] textura PBR indisponível ({exc}); exportando geometria.",
-                  flush=True)
-
     # Quase metade dos triângulos do mini vinha vazia (área zero) no PC do dono.
     try:
         mesh.update_faces(mesh.nondegenerate_faces())
         mesh.remove_unreferenced_vertices()
     except Exception as exc:  # noqa: BLE001
         print(f"[backends] limpeza da malha pulada ({exc}).", flush=True)
+
+    # Cor (opt-in, params{"texture": true}). Se falhar, sai só a forma.
+    if params.get("texture", False):
+        try:
+            cut = image_arg.get("front") if isinstance(image_arg, dict) else image_arg
+            mesh = _paint_isolated(mesh, cut, params, progress, cache_key + ":paint")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[backends] cor indisponível ({exc}); exportando só a forma.", flush=True)
     _validate_mesh(mesh, cache_key)
     if progress:
         progress(90, "exportando GLB")
@@ -589,7 +586,7 @@ def _load_paint_pipeline(params):
         torch_rasterizer.install()
         from hy3dgen.texgen import Hunyuan3DPaintPipeline  # type: ignore
         model = os.environ.get("HUNYUAN_PAINT_MODEL", "tencent/Hunyuan3D-2")
-        return ("v2", Hunyuan3DPaintPipeline.from_pretrained(model))
+        return ("v2", Hunyuan3DPaintPipeline.from_pretrained(model))  # turbo é o padrão deles
     except Exception as exc:  # noqa: BLE001
         errors.append(f"2.0 (hy3dgen.texgen): {exc}")
 
@@ -597,6 +594,46 @@ def _load_paint_pipeline(params):
         "Hunyuan3D-Paint indisponível. Requer o repositório Hunyuan3D-2.1 (hy3dpaint, "
         "com custom_rasterizer + differentiable_renderer compilados) OU hy3dgen.texgen "
         "(Hunyuan3D-2). Detalhes: " + " | ".join(errors))
+
+
+_PAINT_CHILD = (
+    "import os, sys; "
+    "sys.path[:0] = [p for p in (os.environ.get('GERADOR3D_TEXLIBS'), os.environ.get('PIP_TARGET'), "
+    "os.environ.get('GERADOR3D_WORKER')) if p]; "
+    "import backends; backends.texture_mesh(sys.argv[1], sys.argv[2], sys.argv[3], "
+    "progress=lambda p, m: print(m, flush=True))")
+
+
+def _paint_isolated(mesh, image, params, progress, cache_key):
+    """Pinta a malha em OUTRO processo do Python. A cor do Hunyuan3D-2 exige diffusers e
+    transformers mais novos que os travados para o TripoSR; eles ficam numa pasta à parte
+    (GERADOR3D_TEXLIBS) que só esse processo põe na frente. De quebra a VRAM da forma e a da
+    cor não se somam para sempre: o processo da cor devolve a dele ao terminar.
+    Sem GERADOR3D_TEXLIBS (ambiente de desenvolvimento), pinta no próprio processo."""
+    texlibs = os.environ.get("GERADOR3D_TEXLIBS")
+    if texlibs is None:
+        return paint_texture(mesh, image, params, progress, cache_key=cache_key)
+    if not Path(texlibs).is_dir():
+        raise RuntimeError("as bibliotecas de cor não estão instaladas; reinstale o Hunyuan3D")
+    import subprocess
+    import trimesh
+    tmp = Path(tempfile.mkdtemp(prefix="gr3d_cor_"))
+    ref = tmp / "ref.png"
+    if isinstance(image, (str, os.PathLike)):
+        ref = Path(image)
+    else:
+        image.save(ref)
+    mesh.export(tmp / "in.glb")
+    if progress:
+        progress(78, "pintando com as cores da imagem")
+    env = dict(os.environ, GERADOR3D_WORKER=str(Path(__file__).resolve().parent))
+    done = subprocess.run([sys.executable, "-c", _PAINT_CHILD, str(tmp / "in.glb"), str(ref),
+                           str(tmp / "out.glb")], env=env, capture_output=True, text=True,
+                          errors="replace")
+    print(done.stdout[-2000:], flush=True)
+    if done.returncode != 0 or not (tmp / "out.glb").exists():
+        raise RuntimeError(done.stderr.strip()[-600:] or f"processo da cor saiu com {done.returncode}")
+    return trimesh.load(tmp / "out.glb", force="mesh")
 
 
 def paint_texture(mesh, image_path, params=None, progress=None, cache_key="paint"):
@@ -625,7 +662,11 @@ def paint_texture(mesh, image_path, params=None, progress=None, cache_key="paint
         out = res if isinstance(res, str) and Path(res).exists() else tmp_out
         return trimesh.load(out, force="mesh")
 
-    # layout "v2": pinta direto na malha.
+    # layout "v2": pinta direto na malha. A forma sai com centenas de milhares de triângulos e
+    # o desdobramento UV (xatlas) não anda com isso; o exemplo do próprio Hunyuan reduz a 40 mil.
+    faces = int(params.get("textureFaces") or os.environ.get("HUNYUAN_PAINT_FACES", "40000"))
+    if len(getattr(mesh, "faces", ())) > faces:
+        mesh = mesh.simplify_quadric_decimation(face_count=faces)
     return pipe(mesh, image=image_path)
 
 

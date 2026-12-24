@@ -33,6 +33,7 @@ export default function GeneratePage() {
   const [modelId, setModelId] = useState<string>('')
   // Quality preset (local mode) → marching-cubes resolution.
   const [quality, setQuality] = useState<256 | 384 | 512>(384)
+  const [withColor, setWithColor] = useState(true)
 
   const task: TaskKey = mode === 'text' ? 'text_to_3d' : 'image_to_3d'
 
@@ -42,6 +43,8 @@ export default function GeneratePage() {
 
   // Active generation backend + whether a better installable one is recommended.
   const activeBackend = diag?.backend ?? 'triposr'
+  // A cor (Hunyuan3D-Paint 2.0) só existe para os Hunyuan3D-2 de forma.
+  const canColor = activeBackend === 'hunyuan-mini' || activeBackend === 'hunyuan-mini-mv'
   const backendLabel =
     diag?.generation.catalog?.[activeBackend]?.label ?? activeBackend
   const recommended = diag?.generation.recommendedBackend
@@ -108,7 +111,9 @@ export default function GeneratePage() {
           mode === 'image'
             ? extraImages.filter((x): x is string => Boolean(x))
             : undefined,
-        extra: IS_LOCAL ? { mcResolution: quality } : undefined,
+        extra: IS_LOCAL
+          ? { mcResolution: quality, texture: withColor && canColor && mode === 'image' }
+          : undefined,
       })
       setActiveJob({
         id: jobId,
@@ -343,6 +348,23 @@ export default function GeneratePage() {
               <p className="mt-1 text-[11px] text-slate-500">
                 Mais qualidade = mais detalhe, porém mais lento e mais VRAM.
               </p>
+              {canColor && mode === 'image' && (
+                <label className="mt-3 flex items-start gap-2 text-xs text-slate-300">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={withColor}
+                    onChange={(e) => setWithColor(e.target.checked)}
+                  />
+                  <span>
+                    Pintar com as cores da imagem
+                    <span className="block text-[11px] text-slate-500">
+                      Cerca de 1 minuto a mais e uns 10 GB de VRAM. Na primeira vez baixa os
+                      modelos de cor (cerca de 17 GB). Se a cor falhar, o modelo sai só com a forma.
+                    </span>
+                  </span>
+                </label>
+              )}
             </div>
           )}
 
