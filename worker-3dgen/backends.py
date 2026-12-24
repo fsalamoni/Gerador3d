@@ -394,18 +394,78 @@ def _trellis(task, prompt, image_path, out_path, progress, params=None):
 
 def _cutout(image_path):
     """Imagem recortada do fundo (RGBA) para o Hunyuan, que não remove o fundo sozinho: com
-    fundo liso ele esculpia uma parede em volta da cabeça. Imagem que já tem transparência
-    passa como está; se o rembg falhar, segue o caminho do arquivo e avisa no registro."""
+    fundo liso ele esculpia uma parede em volta da cabeça. Se o recorte falhar, segue o caminho
+    do arquivo e avisa no registro."""
     try:
         from PIL import Image
-        image = Image.open(image_path)
-        if image.mode == "RGBA" and image.getextrema()[3][0] < 250:
-            return image
-        import rembg
-        return rembg.remove(image.convert("RGB"), session=_get_rembg_session())
+        return _recortar(Image.open(image_path))
     except Exception as exc:  # noqa: BLE001
         print(f"[backends] fundo nao removido ({exc}); usando a imagem como veio.", flush=True)
         return image_path
+
+
+def _recortar(imagem):
+    """Recorte do fundo. Imagem que já tem transparência (RGBA ou paleta) passa como está.
+    O rembg sozinho apagava ombros e roupa num retrato que encosta na borda (personagem azul do
+    dono, 2026-12-24). Então, quando o fundo é liso (medido pelas bordas) E a figura encosta na
+    borda, refina com o grabCut do OpenCV, semeado pela diferença de cor para o fundo e pelo
+    que o rembg tem certeza. Em qualquer outro caso devolve o rembg puro.
+    Testado em 1 foto real e exemplos do Hunyuan; não em cabelo solto ou roupa da cor do fundo."""
+    import numpy as np
+    from PIL import Image
+    if "transparency" in imagem.info or imagem.mode in ("LA", "PA"):
+        imagem = imagem.convert("RGBA")  # PNG de paleta também pode vir recortado
+    if imagem.mode == "RGBA" and imagem.getextrema()[3][0] < 250:
+        return imagem
+    import rembg
+    rgb = imagem.convert("RGB")
+    puro = rembg.remove(rgb, session=_get_rembg_session())
+    try:
+        import cv2
+    except ImportError:
+        return puro
+    pq = rgb.copy()
+    pq.thumbnail((1024, 1024))  # grabCut em tamanho limitado; a máscara volta ao tamanho original
+    x = np.asarray(pq)
+    h, w = x.shape[:2]
+    f = max(3, round(.04 * min(h, w)))
+    faixas = [x[:f], x[-f:], x[:, :f], x[:, -f:]]
+    amostra = np.concatenate([q.reshape(-1, 3) for q in faixas]).astype(float)
+    fundo = np.median(amostra, 0)
+    # Desvio robusto: a figura costuma encostar numa borda e isso não é fundo irregular.
+    dist = np.abs(amostra - fundo).max(1)
+    desvio = float(np.median(dist))
+    lim = max(12., 4 * desvio)
+    if desvio > 6 or float((dist < lim).mean()) < .6:
+        return puro  # fundo não uniforme
+    toca = max(float((np.abs(q.astype(float) - fundo).max(2) >= lim).mean()) for q in faixas)
+    if toca < .1:
+        return puro  # figura inteira no quadro: o rembg acerta e o grabCut traria a sombra do chão
+    d = np.abs(x.astype(float) - fundo).max(2)
+    alfa = np.asarray(puro.getchannel("A").resize((w, h), Image.BILINEAR))
+    mk = np.where(d < lim, cv2.GC_PR_BGD, cv2.GC_PR_FGD).astype("uint8")
+    borda = np.zeros((h, w), bool)
+    borda[:f] = borda[-f:] = True
+    borda[:, :f] = borda[:, -f:] = True
+    mk[borda & (d < lim)] = cv2.GC_BGD
+    mk[alfa > 240] = cv2.GC_FGD
+    if not (mk == cv2.GC_FGD).any() or not (mk == cv2.GC_BGD).any():
+        return puro
+    cv2.grabCut(cv2.cvtColor(x, cv2.COLOR_RGB2BGR), mk, None, np.zeros((1, 65)),
+                np.zeros((1, 65)), 5, cv2.GC_INIT_WITH_MASK)
+    a = ((mk == cv2.GC_FGD) | (mk == cv2.GC_PR_FGD)).astype("uint8")
+    n, lb, st, _ = cv2.connectedComponentsWithStats(a)
+    if n < 2:
+        return puro
+    a = (lb == 1 + st[1:, cv2.CC_STAT_AREA].argmax()).astype("uint8")
+    k = max(3, round(.008 * min(h, w)) | 1)
+    a = cv2.copyMakeBorder(a, k, k, k, k, cv2.BORDER_REPLICATE)  # não comer a borda encostada
+    a = cv2.erode(cv2.morphologyEx(a, cv2.MORPH_CLOSE, np.ones((k, k), "uint8")),
+                  np.ones((3, 3), "uint8"), iterations=max(1, round(min(h, w) / 350)))[k:-k, k:-k]
+    if (a[alfa > 240] > 0).mean() < .9:
+        return puro  # perdeu parte do que o rembg tinha certeza
+    rgb.putalpha(Image.fromarray(cv2.GaussianBlur(a * 255, (3, 3), 0)).resize(rgb.size, Image.BILINEAR))
+    return rgb
 
 
 def _load_hunyuan_pipeline(model_id, subfolder):
@@ -455,6 +515,8 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
         subfolder = os.environ.get("HUNYUAN_SUBFOLDER", default_subfolder)
         _MODELS[cache_key] = _load_hunyuan_pipeline(model_id, subfolder)
     pipe = _MODELS[cache_key]
+    if cuda_available() and hasattr(pipe, "to"):
+        pipe.to("cuda")  # a geração anterior com cor pode tê-lo deixado na RAM
 
     if task == "text_to_3d" or not image_path:
         tmp = str(Path(tempfile.gettempdir()) / "gr3d_t2i.png")
@@ -506,12 +568,10 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
             cut = image_arg.get("front") if isinstance(image_arg, dict) else image_arg
             if os.environ.get("GERADOR3D_TEXLIBS"):
                 # A cor roda em outro processo e chegou a 15,6 de 16 GB com a forma ainda na
-                # placa: solta o modelo de forma antes (volta a carregar na próxima geração).
-                _MODELS.pop(cache_key, None)
-                del pipe
-                import gc
-                gc.collect()
-                if cuda_available():
+                # placa: guarda o modelo de forma na RAM (0,5 s; volta em 0,6 s). Só tirá-lo do
+                # cache não basta: algo no hy3dgen ainda o referencia e a VRAM não é devolvida.
+                if cuda_available() and hasattr(pipe, "to"):
+                    pipe.to("cpu")
                     get_torch().cuda.empty_cache()
             mesh = _paint_isolated(mesh, cut, params, progress, cache_key + ":paint")
         except Exception as exc:  # noqa: BLE001
@@ -607,7 +667,7 @@ def _load_paint_pipeline(params):
 
 _PAINT_CHILD = (
     "import os, sys; "
-    "sys.path[:0] = [p for p in (os.environ.get('GERADOR3D_TEXLIBS'), os.environ.get('PIP_TARGET'), "
+    "sys.path[:0] = [p for p in (os.environ.pop('GERADOR3D_TEXLIBS', None), os.environ.get('PIP_TARGET'), "
     "os.environ.get('GERADOR3D_WORKER')) if p]; "
     "import backends; backends.texture_mesh(sys.argv[1], sys.argv[2], sys.argv[3], "
     "progress=lambda p, m: print(m, flush=True))")
@@ -703,7 +763,7 @@ def texture_mesh(mesh_path, image_path, out_path, progress=None, params=None):
         progress(20, "carregando malha")
     import trimesh
     mesh = trimesh.load(mesh_path, force="mesh")
-    mesh = paint_texture(mesh, image_path, params, progress, cache_key="paint")
+    mesh = _paint_isolated(mesh, image_path, params, progress, "paint")
     if progress:
         progress(90, "exportando GLB")
     mesh.export(out_path)
