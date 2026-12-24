@@ -212,8 +212,11 @@ export async function loadRecipe(url: string): Promise<AvatarRecipe | null> {
   const mine = readLocal(url)
   const job = localJobId(url)
   // Criatura pronta ("/models/lobo.glb"): a receita de fábrica vem ao lado, em "lobo.rig.json".
-  if (!job && !mine && url.startsWith('/models/')) {
-    return fetch(url.replace(/\.glb$/, '.rig.json')).then((r) => r.json()).then(parseRecipe).catch(() => null)
+  // Do que o dono salvou nela só vale a cor: os pontos do rosto são do arquivo, e uma cópia antiga
+  // deles montaria a boca no lugar errado depois de uma atualização do modelo.
+  if (!job && url.startsWith('/models/')) {
+    const factory = await fetch(url.replace(/\.glb$/, '.rig.json')).then((r) => r.json()).then(parseRecipe).catch(() => null)
+    return factory ? { ...factory, material: mine?.material ?? factory.material, savedAt: mine?.savedAt ?? 0 } : mine
   }
   if (!job) return mine
   const stored = await localGetRecipe(job).then(parseRecipe).catch(() => null)

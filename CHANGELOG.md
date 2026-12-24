@@ -58,7 +58,8 @@ Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem
   (`scripts/build-creature-heads.py`; não achei modelo de licença livre que se possa redistribuir).
   Abrem já montadas, sem clique: mandíbula de dobradiça, dentes, língua e pálpebras, iguais no `/obs`.
   Levam relevo fino por mapa de normais (pelo, escamas, penas) e olhos com íris de fibras e brilho; a
-  onça ganhou boca de gato. Continuam esculturas estilizadas, não bicho realista. No rosto humano entram chifres,
+  onça ganhou boca de gato e o lobo, focinho e dentes de lobo. Tom da pelagem ajustável no Studio.
+  Continuam esculturas estilizadas, não bicho realista. No rosto humano entram chifres,
   orelhas no alto e a raça Tiefling.
 - **Correção:** a cor da pele das raças não chegava ao rosto (só ao pescoço) desde o cabelo em camadas.
 - **Luz de estúdio para todos os personagens:** ambiente refletido (olhos, dentes e escamas

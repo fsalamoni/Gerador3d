@@ -2,7 +2,7 @@
  * StudioPage — live, in-browser avatar driven by the webcam (MediaPipe →
  * AvatarCanvas), with an avatar source selector and an OBS-capture link.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   Camera,
@@ -17,7 +17,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import AvatarCanvas, { type AvatarCanvasHandle } from '../components/AvatarCanvas'
 import FaceRigPanel from '../components/FaceRigPanel'
-import ModelHeadPanel from '../components/ModelHeadPanel'
+import ModelHeadPanel, { CreatureTint } from '../components/ModelHeadPanel'
 import { useFaceTracking } from '../hooks/useFaceTracking'
 import { subscribeJobs } from '../lib/jobs-store'
 import { obsPath } from '../lib/avatar-recipe'
@@ -267,10 +267,15 @@ export default function StudioPage() {
                 <ModelHeadPanel avatar={avatarRef} modelUrl={MODEL_HEAD} onChange={() => setEdits((n) => n + 1)} />
               )}
               {CREATURES.map(([label, url]) => (
-                <SourceButton
-                  key={url} label={label} active={source.kind === 'glb' && source.url === url}
-                  onClick={() => setSource({ kind: 'glb', url, label })}
-                />
+                <Fragment key={url}>
+                  <SourceButton
+                    label={label} active={source.kind === 'glb' && source.url === url}
+                    onClick={() => setSource({ kind: 'glb', url, label })}
+                  />
+                  {source.kind === 'glb' && source.url === url && (
+                    <CreatureTint avatar={avatarRef} modelUrl={url} onChange={() => setEdits((n) => n + 1)} />
+                  )}
+                </Fragment>
               ))}
 
               <button

@@ -34,6 +34,39 @@ const SKIN = '#deac94'
 const IRIS = '#704e2e'
 const HAIR = '#342116'
 
+/** Criatura pronta: só o tom da pelagem (multiplica a cor pintada; branco = original). */
+export function CreatureTint({ avatar, modelUrl, onChange }: {
+  avatar: RefObject<AvatarCanvasHandle>
+  modelUrl: string
+  onChange: () => void
+}) {
+  const [recipe, setRecipe] = useState<AvatarRecipe | null>(null)
+  useEffect(() => {
+    setRecipe(null)
+    void loadRecipe(modelUrl).then(setRecipe)
+  }, [modelUrl])
+  if (!recipe) return null
+  const set = (color: string) => {
+    const next = { ...recipe, material: { ...recipe.material, color }, savedAt: Date.now() }
+    setRecipe(next)
+    avatar.current?.tintFaceRig(next)
+    saveRecipe(modelUrl, next)
+    onChange()
+  }
+  return (
+    <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-slate-900/40 p-2 text-[11px] text-slate-300">
+      <span className="flex-1">Tom da pelagem</span>
+      <input
+        type="color" value={recipe.material?.color ?? '#ffffff'} onChange={(e) => set(e.target.value)}
+        className="h-6 w-10 cursor-pointer rounded border border-white/10 bg-transparent"
+      />
+      <button type="button" className="rounded border border-white/10 bg-slate-800/60 px-2 py-1 hover:bg-slate-800" onClick={() => set('#ffffff')}>
+        Original
+      </button>
+    </div>
+  )
+}
+
 export default function ModelHeadPanel({ avatar, modelUrl, onChange }: {
   avatar: RefObject<AvatarCanvasHandle>
   modelUrl: string

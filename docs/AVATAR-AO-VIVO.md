@@ -460,8 +460,13 @@ veias do olho só aparecem de muito perto.
   duplicados com a mesma normal; o arquivo vai a 84 a 111 mil vértices e 5 a 6 MB). O UV é zerado no globo
   do olho e no bico. Olhos com íris de fibras, anel escuro e brilho pintado. A onça foi refeita: focinho
   curto mais estreito que a bochecha, boca pequena sob as almofadas do bigode, queixo e focinho claros.
-  Ainda aquém nela: o focinho visto de frente é quadrado e a mandíbula desce como uma placa. No lobo quase
-  não se veem dentes e a mandíbula é fina demais.
+  Segunda passada no mesmo dia: lobo com focinho mais curto e alto (era um tubo fino; com os sulcos de pelo
+  esculpidos mais rasos os dentes e o interior passaram a aparecer na boca inteira) e onça com focinho mais
+  estreito e arredondado. Tom da pelagem no Studio (`CreatureTint`): multiplica a cor pintada, então escurece
+  e tinge mas não clareia, e pega os olhos junto; vai em `material.color` da receita e chega ao `/obs` pelo
+  link. Da receita salva de uma criatura pronta só a cor é usada: os pontos do rosto vêm sempre do arquivo.
+  Limite do método: esculpir por fórmula dá forma estilizada. Bicho realista pede malha feita por artista
+  ou escaneada, com textura de foto; o rig de focinho já monta em malha importada.
   Tentado e descartado: esticar o rosto humano num focinho (saía um babuíno). Aquém: escultura de
   desenho animado (lobo sem pelo de verdade, olho que é só íris), sem sobrancelha nem bochecha que se
   mexam além do que o rig de focinho dá (32 formas, contra 77 do humano), sem controle de cor nem de

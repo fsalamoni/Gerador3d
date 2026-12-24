@@ -125,9 +125,9 @@ def paint_eyes(col, v, centres, r, iris, slit, size=1.0):
 
 
 def lobo():
-    z0, length = 0.045, 0.16
+    z0, length = 0.045, 0.135
     # O dorso do focinho desce da testa até a trufa: a seção afina e o meio dela baixa.
-    cy, rx, ry = (lambda t: -0.022 - 0.022 * t), (lambda t: 0.041 * (1 - 0.42 * t)), (lambda t: 0.042 * (1 - 0.43 * t))
+    cy, rx, ry = (lambda t: -0.024 - 0.02 * t), (lambda t: 0.043 * (1 - 0.4 * t)), (lambda t: 0.048 * (1 - 0.42 * t))
     head = smin(ell((0, 0, -0.005), (0.072, 0.064, 0.088)), ell((0, -0.14, -0.07), (0.095, 0.15, 0.1)), 0.05)
     head = smin(head, both(lambda s: ell((s * 0.062, -0.04, -0.02), (0.045, 0.06, 0.06))), 0.035)   # juba da bochecha
     tufts = both(lambda s: np.minimum.reduce([
@@ -138,7 +138,7 @@ def lobo():
     head = smin(head, tufts, 0.03)                                                               # tufos da bochecha
     head = smin(head, snout(z0, length, cy, rx, ry), 0.03)
     head = smin(head, both(lambda s: ell((s * 0.034, 0.036, 0.055), (0.028, 0.012, 0.03))), 0.02)   # arcada
-    nose = ell((0, -0.03, 0.2), (0.015, 0.012, 0.012))
+    nose = ell((0, -0.03, 0.176), (0.016, 0.013, 0.012))
     head = smin(head, nose, 0.006)
 
     def ear(s, grow=1.0, fwd=0.0):
@@ -154,9 +154,9 @@ def lobo():
     # Pelo: sulcos finos que escorrem para baixo e para trás (ondulam, não são retos), mais rasos no focinho.
     flow = Y * 0.35 + Z * 0.2
     fur = np.sin(X * 620 + 5 * np.sin(flow * 190) + 3 * np.sin(Y * 37)) * np.sin(Z * 560 + 5 * np.sin(flow * 170 + 1) + 3 * np.sin(Y * 43))
-    head = head - 0.0011 * fur * np.clip((0.16 - Z) / 0.1, 0.2, 1)
+    head = head - 0.0005 * fur * np.clip((0.14 - Z) / 0.1, 0.2, 1)                # os fios finos vêm do mapa de normais
 
-    head, line = seam(head, z0, length, cy, ry, 0.06, drop=0.2)
+    head, line = seam(head, z0, length, cy, ry, 0.06, drop=0.3)
     centres = [np.array([s * 0.036, 0.012, 0.059]) for s in (1, -1)]
     head = eyes(head, centres, 0.0115)
 
@@ -176,7 +176,7 @@ def lobo():
         return paint_eyes(col, v, centres, 0.0115, [0.85, 0.58, 0.12], slit=False, size=0.7)
 
     corner = [0.043, float(line(0.06)), 0.06]
-    return head, colour, dict(preset='canine', eyes=centres, corner=corner, tip=[0.2, float(line(0.2))], rough=0.85, eye_r=0.0115, detail=('fur', 0.05, 1.0))
+    return head, colour, dict(preset='canine', eyes=centres, corner=corner, tip=[0.176, float(line(0.176))], rough=0.85, eye_r=0.0115, detail=('fur', 0.05, 1.0))
 
 
 def dragao():
@@ -227,15 +227,15 @@ def onca():
     # Focinho de gato: curto e bem mais estreito que a bochecha; a boca é pequena e fica embaixo,
     # sob as almofadas do bigode (larga e no meio da altura, lembrava um réptil).
     z0, length = 0.05, 0.075
-    cy, rx, ry = (lambda t: -0.032 + 0.0 * t), (lambda t: 0.034 * (1 - 0.15 * t)), (lambda t: 0.032 * (1 - 0.2 * t))
+    cy, rx, ry = (lambda t: -0.032 + 0.0 * t), (lambda t: 0.028 * (1 - 0.25 * t)), (lambda t: 0.03 * (1 - 0.2 * t))
     head = smin(ell((0, 0, 0), (0.082, 0.072, 0.085)), ell((0, -0.13, -0.07), (0.085, 0.15, 0.095)), 0.05)
     head = smin(head, both(lambda s: ell((s * 0.058, -0.025, 0.005), (0.042, 0.045, 0.05))), 0.03)   # bochecha larga
     head = smin(head, snout(z0, length, cy, rx, ry), 0.03)
-    head = smin(head, both(lambda s: ell((s * 0.017, -0.034, 0.1), (0.02, 0.015, 0.02))), 0.008)  # almofadas do bigode
+    head = smin(head, both(lambda s: ell((s * 0.016, -0.035, 0.1), (0.021, 0.017, 0.021))), 0.006)  # almofadas do bigode
     pads = both(lambda s: ell((s * 0.017, -0.036, 0.1), (0.02, 0.015, 0.02)))
-    head = smin(head, ell((0, -0.01, 0.085), (0.02, 0.014, 0.035)), 0.012)                          # dorso largo do nariz
+    head = smin(head, ell((0, -0.012, 0.085), (0.014, 0.014, 0.035)), 0.012)                          # dorso largo do nariz
     head = smin(head, ell((0, -0.062, 0.088), (0.022, 0.014, 0.022)), 0.01)                         # queixo
-    head = smin(head, both(lambda s: ell((s * 0.036, 0.038, 0.058), (0.028, 0.011, 0.028))), 0.02)   # arcada
+    head = smin(head, both(lambda s: ell((s * 0.036, 0.034, 0.06), (0.022, 0.008, 0.022))), 0.025)   # arcada
     nose = ell((0, -0.022, 0.116), (0.012, 0.008, 0.008))
     head = smin(head, nose, 0.005)
     outer = both(lambda s: ell((s * 0.068, 0.058, -0.025), (0.025, 0.027, 0.012)))
@@ -263,7 +263,7 @@ def onca():
         col *= (1 + 0.05 * rng.standard_normal(len(v)))[:, None]
         return paint_eyes(col, v, centres, 0.013, [0.75, 0.7, 0.2], slit=True, size=0.8)
 
-    corner = [0.031, float(line(0.064)), 0.064]
+    corner = [0.026, float(line(0.064)), 0.064]
     return head, colour, dict(preset='feline', eyes=centres, corner=corner, tip=[0.113, float(line(0.113))], rough=0.8, eye_r=0.013, detail=('fur', 0.04, 0.7))
 
 
