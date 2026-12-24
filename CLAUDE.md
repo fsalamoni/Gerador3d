@@ -65,6 +65,8 @@ defeito ou concluir uma etapa, atualizar esse documento no mesmo PR.
   `face-smoothing.ts` (One-Euro + calibração) → `AvatarCanvas.tsx` / `avatar-mapping.ts`
   → `ObsView.tsx` (`/obs`). Tudo que o Studio acrescenta ao modelo passa por
   `avatar-recipe.ts`: campo novo na aparência entra na receita, senão não chega ao OBS. O Kalidokit está no `package.json`, mas não é usado.
+- Mesa com vários jogadores: `lib/mesa.ts` (sala, pacote, arquivo) e `pages/Mesa*.tsx`. Mudar o
+  pacote ou as mensagens exige trocar `APP_ID`. Teste: `frontend/tests/mesa.ts` (comando no topo).
 - Versão do app em `desktop/package.json`. **Todo push na `main` publica o site**
   (Firebase), e gera também o instalador se tocar em `desktop/`, `frontend/`,
   `worker-rigging/` ou `worker-3dgen/`. Tag `desktop-v*` também gera o instalador.

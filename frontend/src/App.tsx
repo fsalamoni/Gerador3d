@@ -21,6 +21,9 @@ const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'))
 const AdminPage = lazy(() => import('./pages/AdminPage'))
 const OnboardingPage = lazy(() => import('./pages/OnboardingPage'))
 const ObsView = lazy(() => import('./pages/ObsView'))
+const MesaPage = lazy(() => import('./pages/MesaPage'))
+const MesaPlayerPage = lazy(() => import('./pages/MesaPlayerPage'))
+const MesaScreen = lazy(() => import('./pages/MesaScreen'))
 const SetupPage = lazy(() => import('./pages/SetupPage'))
 
 function LoadingScreen() {
@@ -48,6 +51,10 @@ export default function App() {
             {/* OBS capture surface (public, transparent) */}
             <Route path="/obs" element={<ObsView />} />
 
+            {/* Mesa: página do jogador convidado (sem login) e a tela que o OBS captura */}
+            <Route path="/mesa" element={<MesaPlayerPage />} />
+            <Route path="/mesa/tela" element={<MesaScreen />} />
+
             {/* Authenticated app shell */}
             <Route
               element={
@@ -60,6 +67,7 @@ export default function App() {
               <Route path="/app/generate" element={<GeneratePage />} />
               <Route path="/app/library" element={<LibraryPage />} />
               <Route path="/app/studio" element={<StudioPage />} />
+              <Route path="/app/mesa" element={<MesaPage />} />
               <Route path="/app/analytics" element={<AnalyticsPage />} />
               <Route path="/app/settings" element={<SettingsPage />} />
               <Route path="/app/setup" element={<SetupPage />} />

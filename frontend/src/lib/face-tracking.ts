@@ -58,12 +58,17 @@ export class FaceTracker {
     })
   }
 
-  /** Begin the detection loop against a playing <video> element. */
-  start(video: HTMLVideoElement, onFrame: FaceFrameHandler): void {
+  /** Relógio num worker: o navegador para o requestAnimationFrame (e atrasa os timers da página)
+   * quando a aba fica coberta, mas não os timers de um worker. */
+  private clock: Worker | null = null
+
+  /** Begin the detection loop against a playing <video> element. `background` keeps detecting
+   * while the page is hidden or covered by another window. */
+  start(video: HTMLVideoElement, onFrame: FaceFrameHandler, background = false): void {
     if (!this.landmarker) throw new Error('FaceTracker not initialized.')
     // Cancel any prior loop first, so calling start() twice doesn't leave two
     // requestAnimationFrame loops running on the same tracker.
-    if (this.rafId) cancelAnimationFrame(this.rafId)
+    this.stop()
     this.running = true
 
     const tick = () => {
@@ -73,15 +78,27 @@ export class FaceTracker {
         const result = this.landmarker.detectForVideo(video, performance.now())
         onFrame(toFaceFrame(result))
       }
-      this.rafId = requestAnimationFrame(tick)
+      if (this.clock) this.clock.postMessage(0)
+      else this.rafId = requestAnimationFrame(tick)
     }
-    this.rafId = requestAnimationFrame(tick)
+    if (!background) {
+      this.rafId = requestAnimationFrame(tick)
+      return
+    }
+    // O worker só marca a próxima batida depois de receber a resposta desta: detecção lenta não faz fila.
+    const code = URL.createObjectURL(new Blob(['onmessage=()=>setTimeout(()=>postMessage(0),8)'], { type: 'text/javascript' }))
+    this.clock = new Worker(code)
+    URL.revokeObjectURL(code)
+    this.clock.onmessage = tick
+    this.clock.postMessage(0)
   }
 
   stop(): void {
     this.running = false
     if (this.rafId) cancelAnimationFrame(this.rafId)
     this.rafId = 0
+    this.clock?.terminate()
+    this.clock = null
   }
 
   dispose(): void {

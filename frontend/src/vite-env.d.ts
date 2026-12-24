@@ -12,6 +12,8 @@ interface ImportMetaEnv {
   readonly VITE_FUNCTIONS_REGION?: string
   readonly VITE_ADMIN_EMAIL?: string
   readonly VITE_DEMO_MODE?: string
+  /** Relés de encontro da mesa, separados por vírgula (testes sem internet). */
+  readonly VITE_MESA_RELAYS?: string
 }
 
 interface ImportMeta {
