@@ -45,7 +45,7 @@ export async function detectFaceLandmarks(
   /** Da malha para um espaço em que o personagem olha para +Z, de pé (se o arquivo estiver direito). */
   given = new THREE.Matrix4(),
   /** Saída: o que o detector viu além dos pontos. `iris` é a cor da íris na textura (#rrggbb). */
-  seen: { iris?: string } = {},
+  seen: { iris?: string; sclera?: string } = {},
   /** Tentar também as outras posições (arquivo deitado ou virado). */
   rotations = true,
 ): Promise<FaceLandmarks | null> {
@@ -144,10 +144,10 @@ export async function detectFaceLandmarks(
     const pts = points.map((p) => new THREE.Vector3(...(p ?? nose)).applyMatrix4(back).toArray().map((x) => Number(x.toPrecision(6)))) as V3[]
     const avg = (...ids: number[]): V3 => [0, 1, 2].map((k) => ids.reduce((s, i) => s + pts[i][k], 0) / ids.length) as V3
     if (!points[8]) pts[7] = pts[8] = pts[9] = avg(57)
-    seen.iris = irisColor(face, mesh.material, (p) => {
+    Object.assign(seen, eyeColors(face, mesh.material, (p) => {
       caster.setFromCamera(new THREE.Vector2(p.x * 2 - 1, 1 - p.y * 2), camera)
       return caster.intersectObject(copy, false)[0]?.uv
-    })
+    }))
     return {
       eyeLeft: avg(36, 37, 38, 39, 40, 41),
       eyeRight: avg(42, 43, 44, 45, 46, 47),
@@ -192,12 +192,12 @@ export async function detectFaceLandmarks(
  * escuro nem cor de pele. Sem textura, de olho fechado ou com o olho em malha à parte, não
  * devolve nada.
  */
-function irisColor(
+function eyeColors(
   face: { x: number; y: number }[], material: THREE.Material | THREE.Material[],
   uvAt: (p: { x: number; y: number }) => THREE.Vector2 | undefined,
-): string | undefined {
+): { iris?: string; sclera?: string } {
   const map = (material as THREE.MeshStandardMaterial).map
-  if (!map?.image || face.length < 478) return undefined
+  if (!map?.image || face.length < 478) return {}
   try {
     const S = 2048
     const canvas = document.createElement('canvas')
@@ -215,7 +215,7 @@ function irisColor(
     const mean = (list: THREE.Color[]) => list.reduce((sum, c) => sum.add(c), new THREE.Color(0, 0, 0)).multiplyScalar(1 / list.length)
     const chroma = (c: THREE.Color) => Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)
     const cheeks = texels([face[50], face[280], face[117], face[346]])
-    if (!cheeks.length) return undefined
+    if (!cheeks.length) return {}
     const skin = mean(cheeks)
     const disc = [468, 473].flatMap((c) => {
       const r = Math.hypot(face[c + 1].x - face[c].x, face[c + 1].y - face[c].y)
@@ -227,9 +227,24 @@ function irisColor(
     const vivid = texels(disc)
       .filter((c) => Math.max(c.r, c.g, c.b) > 0.03 && Math.hypot(c.r - skin.r, c.g - skin.g, c.b - skin.b) > 0.15)
       .sort((a, b) => chroma(b) - chroma(a))
-    if (vivid.length < 12) return undefined
-    return `#${mean(vivid.slice(0, vivid.length / 3)).getHexString()}`
+    // "Branco" do olho, em volta da íris. Só vale quando NÃO é branco (criatura de olho
+    // todo vermelho, por exemplo): o branco padrão é mais limpo que o da textura, que vem sombreado.
+    // Anel logo fora da íris, só a metade de baixo (a de cima fica na sombra da sobrancelha).
+    const between = [468, 473].flatMap((c) => {
+      const r = Math.hypot(face[c + 1].x - face[c].x, face[c + 1].y - face[c].y)
+      return [0.9, 1.2].flatMap((f) => Array.from({ length: 7 }, (_, k) => {
+        const a = (Math.PI * (k + 1)) / 8
+        return { x: face[c].x + f * r * Math.cos(a), y: face[c].y + f * r * Math.sin(a) }
+      }))
+    })
+    const around = texels(between)
+      .filter((c) => Math.max(c.r, c.g, c.b) > 0.03 && Math.hypot(c.r - skin.r, c.g - skin.g, c.b - skin.b) > 0.15)
+    const tint = around.length >= 4 ? mean(around) : undefined
+    return {
+      iris: vivid.length < 12 ? undefined : `#${mean(vivid.slice(0, vivid.length / 3)).getHexString()}`,
+      sclera: tint && chroma(tint) > 0.2 ? `#${tint.getHexString()}` : undefined,
+    }
   } catch {
-    return undefined // textura de outra origem
+    return {} // textura de outra origem
   }
 }

@@ -2,6 +2,18 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.2 — 2026-12-24 (modelo gerado no Studio)
+
+- **Modelo gerado com cor não aparece mais facetado:** o arquivo pintado sai sem normais e o
+  carregador o mostrava com faces chapadas. Agora o Studio, o `/obs` e o visualizador calculam
+  normais suaves quando o arquivo não traz (`smooth-normals.ts`), juntando os vértices duplicados
+  nas costuras da textura. Modelos que já trazem normais não mudam.
+- **Olho fabricado com a cor do olho pintado:** quando o "branco" do olho do personagem não é
+  branco (criatura de olho todo vermelho, por exemplo), o globo fabricado pega essa cor da textura.
+  Vai na receita (`scleraColor`), então chega igual ao `/obs`. Conferido em dois modelos gerados
+  (um de olho vermelho, um de olho branco, que ficou como estava); a íris continua pela regra antiga
+  e pode sair pálida nesses casos.
+
 ## 0.7.1 — 2026-12-24 (gerador com cor)
 
 - **Gerar com as cores da imagem:** com o Hunyuan3D-2mini instalado, a tela de geração ganha a
