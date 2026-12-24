@@ -78,6 +78,8 @@ def _setup_writable_env(data_dir: Path) -> None:
     if str(pylibs) not in sys.path:
         sys.path.insert(0, str(pylibs))
     os.environ["PIP_TARGET"] = str(pylibs)          # todo pip install → pylibs
+    # Bibliotecas da cor do Hunyuan (diffusers/transformers novos), separadas das do TripoSR.
+    os.environ["GERADOR3D_TEXLIBS"] = str(data_dir / "pylibs-textura")
     prev = os.environ.get("PYTHONPATH", "")
     parts = [str(pylibs)] + ([prev] if prev else [])
     os.environ["PYTHONPATH"] = os.pathsep.join(parts)  # subprocessos importam de pylibs
@@ -714,10 +716,8 @@ def _ensure_torch(py, cons):
 def provision_hunyuan(data_dir: Path):
     """Instala o Hunyuan3D-2mini (geometria de alta fidelidade) no Python do app.
 
-    Caminho 'geometry-only' — NÃO compila os módulos de textura
-    (custom_rasterizer/differentiable_renderer), que exigem toolchain C++/CUDA e
-    são frágeis no Windows. A geometria do mini já é um salto grande sobre o
-    TripoSR; a textura PBR é aplicada em runtime só se os módulos existirem.
+    Não compila nada: a cor usa o rasterizador em PyTorch (worker-3dgen/torch_rasterizer.py)
+    e bibliotecas próprias em pylibs-textura, num processo separado.
     O modelo (~2-3 GB) é baixado na 1ª geração.
     """
     try:
@@ -793,12 +793,25 @@ def provision_hunyuan(data_dir: Path):
         _run([py, "-c", _SEE_PYLIBS + f"sys.path.insert(0, r'''{hdir}'''); "
               "from hy3dgen.shapegen import Hunyuan3DDiTFlowMatchingPipeline; print('[selftest] hy3dgen OK')"])
 
+        # Cor: o hy3dgen.texgen pede diffusers com LCMScheduler, mais novo que o travado acima.
+        # Vai para uma pasta à parte, usada só pelo processo da cor. Conjunto testado no PC do
+        # dono em 2026-12-24 (142 MB). Falhar aqui não impede a forma.
+        try:
+            _plog("Instalando as bibliotecas de cor (pasta separada)...")
+            _run([py, "-m", "pip", "install", "--no-warn-script-location", *_PIN,
+                  "--target", os.environ["GERADOR3D_TEXLIBS"],
+                  "diffusers==0.31.0", "transformers==4.46.3", "huggingface_hub==0.26.5",
+                  "tokenizers==0.20.3", "accelerate==1.1.1", "fast-simplification==0.1.9"])
+        except Exception as e:  # noqa: BLE001
+            _plog(f"Aviso: bibliotecas de cor não instaladas ({e}); a forma funciona sem elas.")
+        _pset(progress=96)
+
         # O backend importa `hy3dgen` via sys.path (não precisa de pip install -e).
         set_backend(data_dir, "hunyuan-mini")
         _pset(progress=100, ok=True)
         _plog("Hunyuan3D-2mini instalado! Selecionado como modelo de geração. "
-              "A textura PBR exige módulos extras (avançado) — a geometria já "
-              "funciona. O modelo é baixado na 1ª geração.")
+              "O modelo de forma é baixado na 1ª geração; os de cor (cerca de 17 GB), "
+              "na 1ª geração com cor.")
     except Exception as e:  # noqa: BLE001
         _pset(ok=False, error=str(e)[:500])
         _plog(f"ERRO: {e}")
