@@ -481,6 +481,40 @@ _DIFFUSERS = "diffusers==0.21.4"
 _SEE_PYLIBS = "import os, sys; sys.path[:0] = [p for p in [os.environ.get('PIP_TARGET')] if p]; "
 
 
+def _pin(py, *pins):
+    """Instala em pylibs só os pinos cuja versão importável ainda não é a pedida.
+
+    O motor carrega o numpy de pylibs (o diagnóstico importa o torch) e o Windows não deixa
+    apagar .pyd em uso: reinstalar a mesma versão falhava com WinError 5 no meio e deixava o
+    numpy pela metade. A versão vem do import, não do registro do pip, para que um pacote
+    incompleto conte como faltando."""
+    code = (_SEE_PYLIBS + "import importlib\n"
+            "for p in sys.argv[1:]:\n"
+            "    n, v = p.split('==')\n"
+            "    try: ok = importlib.import_module(n).__version__ == v\n"
+            "    except Exception: ok = False\n"
+            "    print('OK' if ok else 'FALTA', p)\n")
+    r = subprocess.run([py, "-c", code, *pins], capture_output=True, text=True,
+                       errors="replace", timeout=300)
+    falta = [p for p in pins if f"OK {p}" not in r.stdout.splitlines()]
+    if falta:
+        _run([py, "-m", "pip", "install", "--no-warn-script-location", *_PIN, *falta])
+
+
+def _hy3dgen_selftest(py, hdir):
+    """Import de fumaça do pipeline de forma; levanta se não funcionar."""
+    _run([py, "-c", _SEE_PYLIBS + f"sys.path.insert(0, r'''{hdir}'''); "
+          "from hy3dgen.shapegen import Hunyuan3DDiTFlowMatchingPipeline; print('[selftest] hy3dgen OK')"])
+
+
+def _hy3dgen_ok(py, hdir) -> bool:
+    try:
+        _hy3dgen_selftest(py, hdir)
+        return True
+    except Exception:
+        return False
+
+
 def _write_constraints(data_dir: Path) -> Path:
     """Arquivo de constraints do pip que TRAVA o conjunto de versões compatível
     com o TripoSR. O TripoSR exige transformers==4.35.0; este só funciona com
@@ -603,10 +637,8 @@ def provision_generation(data_dir: Path):
         # Trio EXATO primeiro (--force-reinstall --no-deps): garante o downgrade
         # mesmo se o Hunyuan já tiver subido o transformers. Depois o resto sob
         # constraints (accelerate pinado p/ não exigir hf_hub novo).
-        _run([py, "-m", "pip", "install", "--no-warn-script-location",
-              "--upgrade", "--force-reinstall", "--no-deps",
-              "transformers==4.35.0", "huggingface_hub==0.17.3", "tokenizers==0.14.1"])
-        _run([py, "-m", "pip", "install", "--no-warn-script-location", *_PIN, "numpy==1.26.4"])
+        _pin(py, "transformers==4.35.0", "huggingface_hub==0.17.3", "tokenizers==0.14.1",
+             "numpy==1.26.4")
         pip("safetensors", "accelerate==0.25.0")
         _pset(progress=55)
 
@@ -705,10 +737,8 @@ def _ensure_torch(py, cons):
               "torch", "torchvision", "--index-url", CUDA_INDEX])
     # Trio EXATO via --force-reinstall --no-deps (snap-back determinístico), depois
     # o resto sob constraints — igual ao reparo, p/ não ficar skewed após o Hunyuan.
-    _run([py, "-m", "pip", "install", "--no-warn-script-location",
-          "--upgrade", "--force-reinstall", "--no-deps",
-          "transformers==4.35.0", "huggingface_hub==0.17.3", "tokenizers==0.14.1"])
-    _run([py, "-m", "pip", "install", "--no-warn-script-location", *_PIN, "numpy==1.26.4"])
+    _pin(py, "transformers==4.35.0", "huggingface_hub==0.17.3", "tokenizers==0.14.1",
+         "numpy==1.26.4")
     _run([py, "-m", "pip", "install", "--no-warn-script-location", "-c", str(cons),
           "safetensors", "accelerate==0.25.0"])
 
@@ -724,14 +754,17 @@ def provision_hunyuan(data_dir: Path):
         py = sys.executable
         cons = _write_constraints(data_dir)
         _pset(progress=5)
-        _ensure_torch(py, cons)
-        _pset(progress=40)
-
         repos = _repos_dir()
         repos.mkdir(parents=True, exist_ok=True)
         hdir = repos / "Hunyuan3D-2"
         if not (hdir / "hy3dgen").exists() and (GEN_DIR / "Hunyuan3D-2" / "hy3dgen").exists():
             hdir = GEN_DIR / "Hunyuan3D-2"  # layout antigo (dev/legado)
+        # Já funciona: não reinstala a forma. `pip --target` não enxerga pylibs e baixaria tudo
+        # de novo (inclusive o torch de CPU), deixando registros falsos de versão.
+        pronto = (hdir / "hy3dgen").exists() and _hy3dgen_ok(py, hdir)
+        if not pronto:
+            _ensure_torch(py, cons)
+        _pset(progress=40)
         if not (hdir / "hy3dgen").exists():
             _plog("Baixando o repositório Hunyuan3D-2 (código do pipeline)...")
             zpath = data_dir / "hunyuan3d2.zip"
@@ -757,7 +790,7 @@ def provision_hunyuan(data_dir: Path):
         # quebrando o TripoSR (fallback). O constraints (-c) é a trava de
         # segurança final: mesmo que uma dep tente subir essas libs, é impedida.
         req = hdir / "requirements.txt"
-        if req.exists():
+        if req.exists() and not pronto:
             drop = ("torch", "torchvision", "gradio", "fastapi", "uvicorn",
                     "transformers", "diffusers", "accelerate",
                     "huggingface-hub", "huggingface_hub", "tokenizers", "numpy")
@@ -782,16 +815,14 @@ def provision_hunyuan(data_dir: Path):
         # foi quebrado por uma instalação antiga do Hunyuan, isto o conserta —
         # reinstalar QUALQUER um dos dois deixa a geração funcionando de novo.
         _plog("Garantindo libs compatíveis com o TripoSR (reparo)...")
-        _run([py, "-m", "pip", "install", "--no-warn-script-location", *_PIN,
-              "transformers==4.35.0", "huggingface_hub==0.17.3", "tokenizers==0.14.1",
-              "numpy==1.26.4", _DIFFUSERS])
+        _pin(py, "transformers==4.35.0", "huggingface_hub==0.17.3", "tokenizers==0.14.1",
+             "numpy==1.26.4", _DIFFUSERS)
         _pset(progress=92)
 
         # Só diz "instalado" se o pipeline de forma importa de verdade (faltava o diffusers e o
         # app caía para o TripoSR sem avisar).
         _plog("Verificando o Hunyuan3D (import de fumaça)...")
-        _run([py, "-c", _SEE_PYLIBS + f"sys.path.insert(0, r'''{hdir}'''); "
-              "from hy3dgen.shapegen import Hunyuan3DDiTFlowMatchingPipeline; print('[selftest] hy3dgen OK')"])
+        _hy3dgen_selftest(py, hdir)
 
         # Cor: o hy3dgen.texgen pede diffusers com LCMScheduler, mais novo que o travado acima.
         # Vai para uma pasta à parte, usada só pelo processo da cor. Conjunto testado no PC do
