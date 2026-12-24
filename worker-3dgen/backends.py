@@ -243,6 +243,10 @@ def _install_mcubes_shim():
     def marching_cubes(vol, thresh):
         v = vol.detach().cpu().numpy().astype("float64")
         verts, faces = _mcubes.marching_cubes(v, float(thresh))
+        # O torchmcubes devolve os vértices em zyx e o TripoSR desinverte; o PyMCubes devolve xyz.
+        # Sem esta troca o modelo saía espelhado, com as faces para dentro e a cor lida no lugar
+        # errado (cinza quase todo). Medido no PC do dono: volume -0,17 -> +0,17 e cor certa.
+        verts = verts[:, [2, 1, 0]]
         vt = _torch.from_numpy(_np.ascontiguousarray(verts)).float()
         ft = _torch.from_numpy(_np.ascontiguousarray(faces)).long()
         return vt, ft
@@ -337,6 +341,11 @@ def _triposr(task, prompt, image_path, out_path, progress, params=None):
         meshes = model.extract_mesh(scene_codes, resolution=resolution, has_vertex_color=True)
 
     _validate_mesh(meshes[0], "triposr")
+    # O TripoSR entrega o alto em +Z e o rosto em +X; o GLB quer Y para cima e o rosto em +Z.
+    try:
+        meshes[0].apply_transform([[0, 1, 0, 0], [0, 0, 1, 0], [1, 0, 0, 0], [0, 0, 0, 1]])
+    except Exception as exc:  # noqa: BLE001
+        print(f"[backends] nao girou o modelo do TripoSR ({exc}).", flush=True)
     if progress:
         progress(88, "exportando GLB")
     meshes[0].export(out_path, file_type="glb")
@@ -382,6 +391,22 @@ def _trellis(task, prompt, image_path, out_path, progress, params=None):
 # Backend: Hunyuan3D-2.1 (Tencent) — imagem→3D + PBR, texturas excelentes
 # https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1
 # ──────────────────────────────────────────────────────────────────────────────
+
+def _cutout(image_path):
+    """Imagem recortada do fundo (RGBA) para o Hunyuan, que não remove o fundo sozinho: com
+    fundo liso ele esculpia uma parede em volta da cabeça. Imagem que já tem transparência
+    passa como está; se o rembg falhar, segue o caminho do arquivo e avisa no registro."""
+    try:
+        from PIL import Image
+        image = Image.open(image_path)
+        if image.mode == "RGBA" and image.getextrema()[3][0] < 250:
+            return image
+        import rembg
+        return rembg.remove(image.convert("RGB"), session=_get_rembg_session())
+    except Exception as exc:  # noqa: BLE001
+        print(f"[backends] fundo nao removido ({exc}); usando a imagem como veio.", flush=True)
+        return image_path
+
 
 def _load_hunyuan_pipeline(model_id, subfolder):
     """Carrega o pipeline de FORMA (shape) do Hunyuan3D.
@@ -448,11 +473,11 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
         # como {"front": ...} (passar string crua quebra o MVImageProcessor).
         names = ["front", "back", "left", "right"]
         if len(views) > 1:
-            image_arg = {names[i]: views[i] for i in range(min(len(views), 4))}
+            image_arg = {names[i]: _cutout(views[i]) for i in range(min(len(views), 4))}
         else:
-            image_arg = {"front": image_path} if image_path else image_path
+            image_arg = {"front": _cutout(image_path)} if image_path else image_path
     else:
-        image_arg = image_path
+        image_arg = _cutout(image_path) if image_path else image_path
     call_kwargs = dict(image=image_arg, num_inference_steps=steps,
                        octree_resolution=octree, output_type="trimesh")
     seed = params.get("seed")
@@ -479,6 +504,12 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
             print(f"[backends] textura PBR indisponível ({exc}); exportando geometria.",
                   flush=True)
 
+    # Quase metade dos triângulos do mini vinha vazia (área zero) no PC do dono.
+    try:
+        mesh.update_faces(mesh.nondegenerate_faces())
+        mesh.remove_unreferenced_vertices()
+    except Exception as exc:  # noqa: BLE001
+        print(f"[backends] limpeza da malha pulada ({exc}).", flush=True)
     _validate_mesh(mesh, cache_key)
     if progress:
         progress(90, "exportando GLB")

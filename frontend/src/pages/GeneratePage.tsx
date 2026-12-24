@@ -386,6 +386,12 @@ export default function GeneratePage() {
             </p>
           )}
 
+          {activeJob?.warning ? (
+            <p className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
+              {String(activeJob.warning)}
+            </p>
+          ) : null}
+
           {activeJob?.status === 'succeeded' && (
             <Link
               to="/app/library"
