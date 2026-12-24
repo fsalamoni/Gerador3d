@@ -41,6 +41,7 @@ import { detectFaceLandmarks } from '../lib/face-landmark-detect'
 import { bakeSkinnedMeshes } from '../lib/bake-skinned'
 import { sourceGeometry } from '../lib/face-rig'
 import { loadFaceTemplate } from '../lib/face-template'
+import { applyRecipeOffthread } from '../lib/rig-offthread'
 import type { Bounds3 } from '../lib/copilot-client'
 import { convertModelLocal } from '../lib/local-api'
 import { exportGlb, exportVrm, exportObj, exportUsdz, EXPORTED_MESH_NAME, type VrmMeta } from '../lib/avatar-export'
@@ -488,10 +489,16 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         const mesh = modelMeshes(root)[saved.meshIndex ?? -1] ?? faceMeshRef.current
         if (!mesh) return
         try {
-          const template = await loadFaceTemplate()
-          if (disposed) return
-          faceMeshRef.current = mesh
-          applyRecipe(mesh, saved, template)
+          if (onReadyRef.current) {
+            await applyRecipeOffthread(mesh, saved)
+            if (disposed) return
+            faceMeshRef.current = mesh
+          } else {
+            const template = await loadFaceTemplate()
+            if (disposed) return
+            faceMeshRef.current = mesh
+            applyRecipe(mesh, saved, template)
+          }
           turnToCamera(root, mesh, saved.landmarks, baseTurnRef.current)
         } catch (e) {
           // O avatar ainda acompanha a cabeça; só as expressões ficam de fora.

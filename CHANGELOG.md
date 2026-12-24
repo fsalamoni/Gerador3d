@@ -2,6 +2,12 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.1 — 2026-12-24 (mesa trava menos)
+
+- **Quem entra na mesa trava menos os outros:** boca, olhos e expressões do personagem são montados
+  fora da linha que desenha. O trabalho que parava a tela caiu de 1,4 s para 0,3 s com o lobo e de
+  2,3 s para 0,3 s com a águia, medido sem placa de vídeo. O personagem sai idêntico ao do Estúdio.
+
 ## 0.7.0 — 2026-12-24 (mesa com vários jogadores)
 
 - **Todos os jogadores num único OBS**, como alternativa: o modo de um jogador só continua igual.

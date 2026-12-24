@@ -1,0 +1,194 @@
+/**
+ * Monta a receita (boca, olhos, expressões, cabelo) fora da linha principal, com a MESMA função do
+ * Estúdio (`applyRecipe`), para a tela da mesa não parar enquanto alguém entra.
+ *
+ * Um Worker não recebe objetos do three.js: aqui eles viram dados simples na ida e voltam a ser
+ * malhas do outro lado. Usado só pela mesa; o Estúdio e o `/obs` montam na linha principal.
+ */
+import * as THREE from 'three'
+import { applyRecipe, tintRecipe, type AvatarRecipe } from './avatar-recipe'
+import { loadFaceTemplate } from './face-template'
+
+type Attr = { array: THREE.TypedArray; size: number; normalized: boolean; name: string }
+interface Geo {
+  attributes: Record<string, Attr>
+  morphs: Record<string, Attr[]>
+  relative: boolean
+  index: Attr | null
+  groups: THREE.BufferGeometry['groups']
+}
+interface Mat { json: unknown; color?: number[] }
+interface Node {
+  name: string; userData: Record<string, unknown>; matrix: number[]; order: number; visible: boolean
+  geometry?: Geo
+  /** Posição em `mats`; −1 = o material da própria pele. */
+  material?: number
+  children: Node[]
+}
+export interface RigJob {
+  id: number
+  geometry: Geo
+  morphNames: Record<string, number> | null
+  skin: { color?: number[]; flipY: boolean; image: ImageBitmap | null }
+  recipe: AvatarRecipe
+}
+export type RigReply = { id: number; geometry: Geo; children: Node[]; mats: Mat[] } | { id: number; error: string }
+
+const packAttr = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): Attr => {
+  const plain = (a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute
+    ? (a as THREE.InterleavedBufferAttribute).clone() as unknown as THREE.BufferAttribute : a as THREE.BufferAttribute
+  return { array: plain.array as THREE.TypedArray, size: plain.itemSize, normalized: plain.normalized, name: a.name }
+}
+const openAttr = (a: Attr): THREE.BufferAttribute => {
+  const out = new THREE.BufferAttribute(a.array, a.size, a.normalized)
+  out.name = a.name
+  return out
+}
+
+function packGeo(g: THREE.BufferGeometry): Geo {
+  const morphs = g.morphAttributes as Record<string, THREE.BufferAttribute[]>
+  return {
+    attributes: Object.fromEntries(Object.entries(g.attributes).map(([k, a]) => [k, packAttr(a)])),
+    morphs: Object.fromEntries(Object.entries(morphs).map(([k, list]) => [k, list.map(packAttr)])),
+    relative: g.morphTargetsRelative,
+    index: g.index && packAttr(g.index),
+    groups: g.groups,
+  }
+}
+function openGeo(p: Geo): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry()
+  for (const [k, a] of Object.entries(p.attributes)) g.setAttribute(k, openAttr(a))
+  for (const [k, list] of Object.entries(p.morphs)) (g.morphAttributes as Record<string, THREE.BufferAttribute[]>)[k] = list.map(openAttr)
+  g.morphTargetsRelative = p.relative
+  if (p.index) g.setIndex(openAttr(p.index))
+  g.groups = p.groups
+  return g
+}
+
+// ── Dentro do Worker ──────────────────────────────────────────────────────────
+
+export async function runRigJob(job: RigJob): Promise<{ reply: RigReply; buffers: ArrayBuffer[] }> {
+  try {
+    const template = await loadFaceTemplate()
+    const skin = new THREE.MeshStandardMaterial()
+    if (job.skin.color) skin.color.fromArray(job.skin.color)
+    if (job.skin.image) {
+      skin.map = new THREE.Texture(job.skin.image)
+      skin.map.flipY = job.skin.flipY
+    }
+    const mesh = new THREE.Mesh(openGeo(job.geometry), skin)
+    if (job.morphNames) mesh.morphTargetDictionary = job.morphNames
+    applyRecipe(mesh, job.recipe, template)
+
+    const seen: THREE.Material[] = []
+    const mats: Mat[] = []
+    const pack = (o: THREE.Object3D): Node => {
+      o.updateMatrix()
+      const m = o as THREE.Mesh
+      const node: Node = {
+        name: o.name, userData: o.userData, matrix: o.matrix.toArray(), order: o.renderOrder, visible: o.visible,
+        children: o.children.map(pack),
+      }
+      if (!m.isMesh) return node
+      const mat = m.material as THREE.MeshStandardMaterial
+      let at = mat === skin ? -1 : seen.indexOf(mat)
+      if (at < 0 && mat !== skin) {
+        at = seen.push(mat) - 1
+        // toJSON arredonda a cor para 8 bits: vai à parte, inteira.
+        mats.push({ json: mat.toJSON(), color: mat.color?.toArray() })
+      }
+      return { ...node, geometry: packGeo(m.geometry), material: at }
+    }
+    const reply = { id: job.id, geometry: packGeo(mesh.geometry), children: mesh.children.map(pack), mats }
+    return { reply, buffers: buffersOf(reply) }
+  } catch (e) {
+    return { reply: { id: job.id, error: e instanceof Error ? e.message : String(e) }, buffers: [] }
+  }
+}
+
+/** O que pode ser entregue sem copiar. Pedaço de um bloco maior é copiado: o bloco pode ser do molde,
+ * que o próximo personagem ainda vai usar. */
+function buffersOf(x: unknown, out = new Set<ArrayBuffer>()): ArrayBuffer[] {
+  if (ArrayBuffer.isView(x)) {
+    if (x.byteLength === x.buffer.byteLength) out.add(x.buffer as ArrayBuffer)
+  } else if (x && typeof x === 'object') for (const v of Object.values(x)) buffersOf(v, out)
+  return [...out]
+}
+
+// ── Na página ─────────────────────────────────────────────────────────────────
+
+let worker: Worker | null = null
+let next = 0
+const waiting = new Map<number, (r: RigReply | null) => void>()
+
+function ask(job: RigJob): Promise<RigReply | null> {
+  return new Promise((done) => {
+    const broken = () => {
+      worker?.terminate()
+      worker = null
+      for (const f of waiting.values()) f(null)
+      waiting.clear()
+    }
+    waiting.set(job.id, done)
+    try {
+      if (!worker) {
+        worker = new Worker(new URL('./rig-worker.ts', import.meta.url), { type: 'module' })
+        worker.onmessage = ({ data }: MessageEvent<RigReply>) => {
+          waiting.get(data.id)?.(data)
+          waiting.delete(data.id)
+        }
+        worker.onerror = broken
+      }
+      worker.postMessage(job, job.skin.image ? [job.skin.image] : [])
+    } catch {
+      broken()
+    }
+  })
+}
+
+/** O mesmo resultado de `applyRecipe`. Se o Worker não funcionar, monta aqui mesmo. */
+export async function applyRecipeOffthread(mesh: THREE.Mesh, r: AvatarRecipe): Promise<void> {
+  const reply = r.landmarks ? await askFor(mesh, r) : null
+  if (!reply) {
+    applyRecipe(mesh, r, await loadFaceTemplate())
+    return
+  }
+  if ('error' in reply) throw new Error(reply.error)
+  const mats = reply.mats.map(({ json, color }) => {
+    const m = new THREE.MaterialLoader().parse(json as never) as THREE.MeshStandardMaterial
+    if (color) m.color.fromArray(color)
+    return m
+  })
+  const open = (n: Node): THREE.Object3D => {
+    const o = n.geometry
+      ? new THREE.Mesh(openGeo(n.geometry), n.material === -1 ? mesh.material : mats[n.material!])
+      : new THREE.Group()
+    o.name = n.name
+    o.userData = n.userData
+    o.renderOrder = n.order
+    o.visible = n.visible
+    o.applyMatrix4(new THREE.Matrix4().fromArray(n.matrix))
+    for (const c of n.children) o.add(open(c))
+    return o
+  }
+  const old = mesh.geometry
+  mesh.geometry = openGeo(reply.geometry)
+  old.dispose()
+  mesh.updateMorphTargets()
+  for (const c of reply.children) mesh.add(open(c))
+  tintRecipe(mesh, r)
+}
+
+async function askFor(mesh: THREE.Mesh, recipe: AvatarRecipe): Promise<RigReply | null> {
+  const skin = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial
+  let image: ImageBitmap | null = null
+  try {
+    if (skin.map?.image) image = await createImageBitmap(skin.map.image as ImageBitmapSource)
+  } catch {
+    return null // textura que não dá para copiar: a cor da pele sairia errada
+  }
+  return ask({
+    id: next++, geometry: packGeo(mesh.geometry), morphNames: mesh.morphTargetDictionary ?? null,
+    skin: { color: skin.color?.toArray(), flipY: skin.map?.flipY ?? false, image }, recipe,
+  })
+}

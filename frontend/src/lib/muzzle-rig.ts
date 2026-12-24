@@ -710,11 +710,12 @@ export function skinColor(material: THREE.MeshStandardMaterial, geo: THREE.Buffe
   const image = material.map?.image as CanvasImageSource | undefined
   const sum = [0, 0, 0]
   let count = 0
-  if (uv && image && typeof document !== 'undefined') {
+  const inWorker = typeof document === 'undefined'
+  if (uv && image && !(inWorker && typeof OffscreenCanvas === 'undefined')) {
     try {
-      const canvas = document.createElement('canvas')
+      const canvas = inWorker ? new OffscreenCanvas(S, S) : document.createElement('canvas')
       canvas.width = canvas.height = S
-      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
       ctx.drawImage(image, 0, 0, S, S)
       const px = ctx.getImageData(0, 0, S, S).data
       const wrap = (t: number) => Math.min(S - 1, Math.floor((t - Math.floor(t)) * S))
