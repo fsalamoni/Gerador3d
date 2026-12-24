@@ -46,6 +46,8 @@ export async function detectFaceLandmarks(
   given = new THREE.Matrix4(),
   /** Saída: o que o detector viu além dos pontos. `iris` é a cor da íris na textura (#rrggbb). */
   seen: { iris?: string } = {},
+  /** Tentar também as outras posições (arquivo deitado ou virado). */
+  rotations = true,
 ): Promise<FaceLandmarks | null> {
   if (!source.getAttribute('position')) return null
   if (new THREE.Box3().setFromBufferAttribute(source.getAttribute('position') as THREE.BufferAttribute).isEmpty()) return null
@@ -163,7 +165,7 @@ export async function detectFaceLandmarks(
     // para +X): sem rosto na posição dada, tenta as outras 23 posições de um cubo, com menos
     // enquadramentos em cada uma. Os pontos voltam sempre no espaço da malha.
     const first = attempt(given, [1, 0.65, 0.4, 0.25, 0.16])
-    if (first) return first
+    if (first || !rotations) return first
     const tips = [[0, 0, 0], [0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [2, 0, 0]]
     for (const [x, , z] of tips) {
       for (let yaw = 0; yaw < 4; yaw++) {

@@ -38,6 +38,7 @@ import {
 } from '../lib/avatar-recipe'
 import { estimateFaceLandmarks } from '../lib/face-landmark-estimate'
 import { detectFaceLandmarks } from '../lib/face-landmark-detect'
+import { bakeSkinnedMeshes } from '../lib/bake-skinned'
 import { sourceGeometry } from '../lib/face-rig'
 import { loadFaceTemplate } from '../lib/face-template'
 import type { Bounds3 } from '../lib/copilot-client'
@@ -217,10 +218,20 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       if (!mesh || !root) return null
       // O modelo de frente para a câmera, sem o giro que a cabeça tenha agora.
       root.updateWorldMatrix(true, true)
-      const upright = new THREE.Matrix4().makeRotationY(facesBackRef.current ? Math.PI : 0)
-        .multiply(root.matrixWorld.clone().invert()).multiply(mesh.matrixWorld)
+      const upright = (m: THREE.Mesh) => new THREE.Matrix4().makeRotationY(facesBackRef.current ? Math.PI : 0)
+        .multiply(root.matrixWorld.clone().invert()).multiply(m.matrixWorld)
       const seen: { iris?: string } = {}
-      const found = await detectFaceLandmarks(mesh, sourceGeometry(mesh), upright, seen)
+      // Personagem em várias peças: o rosto pode não estar na maior (que costuma ser a roupa).
+      // Primeiro cada peça como o arquivo a traz, da maior para a menor; só depois as outras posições.
+      const count = (m: THREE.Mesh) => sourceGeometry(m).getAttribute('position')?.count ?? 0
+      const pieces = [mesh, ...modelMeshes(root).filter((m) => m !== mesh).sort((a, b) => count(b) - count(a)).slice(0, 7)]
+      for (const piece of pieces) {
+        const found = await detectFaceLandmarks(piece, sourceGeometry(piece), upright(piece), seen, false)
+        if (!found) continue
+        faceMeshRef.current = piece
+        return { landmarks: found, detected: true, iris: seen.iris }
+      }
+      const found = await detectFaceLandmarks(mesh, sourceGeometry(mesh), upright(mesh), seen)
       if (found) return { landmarks: found, detected: true, iris: seen.iris }
       const guess = (landmarks: FaceLandmarks) => ({ landmarks, detected: false })
       // Geometry-based estimate: snaps to the real surface + mirrors L/R, so it
@@ -512,6 +523,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         (gltf) => {
           if (disposed) return
           glbRoot = gltf.scene
+          bakeSkinnedMeshes(glbRoot)
           glbRoot.traverse((o) => {
             const mesh = o as THREE.Mesh
             if (mesh.isMesh) {
@@ -728,6 +740,20 @@ function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks 
   if (!lm) return
   root.quaternion.identity()
   root.updateWorldMatrix(true, true)
+  // Corpo inteiro: o rosto fica miúdo e, no Studio, fora do quadro. Aproxima até a distância entre
+  // os olhos ficar como a de um busto e põe os olhos na altura da câmera.
+  const eyeAt = () => mesh.localToWorld(new THREE.Vector3(...lm.eyeLeft).add(new THREE.Vector3(...lm.eyeRight)).multiplyScalar(0.5))
+  const apart = mesh.localToWorld(new THREE.Vector3(...lm.eyeLeft)).distanceTo(mesh.localToWorld(new THREE.Vector3(...lm.eyeRight)))
+  if (apart > 1e-6 && apart < 0.12) {
+    root.scale.multiplyScalar(0.14 / apart)
+    root.updateWorldMatrix(true, true)
+    // A pose da cabeça gira a raiz: com a origem nos pés a cabeça sairia do quadro a cada inclinação.
+    // A origem passa para o pescoço (as peças recuam o mesmo tanto, nada muda de lugar).
+    const neck = root.worldToLocal(eyeAt().add(new THREE.Vector3(0, -0.3, 0)))
+    for (const child of root.children) child.position.sub(neck)
+    root.position.set(0, 1.15, 0)
+    root.updateWorldMatrix(true, true)
+  }
   const frame = computeFaceFrame(lm)
   const fwd = frame.fwd.clone()
   // Sentido: os lábios ficam do lado da frente do meio da malha.
