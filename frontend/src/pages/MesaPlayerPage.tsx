@@ -183,7 +183,9 @@ export default function MesaPlayerPage() {
         <div className="mt-4 grid gap-6 lg:grid-cols-3">
           <div className="relative h-80 overflow-hidden rounded-2xl border border-white/10 bg-slate-900 lg:col-span-2 lg:h-[30rem]">
             {url && character ? (
-              <AvatarCanvas key={url + JSON.stringify(character.recipe)} ref={avatar} modelUrl={url} modelKind={character.kind} recipe={character.recipe} />
+              <AvatarCanvas key={url + JSON.stringify(character.recipe)} ref={avatar} modelUrl={url} modelKind={character.kind} recipe={character.recipe}
+                onReady={(ok) => { if (!ok) setProblem('Não foi possível abrir este personagem. Escolha outro arquivo.') }}
+              />
             ) : (
               <p className="flex h-full items-center justify-center p-6 text-center text-sm text-slate-400">Escolha um personagem para ver a prévia.</p>
             )}

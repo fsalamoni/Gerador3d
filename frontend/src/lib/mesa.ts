@@ -435,11 +435,16 @@ export function joinAsPlayer(
 
 // ── Lado de quem transmite ────────────────────────────────────────────────────
 
+/** Um personagem com o arquivo já em mãos. `key` muda quando é preciso montar de novo. */
+export interface Look { key: string; url: string; kind: Character['kind']; recipe: Character['recipe']; hash?: string }
+
 export interface Seat {
   info: PlayerInfo
   online: boolean
-  /** Endereço para o AvatarCanvas; null enquanto o arquivo não chegou. */
-  url: string | null
+  /** O que o jogador escolheu, sendo montado ou já no ar; null enquanto o arquivo não chegou. */
+  look: Look | null
+  /** O que está no ar. Só dá lugar a `look` quando ele está montado. */
+  onAir: Look | null
   progress: number | null
   /** Último quadro, sempre o mesmo objeto; volta ao repouso se os dados param. */
   frame: FaceFrame
@@ -457,11 +462,26 @@ export function joinAsViewer(
   role: 'tela' | 'painel',
   on: { seats: (seats: Seat[]) => void; frame?: (seat: Seat) => void; problem: (msg: string) => void },
   only?: string | null,
-): () => void {
+): { leave: () => void; drawn: (player: string, look: Look, ok: boolean) => void } {
   const seats = new Map<string, Seat>() // por jogador
   const peers = new Map<string, { player: string | null }>() // por conexão
   const seatOf = (peerId: string) => seats.get(peers.get(peerId)?.player ?? '')
   const report = () => on.seats([...seats.values()])
+  let tell = (_peerId: string, _state: string) => {}
+  const release = (look: Look | null) => { if (look?.url.startsWith('blob:')) URL.revokeObjectURL(look.url) }
+  const drawn = (player: string, look: Look, ok: boolean) => {
+    const s = seats.get(player)
+    if (!s || s.look !== look) return // já trocou de novo enquanto montava
+    if (ok) {
+      if (s.onAir?.url !== look.url) release(s.onAir)
+      s.onAir = look
+    } else {
+      if (s.onAir?.url !== look.url) release(look)
+      s.look = s.onAir
+    }
+    for (const [id, p] of peers) if (p.player === player) tell(id, ok ? 'pronto' : 'erro:o arquivo do personagem não abriu.')
+    report()
+  }
   const rest = (s: Seat) => {
     toRest(s.frame)
     s.hasFace = false
@@ -474,13 +494,17 @@ export function joinAsViewer(
 
   const leave = connect(code, role, on.problem, (room, onRole) => {
     const { who, want, seen } = actions(room)
-    const tell = (peerId: string, state: string) => { seen.send(state, { target: peerId }).catch(() => {}) }
+    tell = (peerId, state) => { seen.send(state, { target: peerId }).catch(() => {}) }
 
     const show = (peerId: string, s: Seat, url: string) => {
-      if (s.url?.startsWith('blob:') && s.url !== url) URL.revokeObjectURL(s.url)
-      s.url = url
+      const { kind, recipe, hash } = s.info.character!
+      const key = `${url} ${kind} ${JSON.stringify(recipe)}`
       s.progress = null
-      tell(peerId, 'pronto')
+      if (s.look?.key !== key) {
+        if (s.look !== s.onAir && s.look?.url !== url && s.look?.url !== s.onAir?.url) release(s.look)
+        s.look = s.onAir?.key === key ? s.onAir : { key, url, kind, recipe, hash }
+      }
+      if (s.look === s.onAir) tell(peerId, 'pronto')
       report()
     }
 
@@ -535,7 +559,7 @@ export function joinAsViewer(
       if (!s) {
         if (seats.size >= MAX_PLAYERS) return tell(peerId, `erro:a mesa já tem ${MAX_PLAYERS} jogadores.`)
         s = {
-          info, online: true, url: null, progress: null,
+          info, online: true, look: null, onAir: null, progress: null,
           frame: restFrame(), hasFace: false, lastAt: 0, received: 0,
         }
         seats.set(info.id, s)
@@ -543,7 +567,6 @@ export function joinAsViewer(
       // O mesmo jogador abriu outra página: a mais nova assume o lugar.
       for (const [id, p] of peers) if (id !== peerId && p.player === info.id) p.player = null
       peer.player = info.id
-      const before = s.info.character
       s.info = info
       s.online = true
       report()
@@ -551,7 +574,8 @@ export function joinAsViewer(
       const { path, hash } = info.character
       if (path) return show(peerId, s, path)
       if (!hash) return
-      if (s.url && before?.hash === hash) return show(peerId, s, s.url)
+      const have = [s.look, s.onAir].find((l) => l?.hash === hash)
+      if (have) return show(peerId, s, have.url)
       const kept = await readFile(hash)
       if (s.info !== info) return // trocou de personagem enquanto lia
       if (kept) return show(peerId, s, URL.createObjectURL(new Blob([kept])))
@@ -570,9 +594,12 @@ export function joinAsViewer(
     })
   })
 
-  return () => {
-    clearInterval(watchdog)
-    leave()
-    for (const s of seats.values()) if (s.url?.startsWith('blob:')) URL.revokeObjectURL(s.url)
+  return {
+    drawn,
+    leave: () => {
+      clearInterval(watchdog)
+      leave()
+      for (const s of seats.values()) { release(s.look); release(s.onAir) }
+    },
   }
 }

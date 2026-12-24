@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import AvatarCanvas, { type AvatarCanvasHandle } from '../components/AvatarCanvas'
-import { joinAsViewer, parseRoom, type Seat } from '../lib/mesa'
+import { joinAsViewer, parseRoom, type Look, type Seat } from '../lib/mesa'
 
 const inObs = 'obsstudio' in window
 
@@ -29,15 +29,21 @@ export default function MesaScreen() {
   const [seats, setSeats] = useState<Seat[]>([])
   const [problem, setProblem] = useState<string | null>(null)
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight })
-  const canvases = useRef(new Map<string, AvatarCanvasHandle>())
+  const canvases = useRef(new Map<Look, AvatarCanvasHandle>())
+  const drawn = useRef<(player: string, look: Look, ok: boolean) => void>(() => {})
 
   useEffect(() => {
     if (!room) return
-    return joinAsViewer(room, 'tela', {
+    const table = joinAsViewer(room, 'tela', {
       seats: setSeats,
-      frame: (s) => canvases.current.get(s.info.id)?.applyFrame(s.frame),
+      frame: (s) => {
+        if (s.onAir) canvases.current.get(s.onAir)?.applyFrame(s.frame)
+        if (s.look && s.look !== s.onAir) canvases.current.get(s.look)?.applyFrame(s.frame)
+      },
       problem: setProblem,
     }, only)
+    drawn.current = table.drawn
+    return table.leave
   }, [room, only])
 
   useEffect(() => {
@@ -46,8 +52,9 @@ export default function MesaScreen() {
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
-  const shown = seats.filter((s) => s.url && s.info.character)
-  const cols = columns(shown.length, size.w, size.h)
+  const shown = seats.filter((s) => s.onAir)
+  const cols = columns(Math.max(1, shown.length), size.w, size.h)
+  const tile = { width: `${100 / cols}%`, height: `${100 / Math.ceil(Math.max(1, shown.length) / cols)}%` }
   // Dentro do OBS nada de texto vai ao ar: os avisos aparecem no painel da mesa.
   const notice = inObs || shown.length > 0 ? null
     : !room ? 'Este endereço está sem o código da sala. Copie de novo no painel da mesa.'
@@ -55,26 +62,25 @@ export default function MesaScreen() {
 
   return (
     <div className="flex h-screen w-screen flex-wrap content-center justify-center overflow-hidden bg-transparent">
-      {shown.map((s) => (
-        <div
-          key={s.info.id}
-          data-player={s.info.id}
-          className="relative"
-          style={{ width: `${100 / cols}%`, height: `${100 / Math.ceil(shown.length / cols)}%` }}
-        >
-          <AvatarCanvas
-            // Outro arquivo ou outra receita: monta do zero, o AvatarCanvas só lê a receita ao carregar.
-            key={s.url + JSON.stringify(s.info.character!.recipe)}
-            ref={(h) => {
-              if (!h) { canvases.current.delete(s.info.id); return }
-              canvases.current.set(s.info.id, h)
-              h.applyFrame(s.frame)
-            }}
-            modelUrl={s.url!}
-            modelKind={s.info.character!.kind}
-            recipe={s.info.character!.recipe}
-            transparent
-          />
+      {seats.map((s) => (s.onAir || s.look) && (
+        // Quem ainda não está pronto é montado fora do arranjo, escondido: ninguém vê a montagem.
+        <div key={s.info.id} data-player={s.onAir ? s.info.id : undefined} className={s.onAir ? 'relative' : 'invisible absolute'} style={tile}>
+          {[...new Set([s.onAir, s.look])].map((look) => look && (
+            <div key={look.key} className={`absolute inset-0 ${look === s.onAir ? '' : 'invisible'}`}>
+              <AvatarCanvas
+                ref={(h) => {
+                  if (!h) { canvases.current.delete(look); return }
+                  canvases.current.set(look, h)
+                  h.applyFrame(s.frame)
+                }}
+                modelUrl={look.url}
+                modelKind={look.kind}
+                recipe={look.recipe}
+                onReady={(ok) => drawn.current(s.info.id, look, ok)}
+                transparent
+              />
+            </div>
+          ))}
           {params.get('nomes') === '1' && (
             <span className="absolute inset-x-0 bottom-3 mx-auto w-fit max-w-[90%] truncate rounded-lg bg-black/70 px-4 py-1.5 text-xl font-semibold text-white">
               {s.info.name}

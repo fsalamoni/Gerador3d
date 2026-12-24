@@ -23,7 +23,7 @@ export default function MesaPage() {
   useEffect(() => {
     setSeats([])
     setProblem(null)
-    return joinAsViewer(room, 'painel', { seats: setSeats, problem: setProblem })
+    return joinAsViewer(room, 'painel', { seats: setSeats, problem: setProblem }).leave
   }, [room])
 
   // Capturas por segundo que chegam de cada jogador: mostra na hora quem está com a rede ou a câmera ruim.

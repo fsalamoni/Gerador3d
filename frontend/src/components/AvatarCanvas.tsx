@@ -103,6 +103,10 @@ interface Props {
   interactive?: boolean
   /** Recipe to apply on load; omitted = the one saved for this model. */
   recipe?: AvatarRecipe | null
+  /** Com isto, o personagem fica escondido até estar montado, com os shaders compilados fora do laço
+   * de desenho, e então aparece de uma vez, com a cabeça inteira no quadro. `false`: não abriu.
+   * Usado pela mesa, onde ninguém ajusta a câmera e o quadro de cada jogador muda de formato. */
+  onReady?: (ok: boolean) => void
   className?: string
 }
 
@@ -149,13 +153,15 @@ function meshHasArkitMorphs(root: THREE.Object3D): boolean {
 }
 
 const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas(
-  { modelUrl, modelKind, transparent = false, interactive = false, recipe, className = '' },
+  { modelUrl, modelKind, transparent = false, interactive = false, recipe, onReady, className = '' },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<FaceFrame | null>(null)
   const recipeRef = useRef(recipe)
   recipeRef.current = recipe
+  const onReadyRef = useRef(onReady)
+  onReadyRef.current = onReady
 
   // Shared three state (assigned in the effect, read by the handle methods).
   const sceneRef = useRef<THREE.Scene | null>(null)
@@ -454,6 +460,14 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       }
     }
 
+    /** Quanto o quadro precisa mostrar (só com `onReady`); a distância depende do formato da tela. */
+    let fit: { y: number; halfH: number; halfW: number } | null = null
+    function applyFit() {
+      if (!fit) return
+      const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+      setHeadCam(fit.y, Math.max(fit.halfH, fit.halfW / camera.aspect) / tan)
+    }
+
     function enableControls(focusY: number) {
       if (!interactive || controls) return
       controls = new OrbitControls(camera, renderer.domElement)
@@ -468,6 +482,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       rootRef.current = root
       faceMeshRef.current = findLargestMesh(root)
       const given = recipeRef.current
+      if (onReadyRef.current) root.visible = false
       void (given ? Promise.resolve(given) : loadRecipe(modelUrl ?? '')).then(async (saved) => {
         if (!saved) return
         const mesh = modelMeshes(root)[saved.meshIndex ?? -1] ?? faceMeshRef.current
@@ -482,6 +497,18 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
           // O avatar ainda acompanha a cabeça; só as expressões ficam de fora.
           console.error('Não foi possível reconstruir o rosto salvo.', e)
         }
+      }).then(async () => {
+        if (disposed || !onReadyRef.current) return
+        await renderer.compileAsync(scene, camera).catch(() => {})
+        if (disposed) return
+        const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+        const head = vrm?.humanoid?.getRawBoneNode('head')
+        const ours = !head || Boolean(root.getObjectByName(EXPORTED_MESH_NAME))
+        fit = headFit(root, ours ? camera.position.y - camera.position.z * tan : head.getWorldPosition(new THREE.Vector3()).y - 0.2)
+        applyFit()
+        root.visible = true
+        renderer.render(scene, camera) // já desenhado quando quem espera o puser na tela
+        onReadyRef.current?.(true)
       })
     }
 
@@ -551,6 +578,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       eyeR = built.eyeR
       scene.add(proceduralHead)
       setHeadCam(1.5, 1.7)
+      onReadyRef.current?.(false)
     }
 
     // ── Click-to-pick (rig flow) ────────────────────────────────────────────
@@ -646,7 +674,9 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       const h = container.clientHeight
       camera.aspect = w / h
       camera.updateProjectionMatrix()
+      applyFit()
       renderer.setSize(w, h)
+      renderer.render(scene, camera) // mudar o tamanho apaga o desenho: sem isto, um quadro vazio
     })
     resizeObserver.observe(container)
 
@@ -666,6 +696,9 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       }
       disposeObject3D(scene)
       renderer.dispose()
+      // O navegador limita os contextos WebGL e, no limite, derruba o mais antigo, que pode ser o de
+      // outro personagem no ar. Sem isto o contexto só é devolvido quando o coletor de lixo passa.
+      renderer.forceContextLoss()
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement)
       }
@@ -792,6 +825,30 @@ function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks 
   const tip = new THREE.Box3().setFromObject(root).max.z
   root.position.y += 1.45 - mesh.localToWorld(eyes).y
   root.position.z -= Math.max(0, tip - 0.3)
+}
+
+/**
+ * O quadro que mostra a cabeça inteira: de `bottom` até o alto do modelo (orelhas, chifres, cabelo) e
+ * de lado a lado na metade de cima, com folga para a cabeça girar. Mede os vértices uma vez, ao carregar.
+ */
+function headFit(root: THREE.Object3D, bottom: number): { y: number; halfH: number; halfW: number } {
+  root.updateWorldMatrix(true, true)
+  const v = new THREE.Vector3()
+  const each = (fn: (p: THREE.Vector3) => void) => {
+    for (const m of modelMeshes(root)) {
+      if (!m.visible) continue
+      const pos = m.geometry.getAttribute('position')
+      for (let i = 0; i < pos.count; i++) fn(m.localToWorld(m.getVertexPosition(i, v)))
+    }
+  }
+  let top = -Infinity
+  each((p) => { if (p.y > top) top = p.y })
+  // Teto: asas ou uma arma erguida não podem deixar o rosto minúsculo.
+  const height = Number.isFinite(top) ? Math.min(1.8, Math.max(0.5, (top - bottom) * 1.06)) : 1.07
+  const y = bottom + height / 2
+  let wide = 0
+  each((p) => { if (p.y > y && p.y < bottom + height) wide = Math.max(wide, Math.abs(p.x)) })
+  return { y, halfH: height / 2, halfW: Math.min(height * 0.6, wide * 1.12) }
 }
 
 function frameObject(object: THREE.Object3D): void {
