@@ -245,7 +245,8 @@ mostra essa cor. No busto saiu azul-acinzentado, perto do original (conferido no
 modelo só). **2026-12-24:** a mesma leitura dá também a cor do globo (`scleraColor` na
 receita), num anel logo fora da íris, metade de baixo; só é usada quando essa cor é viva (olho
 todo vermelho de criatura), senão fica o branco padrão. Conferido em dois modelos gerados pelo
-app. No mesmo dia: modelo sem normais (o que o gerador com cor produz) ganhava faces chapadas;
+app. Nesse caso a íris passa a ser um tom mais fundo da cor do globo (0,45), porque a lida da
+textura era a mesma cor e saía rosada sobre o vermelho. No mesmo dia: modelo sem normais (o que o gerador com cor produz) ganhava faces chapadas;
 `addMissingNormals` calcula normais suaves uma vez na carga, no Studio e no `/obs`. Só vale quando o rosto é detectado e há textura; a leitura por vértice continua
 como reserva. Se a cor do anel fica a menos de 0,1 da cor da
 bochecha (cabeça com o olho em malha separada, onde ali só há pálpebra), vale o castanho; a

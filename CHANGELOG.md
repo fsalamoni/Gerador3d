@@ -2,13 +2,33 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
-## 0.7.5 — 2026-12-24 (mesa trava menos)
+## 0.7.6 — 2026-12-24 (mesa trava menos)
 
 - **Quem entra na mesa trava menos os outros:** boca, olhos e expressões do personagem são montados
   fora da linha que desenha. O trabalho que parava a tela caiu de 1,4 s para 0,3 s com o lobo e de
   2,3 s para 0,3 s com a águia, medido sem placa de vídeo. O personagem sai idêntico ao do Estúdio.
 - **O personagem volta sozinho se a placa de vídeo reiniciar**, na mesa, no `/obs` e no Estúdio. Antes
   ele sumia da transmissão até alguém recarregar a fonte no OBS.
+
+## 0.7.5 — 2026-12-24 (qualidade do modelo)
+
+- **A foto volta por cima da pintura, na resolução dela** (`_projetar_foto` em
+  `worker-3dgen/backends.py`). A pintura do Hunyuan sai a 512 px por vista, então olhos, pele e
+  tecido ficavam borrados e a cor desviava. Agora, nos pontos vistos de frente, a textura recebe a
+  própria foto (encaixada pela silhueta, alinhada por fluxo óptico, peso caindo até 60 graus), e a
+  cor dos lados e das costas é levada para a da foto. Foto com 1400 px ou mais faz a textura sair
+  em 4096. Desliga com `HUNYUAN_PAINT_PHOTO=0`; se falhar, o modelo sai com a pintura normal.
+- Medido na placa do dono (antes e depois, mesma forma), em três imagens: erro de cor contra a
+  foto 8,3 para 4,2, 16,9 para 7,6 e 11,7 para 7,8; nitidez do rosto realista 37 para 290 (a foto
+  tem 648); numa vista lateral verdadeira, que a pintura não viu, o erro caiu de 11,6 para 9,5.
+  Custa de 1 a 9 s a mais; o pico de memória não mudou.
+- **Não resolvido:** lados e costas continuam lisos (só a cor foi acertada); a luz da foto fica
+  gravada na frente; foto cuja silhueta não bate com a forma (IoU abaixo de 0,85) não é projetada;
+  o caso realista foi medido com a imagem de um busto, não com foto de pessoa real. Mais faces
+  (80 ou 120 mil) não mudou a textura: o padrão segue 40 mil.
+- **Íris em olho de uma cor só** (criatura de olho todo vermelho): a íris fabricada saía rosada,
+  mais clara que o globo. Agora é um tom mais fundo da cor do globo, igual no Studio e no `/obs`.
+  Conferido em dois modelos gerados pelo app; olho de branco normal não muda.
 
 ## 0.7.4 — 2026-12-24 (instalar o Hunyuan com o app aberto)
 
