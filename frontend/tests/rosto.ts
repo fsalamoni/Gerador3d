@@ -12,6 +12,7 @@ import { restBoxes } from '../src/lib/face-frame'
 import { readEyes, type EyeCorners } from '../src/lib/eye-color'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
 import { mouthEnd, paintedFace } from '../src/lib/painted-face'
+import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
 
 let failed = 0
 const ok = (name: string, good: boolean, seen?: unknown) => { console.log(good ? 'PASS' : 'FAIL', name, good ? '' : seen); if (!good) failed++ }
@@ -252,5 +253,99 @@ for (const s of ['Left', 'Right']) for (const w of [0.3, 0.5, 0.7]) {
   }
   ok(`desenho: pálpebra ${s} em ${w} não entra na pele`, on > 20 && under <= 0.05 * on, `${under}/${on}`)
 }
+
+// Olho fechado visto de lado: por baixo da borda da pálpebra não pode aparecer o globo.
+for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
+  const turned = (m: THREE.Mesh) => {
+    const g = m.geometry
+    const k = m.morphTargetDictionary?.eyeBlinkLeft
+    const [q, d] = [g.getAttribute('position'), k === undefined ? undefined : g.morphAttributes.position[k]]
+    const out = new Float32Array(q.count * 3)
+    const v = new THREE.Vector3()
+    for (let i = 0; i < q.count; i++) v.set(q.getX(i) + (d?.getX(i) ?? 0), q.getY(i) + (d?.getY(i) ?? 0), q.getZ(i) + (d?.getZ(i) ?? 0)).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).toArray(out, i * 3)
+    return front(new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(out, 3)).setIndex(g.index)), '')
+  }
+  const isBall = (m: THREE.Mesh) => m.name.includes('_Left_') && !/lids/.test(m.name)
+  const ball = ridge.parts.filter(isBall).map(turned)
+  const cover = [ridge.mesh, ...ridge.parts.filter((m) => !isBall(m))].map(turned)
+  const e = new THREE.Vector3(...marks(false).eyeLeft).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
+  let bare = 0
+  for (let i = -18; i <= 18; i++) for (let j = -16; j <= 16; j++) {
+    const [x, y] = [e.x + i * 0.1, e.y + j * 0.15]
+    if (Math.max(...ball.map((f) => f(x, y))) > Math.max(...cover.map((f) => f(x, y)))) bare++
+  }
+  ok(`desenho: olho fechado não aparece de lado (${yaw})`, bare === 0, bare)
+}
+
+// ── Ave de bico aberto: a mandíbula não leva junto o peito que fica embaixo dela ──
+{
+  // Perfil (z, y): bico de cima, boca, bico de baixo, garganta, e o peito que avança sob o bico.
+  const side: [number, number][] = [[-2, 1.2], [0, 1], [1.2, 0.2], [0, 0.15], [0, -0.15], [1, -0.2], [0.1, -0.4], [0, -0.75], [1, -0.85], [1.2, -2.5], [-2, -2.5]]
+  const dense = side.flatMap(([z, y], i) => {
+    const [z2, y2] = side[(i + 1) % side.length]
+    const n = Math.ceil(Math.hypot(z2 - z, y2 - y) / 0.06)
+    return Array.from({ length: n }, (_, k) => new THREE.Vector2(z + ((z2 - z) * k) / n, y + ((y2 - y) * k) / n))
+  })
+  const geo = new THREE.ExtrudeGeometry(new THREE.Shape(dense), { depth: 1, steps: 16, bevelEnabled: false }).translate(0, 0, -0.5).rotateY(-Math.PI / 2)
+  const lm = { eyeLeft: [-0.5, 0.8, 0], eyeRight: [0.5, 0.8, 0], mouthLeft: [-0.5, 0, 0], mouthRight: [0.5, 0, 0], upperLip: [0, 0.2, 1.2], lowerLip: [0, -0.2, 1] } as FaceLandmarks
+  const { geometry } = buildMuzzleRig(geo, muzzleFrame(lm)!, { gain: 1, mouth: true, eyes: false, mouthOptions: { beak: true } }, [lm.eyeLeft as V3, lm.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
+  const [q, d] = [geometry.getAttribute('position'), geometry.morphAttributes.position.find((a) => a.name === 'jawOpen')!]
+  let [bill, chest] = [0, 0]
+  for (let v = 0; v < q.count; v++) {
+    const go = Math.hypot(d.getX(v), d.getY(v), d.getZ(v))
+    if (q.getZ(v) > 0.9 && near(q.getY(v), -0.2, 0.05)) bill = Math.max(bill, go)
+    if (q.getZ(v) > 0.6 && q.getY(v) < -0.75) chest = Math.max(chest, go)
+  }
+  ok('ave: o bico de baixo abre e o peito fica', bill > 0.3 && chest < 0.1 * bill, { bill, chest })
+}
+
+// ── Boca larga (macaco): cantos na lateral de um focinho, com vinco e queixo que recua ──
+const lipY = ref(62)[1]
+const reachX = 4.6
+const snout = (x: number, y: number) => {
+  const head = 9 * Math.sqrt(Math.max(0, 1 - ((x - heart[0]) / 9) ** 2 - ((y - heart[1]) / 12) ** 2))
+  const [u, w] = [(x - heart[0]) / 5.4, (y - lipY) / 4]
+  const nose = 4 * Math.sqrt(Math.max(0, 1 - u * u - w * w)) + Math.min(0, y - lipY) * 0.35
+  const groove = Math.abs(x - heart[0]) < reachX ? 0.5 * Math.exp(-(((y - lipY) / 0.18) ** 2)) : 0
+  return head + Math.max(0, nose) - groove
+}
+const apeGeo = new THREE.PlaneGeometry(18, 24, 180, 240).translate(heart[0], heart[1], 0)
+{
+  const q = apeGeo.getAttribute('position')
+  for (let v = 0; v < q.count; v++) q.setZ(v, snout(q.getX(v), q.getY(v)))
+  apeGeo.computeVertexNormals()
+}
+const on = (x: number, y: number): V3 => [x, y, snout(x, y)]
+const apeMarks = { ...marks(false), mouthLeft: on(heart[0] - reachX, lipY), mouthRight: on(heart[0] + reachX, lipY), upperLip: on(heart[0], lipY + 0.3), lowerLip: on(heart[0], lipY - 0.3) } as FaceLandmarks
+const ape = new THREE.Mesh(apeGeo, new THREE.MeshStandardMaterial({ color: 0xc8a080 }))
+buildFaceRig(ape, apeMarks, tpl, { gain: 1, mouth: true, eyes: false })
+const within = new Map<string, THREE.Mesh>()
+ape.traverse((o) => { const part = /MouthInterior_(\w+)/.exec(o.name)?.[1]; if (part) within.set(part, o as THREE.Mesh) })
+/** Colunas da boca em que se vê: buraco (nem pele nem interior), interior, dente. */
+const look = (w: number) => {
+  const [skin, ...rest] = [ape, ...within.values()].map((m) => front(m, 'jawOpen', w))
+  const seen = { hole: 0, inside: 0, teeth: 0, wide: 0 }
+  const names = [...within.keys()]
+  for (let i = -23; i <= 23; i++) {
+    let open = false
+    for (let j = -30; j <= 10; j++) {
+      const [x, y] = [heart[0] + i * 0.2, lipY + j * 0.15]
+      const zs = rest.map((f) => f(x, y))
+      const best = Math.max(...zs)
+      const s = skin(x, y)
+      if (best === -Infinity && s === -Infinity) seen.hole++
+      if (best <= s) continue
+      open = true
+      seen.inside++
+      if (names[zs.indexOf(best)] === 'teeth') seen.teeth++
+    }
+    if (open) seen.wide++
+  }
+  return seen
+}
+const [closed, gape] = [look(0), look(1)]
+ok('boca larga: fechada não mostra rasgo', closed.inside === 0 && closed.hole === 0, closed)
+ok('boca larga: abre quase de canto a canto', gape.wide >= 0.7 * 46, gape)
+ok('boca larga: aberta mostra os dentes', gape.teeth > 0.08 * gape.inside, gape)
 
 if (failed) process.exit(1)

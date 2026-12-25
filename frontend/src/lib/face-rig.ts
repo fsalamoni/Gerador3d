@@ -1553,8 +1553,15 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         spots.set(i, spot)
       }
     }
-    // Em boca larga o lábio de cima desce mais que o humano e esconderia os dentes com a boca aberta.
-    if (broad) for (const i of new Set([...verts.get('teeth')!, ...verts.get('gums')!])) if (raw(i)[1] > tpl.seam[12][1]) spots.get(i)![1] -= 0.5
+    // Em boca larga os lábios cobrem mais que os humanos: as arcadas se aproximam para aparecer com ela aberta,
+    // e são mais estreitas que a boca, senão o molar sai pelo canto.
+    if (broad) {
+      for (const i of new Set([...verts.get('teeth')!, ...verts.get('gums')!, ...verts.get('tongue')!])) {
+        const p = spots.get(i)!
+        p[0] = (xL + xR) / 2 + 0.8 * (p[0] - (xL + xR) / 2)
+      }
+      for (const i of new Set([...verts.get('teeth')!, ...verts.get('gums')!])) spots.get(i)![1] += raw(i)[1] > tpl.seam[12][1] ? -1 : 0.5
+    }
     if (o.fangs) {
       for (const c of tpl.canines) {
         const [ys, cx, cz] = [c.map((i) => spots.get(i)![1]), ...[0, 2].map((k) => mid(...c.map((i) => spots.get(i)!))[k])] as [number[], number, number]
@@ -1646,7 +1653,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const mat = new THREE.MeshStandardMaterial({ color: color[part], roughness: rough[part], metalness: 0, vertexColors: true, side: THREE.DoubleSide })
       // Sem sombras projetadas na cena, o fundo da boca escurece pela profundidade.
       const dark = (k: number) => {
-        const t = clamp01((front - pos[k * 3 + 2] - 0.8 - (part === 'inner' ? 0 : back)) / 4.5)
+        const t = clamp01((front - pos[k * 3 + 2] - 0.8 - (part === 'inner' ? 0 : back)) / (broad ? 9 : 4.5))
         return (1 - t) ** (part === 'inner' ? 3 : 2) * 0.95 + 0.05
       }
       let tri = Array.from(tpl.parts[part], (i) => slot.get(i)!)
@@ -1712,8 +1719,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         const from = a + dir * fringe[k]
         if (!j) slopes.push(slopeAt(x, from))
         fade.push(j && k && k < COLS ? 1 : 0)
-        // A de baixo sobe 0,2 da abertura e a de cima a cobre com folga.
-        const to = a + (b - a) * (dir > 0 ? 0.86 : 0.2) - dir * 0.02 * R
+        // A de cima faz quase todo o caminho: a de baixo, subindo mais, virava um filete largo sob o olho.
+        const to = a + (b - a) * (dir > 0 ? 0.95 : 0.05) - dir * 0.02 * R
         // As duas últimas fileiras são o traço dos cílios, que afina para os cantos.
         const lashes = dir > 0 ? Math.min(0.3 * Math.abs(to - a), 0.12 * R * Math.sqrt(Math.sin((Math.PI * k) / COLS))) : 0
         const y = j > ROWS - 2 ? to + (ROWS - j) * lashes : j ? a + ((to + 1.02 * lashes - a) * (j - 1)) / (ROWS - 3) : from
@@ -1762,20 +1769,42 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const [y, z] = [pos[i + 1] + move[i + 1] * t, pos[i + 2] + move[i + 2] * t]
       sink = Math.max(sink, (front(pos[i], y) + 0.01 * R - z) / t)
     }
+    // De lado se via o olho por baixo da folha fechada: do contorno dela uma saia desce para dentro da pele.
+    // De frente fica de perfil; aberta, recolhe. Cada ponto repete a cor e a luz do ponto da folha acima dele.
+    const W = COLS + 1
+    const own: number[] = []
+    // Vem antes na ordem de desenho: a borda transparente da folha se mistura com ela, não com o fundo.
+    const skirt: number[] = []
+    const sheet = pos.length / 3
+    for (const base of [W, (ROWS + 2) * W]) for (let k = 0; k < W; k++) {
+      const [q, at] = [(base + k) * 3, pos.length / 3]
+      const [x, y, z] = [pos[q], pos[q + 1] + move[q + 1], pos[q + 2] + move[q + 2]]
+      const skinZ = depth.at(x, y)
+      pos.push(pos[q], pos[q + 1], pos[q + 2], pos[q], pos[q + 1], pos[q + 2])
+      move.push(0, move[q + 1], move[q + 2], 0, move[q + 1], Math.min(z, Number.isFinite(skinZ) ? skinZ : front(x, y)) - 0.05 * R - pos[q + 2])
+      // Nas pontas a folha é transparente; a saia usa a cor da coluna ao lado.
+      const from = base + Math.max(1, Math.min(COLS - 1, k))
+      own.push(from, from)
+      if (!k) continue
+      if (base === W) skirt.push(at - 2, at, at - 1, at, at + 1, at - 1); else skirt.push(at - 2, at - 1, at, at, at - 1, at + 1)
+    }
+    const above = (v: number) => (v < sheet ? v : own[v - sheet])
     const near = (x: number, y: number) => around[rim.reduce((m, p, i) => (Math.hypot(p[0] - x, p[1] - y) < Math.hypot(rim[m][0] - x, rim[m][1] - y) ? i : m), 0)]
-    const shade = (v: number) => {
+    const shade = (i: number) => {
+      const v = above(i)
       const j = Math.floor(v / (COLS + 1))
       const edge = near(pos[v * 3], pos[v * 3 + 1])
       const t = 0.35 * smooth((j % (ROWS + 1)) / ROWS)
       const c = j === ROWS - 1 || j === ROWS ? lash : edge.map((q, i) => q + (skin[i] - q) * t)
       return new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace).toArray().concat(fade[v])
     }
-    const skinward = (v: number): [V3, number] => {
+    const skinward = (i: number): [V3, number] => {
+      const v = above(i)
       const [half, j, k] = [Math.floor(v / ((ROWS + 1) * (COLS + 1))), Math.floor(v / (COLS + 1)) % (ROWS + 1), v % (COLS + 1)]
       const near = [-2, -1, 0, 1, 2].map((d) => slopes[half * (COLS + 1) + Math.max(0, Math.min(COLS, k + d))])
       return [[0, 1, 2].map((c) => near.reduce((s, n) => s + n[c], 0) / 5) as V3, [1, 0.85, 0.5, 0.2][j] ?? 0]
     }
-    return [{ pos, tri, move: Float32Array.from(move), shade, skinward }, Math.min(sink, 0.9 * eye.radius)]
+    return [{ pos, tri: [...skirt, ...tri], move: Float32Array.from(move), shade, skinward }, Math.min(sink, 0.9 * eye.radius)]
   }
 
   function buildEyes(o: EyeOptions): THREE.Group {

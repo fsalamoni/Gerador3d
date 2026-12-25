@@ -2,6 +2,25 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.17 — 2026-12-25 (dentes na boca larga aberta; ave com pontos à mão; olho fechado visto de lado)
+
+- **Dentes na boca larga** (macaco). O arco ocupa 80% da largura da boca (inteiro, saía pelos
+  cantos) e o fundo escurece mais devagar com a profundidade. De frente, boca toda aberta: de 549
+  para 7.306 pixels de dentes; o fundo deixa de ser preto. O rasgo não voltou.
+- **Ave com os pontos à mão** (`muzzle-rig.ts`). A mandíbula perde força pela distância andada na
+  malha, não só pela altura, e a cor da pálpebra vem da pele colada ao olho. Na águia: arestas
+  esticadas mais de 3 vezes, de 238 para 0 (a pior, de 22,9 para 2,8 vezes); a pálpebra deixa de
+  sair cinza. O bico abre o mesmo tanto.
+- **Olho fechado visto de lado.** A pálpebra fabricada ganha uma saia que fecha o vão até a pele.
+  Globo à mostra em 5 desenhos, a ±0,5 e ±0,9 rad: de até 1.490 pixels para 0 em quatro e 52 no
+  pior ângulo do anime. A de cima faz 95% do caminho e a de baixo 5% (eram 86 e 20): o filete sob
+  o olho afinou.
+- **Limites:** águia e onça seguem sem reconhecimento automático; com o bico aberto o peito da
+  águia ainda acompanha um pouco (0,42 da distância entre os olhos; era 0,50); no anime o contorno
+  sob o olho afinou, mas não sumiu. A página da mesa não foi aberta.
+- Testes: `rosto.ts` passa de 50 para 58 casos, com teste próprio para a boca larga, a ave e o
+  olho de lado (os três falham na 0.7.16).
+
 ## 0.7.16 — 2026-12-25 (boca larga com os cantos no lugar; pálpebra a meio caminho não entra na pele)
 
 - **Boca larga** (macaco, palhaço). Os cantos vão até o fim da linha pintada (`mouthEnd`). O corte
