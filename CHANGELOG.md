@@ -2,6 +2,28 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.6 — 2026-12-25 (foto por cima também quando a foto é de lado)
+
+- **A foto era recusada inteira em metade dos casos.** O Hunyuan endireita a forma, mas a foto
+  muitas vezes é tirada de lado e com perspectiva; a projeção supunha câmera de frente, a silhueta
+  não batia (viajante: 66%) e o modelo ficava só com a pintura. Agora `_achar_camera` procura giro,
+  elevação e distância em que a silhueta bate (viajante: 90%) e a foto é projetada desse ângulo.
+  Em 20 imagens, 10 eram recusadas e passaram a receber a foto; o erro de cor nessas caiu de 14 a
+  19 para 8 a 11.
+- **Furinhos na transparência do recorte** apagavam a foto num círculo em volta de cada um (já na
+  0.7.5). Tapados.
+- **Foto que cai na peça vizinha** (o vaso na parede de uma casa) é barrada perto de degraus de
+  profundidade (`_foto_de_outra_peca`), e o ajuste fino ignora correspondência falsa em área lisa.
+- Transição da foto para a pintura mais larga (some em 72 graus, antes 60).
+- Medido na placa do dono contra a 0.7.5: o erro de cor caiu ou empatou nas 20 imagens; num modelo
+  3D conhecido fotografado de lado, o erro contra o original caiu de 13,5 para 10,6 de frente e o
+  rosto deixou de sair duplicado. Custa de 5 a 10 s a mais por modelo.
+- **Não passou em tudo.** Numa prova cega de 5 imagens novas, 2 falharam: um crocodilo ficou com
+  quatro narinas visto de frente (o focinho da foto não coincide com o da forma) e a grade de um
+  trem ganhou manchas escuras. A emenda entre o lado que a foto mostra e o que não mostra ainda
+  aparece em rostos. Falta encaixar olhos, nariz e boca da foto nos da forma.
+  `HUNYUAN_PAINT_PHOTO=0` continua desligando tudo.
+
 ## 0.7.5 — 2026-12-24 (qualidade do modelo)
 
 - **A foto volta por cima da pintura, na resolução dela** (`_projetar_foto` em
