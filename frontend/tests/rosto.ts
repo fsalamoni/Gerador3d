@@ -6,13 +6,13 @@ import type { FaceLandmarks } from '../src/lib/face-frame'
 import { buildFaceRig, EYE_ANATOMY_NAME } from '../src/lib/face-rig'
 import { parseFaceTemplate, type V3 } from '../src/lib/face-template'
 import { findMouthGap } from '../src/lib/mouth-gap'
-import { paintedEye } from '../src/lib/painted-eye'
+import { goggleEye, ownIrises, paintedEye } from '../src/lib/painted-eye'
 import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
 import { restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
-import { missesMouth } from '../src/lib/face-landmark-detect'
+import { crooked, missesMouth } from '../src/lib/face-landmark-detect'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
-import { behindBeak, mouthEnd, openBeak, paintedFace } from '../src/lib/painted-face'
+import { beastFace, behindBeak, mouthEnd, openBeak, paintedFace } from '../src/lib/painted-face'
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
 
 let failed = 0
@@ -177,6 +177,46 @@ if (gap) {
   ok('a garganta estica entre os dois', throat.length > 0 && throat.every((k) => k > 0.2 && k < 0.8), throat.slice(0, 3))
 }
 
+// ── Olhão de desenho, íris de rosto realista e bicho de frente ─────────────
+{
+  // Branco de raio 3 com a pupila miúda fora do centro: a janela de `paintedEye` cabe inteira no branco.
+  const goggle = (x: number, y: number): Rgb => (Math.hypot(x, y) < 0.6 ? [14, 12, 12] : Math.hypot(x + 1, y - 0.8) < 3 ? [244, 244, 242] : [40, 60, 40])
+  const seen = goggleEye(goggle, [0.1, 0], 3)
+  ok('olhão: mede o branco inteiro e a pupila fora do centro', !!seen && near(seen.width, 6, 0.4) && near(seen.center[0], -1, 0.25) && near(seen.center[1], 0.8, 0.25) && near(seen.iris!.radius, 0.6, 0.12) && Math.hypot(...seen.look) < 0.1, seen && [seen.width, seen.center, seen.look, seen.iris])
+  ok('olhão: pupila solta em pele clara não é olho', goggleEye((x, y) => (Math.hypot(x, y) < 0.6 ? [14, 12, 12] : [226, 214, 208]), [0, 0], 3) === null)
+
+  // Olho humano: amêndoa de 3 × 1,2 com íris de raio 0,6 olhando um pouco para o lado, cortada pelas pálpebras.
+  const almond = Array.from({ length: 32 }, (_, k): [number, number] => [1.5 * Math.cos((k * Math.PI) / 16), 0.6 * Math.sin((k * Math.PI) / 16)])
+  const human = (iris: Rgb, pupil: Rgb) => (x: number, y: number): Rgb => {
+    if ((x / 1.5) ** 2 + (y / 0.6) ** 2 > 1) return SKIN
+    const d = Math.hypot(x - 0.2, y - 0.1)
+    return d < 0.25 ? pupil : d < 0.6 ? iris : [225, 215, 210]
+  }
+  const alive = human([70, 100, 130], [15, 15, 18])
+  const pair = ownIrises([alive, alive], [almond, almond])
+  ok('rosto realista: acha a íris cortada pelas pálpebras', !!pair && pair.every((e) => near(e.look[0], 0.2, 0.12) && near(e.look[1], 0.1, 0.12) && near(e.radius, 0.6, 0.12) && near(e.color[2], 130, 12) && e.white[0] > 210), JSON.stringify(pair))
+  const stone = human([190, 188, 182], [180, 178, 172])
+  ok('olho de estátua não tem íris para guardar', ownIrises([stone, stone], [almond, almond]) === null)
+  ok('um olho só não basta', ownIrises([alive, () => SKIN], [almond, almond]) === null)
+
+  const faceWith = (mouth: [number, number]) => ({ eyeLeft: [-1, 0, 0], eyeRight: [1, 0, 0], mouthLeft: [mouth[0], -2, 0], mouthRight: [mouth[1], -2, 0], upperLip: [0, -1.9, 0], lowerLip: [0, -2.1, 0] }) as FaceLandmarks
+  ok('boca numa narina é torta; boca pequena no meio, não', crooked(faceWith([-1.2, 0.2])) && !crooked(faceWith([-0.3, 0.25])) && !crooked(faceWith([-1, 0.6])))
+
+  // Focinho de frente: duas pupilas miúdas em volta clara, focinho saltado no meio e a boca escura embaixo.
+  const S = 512
+  const beast = (x: number, y: number): Rgb | null => {
+    if (((x - 256) / 150) ** 2 + ((y - 260) / 200) ** 2 > 1) return null
+    for (const e of [206, 306]) { const d = Math.hypot(x - e, y - 160); if (d < 26) { const k = Math.min(1, Math.max(0, (d - 5.5) / 4)); return [12 + 228 * k, 10 + 228 * k, 10 + 220 * k] } }
+    return Math.abs(x - 256) < 45 && Math.abs(y - 330) < 5 ? [30, 16, 14] : [190, 150, 100]
+  }
+  const round = (x: number, y: number) => 150 * Math.sqrt(Math.max(0, 1 - ((x - 256) / 150) ** 2 - ((y - 260) / 200) ** 2))
+  const snouty = (x: number, y: number) => (beast(x, y) ? round(x, y) + 60 * Math.sqrt(Math.max(0, 1 - ((x - 256) / 75) ** 2 - ((y - 280) / 90) ** 2)) : -Infinity)
+  const cow = beastFace(beast, snouty, S, [60, 460])
+  ok('bicho de frente: olhos e boca', !!cow && near(cow.eyes[0][0], 206, 3) && near(cow.eyes[1][0], 306, 3) && near(cow.mouth.left[0], 211, 6) && near(cow.mouth.right[0], 301, 6) && near(cow.mouth.upper[1], 325, 6), JSON.stringify(cow))
+  ok('o mesmo desenho numa parede chata não é bicho', beastFace(beast, () => 0, S, [60, 460]) === null)
+  ok('focinho sem mandíbula embaixo não tem boca', beastFace(beast, (x, y) => snouty(x, y) - (y > 330 ? 80 : 0), S, [60, 460]) === null)
+}
+
 // ── Rig inteiro numa cabeça lisa com olhos pintados ────────────────────────
 import templateFile from '../src/assets/ict-face.bin'
 const bin = readFileSync(new URL(templateFile, `file:///${__dirname.replace(/\\/g, '/')}/`))
@@ -195,8 +235,8 @@ const marks = (points: boolean): FaceLandmarks => ({
   ...(points && { points: Array.from({ length: 68 }, (_, i) => onHead(ref(i))) }),
 }) as FaceLandmarks
 
-/** `brow` = altura de um osso da sobrancelha logo acima dos olhos; `dent` = quanto a pele afunda na altura y. */
-function rig(paint: (x: number, y: number) => Rgb, points = false, brow = 0, dent?: (y: number) => number) {
+/** `brow` = altura de um osso da sobrancelha logo acima dos olhos; `dent` = quanto a pele afunda na altura y; `warp` = leva cada ponto da frente a outro lugar. */
+function rig(paint: (x: number, y: number) => Rgb, points = false, brow = 0, dent?: (y: number) => number, warp?: (p: V3) => V3) {
   const lm = marks(points)
   const geo = new THREE.SphereGeometry(1, 180, 180).rotateY(Math.PI / 2).scale(RX, RY, RZ).translate(heart[0], heart[1], 0)
   const pos = geo.getAttribute('position')
@@ -204,6 +244,7 @@ function rig(paint: (x: number, y: number) => Rgb, points = false, brow = 0, den
   const c = new THREE.Color()
   for (let v = 0; v < pos.count; v++) if (pos.getZ(v) > 0) pos.setZ(v, pos.getZ(v) + brow * Math.exp(-(((pos.getY(v) - lm.eyeLeft[1] - 1.9) / 0.35) ** 2)))
   if (dent) for (let v = 0; v < pos.count; v++) if (pos.getZ(v) > 0) pos.setZ(v, pos.getZ(v) - dent(pos.getY(v)))
+  if (warp) for (let v = 0; v < pos.count; v++) if (pos.getZ(v) > 0) pos.setXYZ(v, ...warp([pos.getX(v), pos.getY(v), pos.getZ(v)]))
   for (let v = 0; v < pos.count; v++) {
     const e = pos.getX(v) < heart[0] ? lm.eyeLeft : lm.eyeRight
     const [r, g, b] = pos.getZ(v) > 0 ? paint(pos.getX(v) - e[0], pos.getY(v) - e[1]) : SKIN
@@ -244,6 +285,8 @@ for (const points of [false, true]) {
   const tag = points ? ' (68 pontos)' : ' (6 pontos)'
   const human = rig(eyeAt(2.8, 1.1, 0.55), points)
   ok('humano: sem pálpebra fabricada' + tag, human.names.length === 52 && !human.parts.some((m) => /lids/.test(m.name)), human.names.length)
+  // Com os 68 pontos o globo leva a íris pintada no rosto; sem eles, só o olho de fábrica é seguro.
+  ok('humano: ' + (points ? 'guarda o olho pintado' : 'olho de fábrica') + tag, human.parts.some((m) => /Left_painted/.test(m.name)) === points && human.parts.some((m) => /Left_eyeball/.test(m.name)) !== points, human.parts.map((m) => m.name))
   const toon = rig(eyeAt(4.2, 3.6, 1.2), points)
   const lids = toon.parts.filter((m) => /lids/.test(m.name))
   const paint = [...lids[0].geometry.getAttribute('color').array]
@@ -346,6 +389,34 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
     if (Math.max(...ball.map((f) => f(x, y))) > Math.max(...cover.map((f) => f(x, y)))) bare++
   }
   ok(`desenho: olho fechado não aparece de lado (${yaw})`, bare === 0, bare)
+}
+
+// Nariz que pende sobre a pele: visto de baixo, nada do interior da boca aparece entre ele e o lábio.
+{
+  const base = ref(62)[1] + 1.5
+  const nose = ([x, y, z]: V3): V3 => {
+    const wide = Math.max(0, 1 - ((x - heart[0]) / 1.8) ** 2)
+    const t = Math.min(1, Math.max(0, (y - base) / 0.3)) * Math.min(1, Math.max(0, (base + 4 - y) / 3)) * wide
+    return [x, y - 0.4 * t * Math.max(0, 1 - (y - base) / 2), z + 1.8 * t]
+  }
+  const { mesh, parts } = rig(eyeAt(3, 1.2, 0.58), true, 0, undefined, nose)
+  const all = [mesh, ...parts]
+  for (const m of all) (m.material as THREE.Material).side = THREE.DoubleSide
+  const ray = new THREE.Raycaster()
+  const lift = ['mouthUpperUpLeft', 'mouthUpperUpRight', 'noseSneerLeft', 'noseSneerRight']
+  for (const w of [0, 0.5]) {
+    for (const m of all) for (const name of lift) if (m.morphTargetDictionary?.[name] !== undefined) m.morphTargetInfluences![m.morphTargetDictionary[name]] = w
+    let [leaks, seen] = [0, 0]
+    for (const tilt of [0, 0.25, 0.4, 0.6]) for (let x = -1.6; x <= 1.6; x += 0.4) for (let y = base - 0.3 + 0.8 * w; y < base + 1.2; y += 0.1) {
+      const to = new THREE.Vector3(0, Math.sin(tilt), -Math.cos(tilt))
+      ray.set(new THREE.Vector3(heart[0] + x, y, onHead([heart[0], base, 0])[2]).addScaledVector(to, -20), to)
+      const hit = ray.intersectObjects(all, false)[0]
+      if (!hit) continue
+      seen++
+      if (hit.object !== mesh) leaks++
+    }
+    ok(`nariz saliente: a boca não aparece por baixo dele (lábio erguido ${w})`, seen > 250 && leaks === 0, `${leaks}/${seen}`)
+  }
 }
 
 // Boca de desenho sem vinco: o corte sai na linha pintada, não na marca do detector (0,8 acima dela).

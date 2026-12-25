@@ -769,8 +769,23 @@ Medido na mesma noite, ainda sem correção:
     - Monge: olho fechado na foto era lido como aberto, acima do cílio. Só pele entre as pálpebras e um traço de cílio logo abaixo
       (`closedLash`) levam os pontos para o cílio, e a cor da íris fica a de fábrica.
     - Um olho medido com menos de 0,88 da largura do outro é espelhado do outro.
-  - Limites: ave de bico fechado pede os pontos à mão. Onça e vaca também: o detector não as acha, e na onça nem os pontos à
-    mão deram um rosto bom. No porco a pálpebra fica irregular. Na menina sobra uma dobra pequena na bochecha ao sorrir.
+  - *Manchas vermelhas e um dente sob o nariz* (visto pelo Flavio no homem ruivo, com a cabeça erguida). Duas causas, em `face-rig.ts`:
+    - A limpeza das dobras atrás dos lábios tirava também a pele sob o nariz, que de frente fica atrás dele, e abria um buraco.
+      Agora fica o que está à frente dos lábios ou que se vê de baixo.
+    - Gengiva, raiz dos dentes e fundo da boca eram postos atrás da "frente" do rosto, que ali é o nariz, e só com o rosto parado.
+      Agora ficam atrás dos lábios, também com o lábio erguido, e a raiz escondida dos dentes de cima não é desenhada.
+    - Medido em 24 rostos, de frente e 23° de baixo, em repouso, falando e de boca aberta: pontos do interior da boca acima do
+      lábio, somados, foram de 2.934 para 35 (todos no porco). Teste novo em `tests/rosto.ts` ("nariz saliente").
+  - *Olho e boca realistas*:
+    - Foto de gente com os 68 pontos guarda no globo o olho da própria foto (`ownIrises`), em vez do olho de fábrica. Estátua, ou
+      íris achada num olho só, segue com o de fábrica.
+    - Os dentes de cima descem um pouco e aparecem no sorriso; a língua descansa atrás dos de baixo.
+    - Boca que já vem aberta: abrir a mandíbula não puxa mais mãos e corpo (`keepToChin` também com `gap`).
+    - Bicho de frente (vaca, burrinho) é achado pela pintura e pela forma (`beastFace`), quando o detector de gente não acha
+      rosto ou acha um torto (`crooked`). Nos 62 modelos de teste, nenhum rosto achado por engano.
+  - Limites: ave de bico fechado pede os pontos à mão. A onça também: o 3D dela saiu sem mandíbula, e só gerando de novo. Na vaca
+    o queixo entra no avental com a boca toda aberta. No porco sobram riscos sob a boca. Na menina sobra uma dobra na bochecha ao
+    sorrir. Com o lábio de cima muito erguido aparece bastante gengiva.
   - *Página da mesa*, com quatro bustos (humano, águia, anime e menino): personagem escolhido na biblioteca, arquivo
     enviado por WebRTC e montado em `/mesa/tela`. Peças, cores e morphs idênticos aos do Studio; boca, pálpebra e sorriso
     mandados a 0,8 chegam a 0,8, e sem pacotes o rosto volta ao repouso. Foi na mesma máquina, com o relé simulado e

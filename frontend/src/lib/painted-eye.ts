@@ -56,6 +56,164 @@ function hull(pts: [number, number][]): [number, number][] {
   return [...half(s), ...half(s.reverse())]
 }
 
+export interface OwnIris { look: [number, number]; radius: number; color: Rgb; white: Rgb }
+
+/**
+ * Íris pintada num rosto realista, dentro do contorno que os pontos das pálpebras já deram (`rims`, de
+ * frente). Os dois olhos se medem juntos: mesmo raio e mesma altura, que é como se olha. Vale o disco com
+ * o salto mais forte de claro para escuro dos DOIS lados e a pupila mais escura no meio.
+ */
+export function ownIrises(at: ((x: number, y: number) => Rgb | null)[], rims: [number, number][][]): [OwnIris, OwnIris] | null {
+  const K = 70 // células do centro à beira da janela, de 0,8 da largura do olho
+  const turn = Array.from({ length: 48 }, (_, k) => [Math.cos((k * Math.PI) / 24), Math.sin((k * Math.PI) / 24)])
+  const sizes = Array.from({ length: 9 }, (_, k) => 0.16 + 0.02 * k)
+  const rows = Array.from({ length: 17 }, (_, k) => 0.03 * (k - 8))
+  const cols = Array.from({ length: 25 }, (_, k) => 0.03 * (k - 12))
+  const mean = (l: number[]) => l.reduce((s, x) => s + x, 0) / l.length
+  const clip = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
+  const views = rims.map((rim, e) => {
+    const [xs, ys] = [0, 1].map((k) => rim.map((p) => p[k]))
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+    const [w, cx, cy] = [x1 - x0, (x0 + x1) / 2, (y0 + y1) / 2]
+    // Claridade em volta do centro, em larguras do olho; NaN fora do contorno em `within`.
+    const N = 2 * K + 1
+    const all = new Float32Array(N * N)
+    const within = new Float32Array(N * N)
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const [x, y] = [cx + ((i - K) / K) * 0.8 * w, cy + ((j - K) / K) * 0.8 * w]
+      const q = at[e](x, y)
+      all[j * N + i] = q ? lab(q)[0] : NaN
+      within[j * N + i] = polygonHas(rim, x, y) ? all[j * N + i] : NaN
+    }
+    const see = (m: Float32Array, x: number, y: number) => { const [i, j] = [Math.round((x / 0.8) * K) + K, Math.round((y / 0.8) * K) + K]; return i < 0 || j < 0 || i >= N || j >= N ? NaN : m[j * N + i] }
+    const score = (r: number, dy: number, dx: number) => {
+      const [left, right, half]: number[][] = [[], [], []]
+      const core: number[] = []
+      turn.forEach(([x, y], k) => {
+        const jump = see(within, dx + 1.1 * r * x, dy + 1.1 * r * y) - see(all, dx + 0.9 * r * x, dy + 0.9 * r * y)
+        if (!Number.isNaN(jump) && Math.abs(x) > 0.3) (x < 0 ? left : right).push(clip(jump, -20, 40))
+        const [m, q] = [see(within, dx + 0.62 * r * x, dy + 0.62 * r * y), see(all, dx + 0.3 * r * x, dy + 0.3 * r * y)]
+        if (k % 2 === 0 && !Number.isNaN(m)) half.push(m)
+        if (k % 4 === 0 && !Number.isNaN(q)) core.push(q)
+      })
+      if (left.length < 4 || right.length < 4 || !core.length) return -99
+      const [l, q] = [mean(left), mean(right)]
+      return Math.min(l, q) + 0.3 * Math.max(l, q) + (half.length > 5 ? 0.5 * clip(median(half) - median(core), -20, 20) : -10)
+    }
+    return { rim, w, cx, cy, score }
+  })
+  let best = -Infinity
+  let pick: { r: number; dy: number; dx: number[]; s: number[] } | null = null
+  for (const r of sizes) for (const dy of rows) {
+    const each = views.map((v) => cols.reduce<[number, number]>((m, dx) => { const s = v.score(r, dy, dx); return s > m[0] ? [s, dx] : m }, [-Infinity, 0]))
+    if (each[0][0] + each[1][0] > best) { best = each[0][0] + each[1][0]; pick = { r, dy, dx: each.map((q) => q[1]), s: each.map((q) => q[0]) } }
+  }
+  if (!pick || Math.min(...pick.s) < 10) return null
+  const out = views.map((v, e): OwnIris | null => {
+    const look: [number, number] = [v.cx + pick!.dx[e] * v.w, v.cy + pick!.dy * v.w]
+    let radius = pick!.r * v.w
+    const colors = (f: (d: number) => boolean) => {
+      const l: Rgb[] = []
+      for (let j = -40; j <= 40; j++) for (let i = -40; i <= 40; i++) {
+        const [x, y] = [v.cx + (i / 80) * v.w, v.cy + (j / 80) * v.w]
+        const q = f(Math.hypot(x - look[0], y - look[1]) / radius) && polygonHas(v.rim, x, y) ? at[e](x, y) : null
+        if (q) l.push(q)
+      }
+      return l
+    }
+    const [pupil, iris] = [colors((d) => d < 0.4), colors((d) => d > 0.5 && d < 0.9)]
+    // Olho de estátua e lente escura: sem pupila escura ou sem branco em volta não há o que preservar.
+    if (!polygonHas(v.rim, ...look) || pupil.length < 5 || iris.length < 5 || lab(medianRgb(pupil))[0] > 45) return null
+    const color = medianRgb(iris)
+    // O salto às vezes é o do anel de dentro da íris: cresce enquanto a volta tem mais a cor dela que a do branco.
+    const white = () => { const rest = colors((d) => d > 1.25); return rest.length < 20 ? null : medianRgb(rest.sort((p, q) => lab(q)[0] - lab(p)[0]).slice(0, Math.ceil(0.4 * rest.length))) }
+    for (let n = 0; n < 8 && radius < 0.34 * v.w; n++) {
+      const [ring, rest] = [colors((d) => d > 1.05 && d < 1.15), white()]
+      if (ring.length < 5 || !rest) break
+      const q = lab(medianRgb(ring))
+      if (gapOf(q, lab(color)) > 0.8 * gapOf(q, lab(rest))) break
+      radius *= 1.07
+    }
+    const rest = white()
+    return rest && { look, radius, color, white: rest }
+  })
+  const [one, two] = out
+  if (!one || !two) return null
+  // Um lado na sombra ou quase todo de íris: o branco dos dois é o do olho mais claro.
+  one.white = two.white = lab(one.white)[0] > lab(two.white)[0] ? one.white : two.white
+  return [one, two]
+}
+
+function polygonHas(rim: [number, number][], x: number, y: number): boolean {
+  let has = false
+  for (let i = 0, j = rim.length - 1; i < rim.length; j = i++) {
+    const [[x1, y1], [x2, y2]] = [rim[i], rim[j]]
+    if (y1 > y !== y2 > y && x < ((x2 - x1) * (y - y1)) / (y2 - y1) + x1) has = !has
+  }
+  return has
+}
+
+/**
+ * Olhão de desenho: globo branco e redondo com uma pupila escura miúda (vaca, burro), que `paintedEye`
+ * não mede porque a janela dele cabe inteira no branco. Raios a partir da pupila acham a beira dela e a do branco.
+ */
+export function goggleEye(at: (x: number, y: number) => Rgb | null, c: [number, number], human: number): PaintedEye | null {
+  const step = human / 40
+  const tone = (x: number, y: number) => { const q = at(x, y); return q && lab(q) }
+  const core = tone(...c)
+  if (!core || core[0] > 35) return null
+  const rays = Array.from({ length: 48 }, (_, k) => [Math.cos((k * Math.PI) / 24), Math.sin((k * Math.PI) / 24)])
+  /** Até onde `okay` vale a partir de `from`, em cada raio. */
+  const reach = (from: [number, number], start: number, okay: (q: Rgb) => boolean) => rays.map(([x, y]) => {
+    let r = start
+    for (; r < 2.2 * human; r += step) { const q = tone(from[0] + r * x, from[1] + r * y); if (!q || !okay(q)) break }
+    return r
+  })
+  const middle = (from: [number, number], r: number[]): [number, number] => [0, 1].map((k) => from[k] + (2 * rays.reduce((s, q, i) => s + q[k] * r[i], 0)) / rays.length) as [number, number]
+  const dark = (q: Rgb) => q[0] < core[0] + 25
+  let look = c
+  for (let n = 0; n < 3; n++) look = middle(look, reach(look, 0, dark))
+  const radius = median(reach(look, 0, dark))
+  const near = rays.map(([x, y]) => tone(look[0] + 1.5 * radius * x, look[1] + 1.5 * radius * y)).filter((q): q is Rgb => !!q)
+  if (near.length < 40) return null
+  const white = medianRgb(near)
+  if (white[0] < 70 || Math.hypot(white[1], white[2]) > 15) return null
+  const pale = (q: Rgb) => gapOf(q, white) < 20
+  // O centro do branco não é a pupila: mede de novo a partir dele, saltando a pupila.
+  let center = look
+  let edge = reach(look, 1.4 * radius, pale)
+  for (let n = 0; n < 4; n++) {
+    center = middle(center, edge)
+    edge = rays.map(([x, y]) => {
+      let r = 0
+      for (; r < 2.2 * human; r += step) {
+        const p: [number, number] = [center[0] + r * x, center[1] + r * y]
+        const q = tone(...p)
+        if (Math.hypot(p[0] - look[0], p[1] - look[1]) > 1.4 * radius && !(q && pale(q))) break
+      }
+      return r
+    })
+  }
+  // Branco que não acaba até o fim da busca é pele clara, não olho.
+  // Brilho e sombra encurtam um raio ou outro: vale a mediana dos vizinhos.
+  const round = edge.map((_, i) => median([-3, -2, -1, 0, 1, 2, 3].map((k) => edge[(i + k + 48) % 48])))
+  const size = median(round)
+  if (!(radius > 0.08 * size && radius < 0.5 * size) || size < 0.6 * human || size > 2 * human || Math.max(...round) > 1.6 * size || Math.min(...round) < 0.5 * size) return null
+  // A pupila cabe inteira no branco. Em pele clara a medida escorrega do olho para a bochecha (menina).
+  if (Math.hypot(look[0] - c[0], look[1] - c[1]) > radius || Math.hypot(look[0] - center[0], look[1] - center[1]) + radius > size) return null
+  const outline = hull(rays.map(([x, y], i): [number, number] => [center[0] + round[i] * x, center[1] + round[i] * y]))
+  // A pálpebra desce de cima: vale a cor de lá, não a do focinho nem a do outro olho encostado.
+  const skin = rays.slice(6, 19).map(([x, y], i) => at(center[0] + 1.25 * round[i + 6] * x, center[1] + 1.25 * round[i + 6] * y)).filter((q): q is Rgb => !!q)
+  if (!skin.length) return null
+  const [xs, ys] = [0, 1].map((k) => outline.map((q) => q[k]))
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+  return {
+    outline, width: x1 - x0, height: y1 - y0, center: [(x0 + x1) / 2, (y0 + y1) / 2], look, blank: [],
+    skin: medianRgb(skin), white: medianRgb(rays.map(([x, y]) => at(look[0] + 1.5 * radius * x, look[1] + 1.5 * radius * y)).filter((q): q is Rgb => !!q)),
+    iris: { radius, color: at(...look) ?? [20, 20, 20] },
+  }
+}
+
 /**
  * `at` = cor da superfície da frente em (x, y), `c` = ponto marcado no olho, `human` = largura do
  * olho humano encaixado. Devolve `null` quando não há olho pintado que se destaque da pele.
