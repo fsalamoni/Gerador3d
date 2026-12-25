@@ -44,6 +44,15 @@ const toon = paintedFace(drawing(true), S)
 ok('desenho: os dois olhos', !!toon && near(toon.eyes[0].look[0], 190, 4) && near(toon.eyes[1].look[0], 322, 4) && near(toon.eyes[0].look[1], -240, 4), toon?.eyes.map((e) => e.look))
 ok('desenho: a boca, de canto a canto', !!toon?.mouth && near(toon.mouth.left[0], 226, 5) && near(toon.mouth.right[0], 286, 5) && toon.mouth.upper[1] < toon.mouth.lower[1] && near(toon.mouth.lower[1], 334, 5), toon?.mouth)
 ok('par de olhos sem boca não inventa boca', paintedFace(drawing(false), S)?.mouth === null)
+const patched = (x: number, y: number): Rgb | null => { const c = drawing(true)(x, y); return c && x > 256 ? [c[0] * 0.6, c[1] * 0.9, c[2]] : c }
+ok('par com pele diferente em cada olho não é rosto', paintedFace(patched, S) === null)
+const bearded = (x: number, y: number): Rgb | null => {
+  const c = drawing(false)(x, y)
+  if (!c || y < 300) return c
+  return Math.hypot(x - 256, y - 335) < 9 ? [40, 15, 12] : Math.abs(y - 335) < 12 ? [150, 146, 142] : [238, 236, 232]
+}
+const santa = paintedFace(bearded, S)?.mouth
+ok('boca escura emendada na sombra do bigode', !!santa && near(santa.left[0], 230, 5) && near(santa.right[0], 282, 5) && near(santa.left[1], santa.right[1], 1) && near(santa.upper[1], 326, 5), santa)
 ok('pele lisa não tem rosto', paintedFace((x, y) => (Math.hypot(x - 256, y - 256) > 200 ? null : SKIN), S) === null)
 
 // ── Cor da íris ────────────────────────────────────────────────────────────
@@ -184,7 +193,9 @@ for (const points of [false, true]) {
   ok('humano: sem pálpebra fabricada' + tag, human.names.length === 52 && !human.parts.some((m) => /lids/.test(m.name)), human.names.length)
   const toon = rig(eyeAt(4.2, 3.6, 1.2), points)
   const lids = toon.parts.filter((m) => /lids/.test(m.name))
-  const tones = [...lids[0].geometry.getAttribute('color').array].filter((_, i) => i % 3 === 0)
+  const paint = [...lids[0].geometry.getAttribute('color').array]
+  const [tones, fade] = [0, 3].map((c) => paint.filter((_, i) => i % 4 === c))
+  ok('desenho: pálpebra some aos poucos na beira e é cheia no meio' + tag, fade.slice(0, 25).every((x) => x === 0) && fade.slice(26, 49).every((x) => x === 1) && (lids[0].material as THREE.Material).transparent)
   ok('desenho: pálpebra da cor da pele, com o traço dos cílios' + tag, Math.min(...tones) < 0.4 * Math.max(...tones) && tones.filter((x) => x > 0.7 * Math.max(...tones)).length > 0.8 * tones.length)
   ok('desenho: uma pálpebra por olho e 52 movimentos' + tag, toon.names.length === 52 && lids.length === 2, toon.parts.map((m) => m.name))
   // A pintura original tem de chegar ao globo: azul no meio da íris, preto na pupila, branco fora dela.

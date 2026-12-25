@@ -690,8 +690,15 @@ Medido na mesma noite, ainda sem correção:
   - *Pálpebra fabricada*: cor da pele em volta, ponto a ponto, e traço dos cílios da pintura. Fechada, deixa ver
     de 0 a 1,3% do globo (4 desenhos, 3 ângulos).
   - *Worker*: com a textura, monta igual ao Studio; sem ela, o olho de desenho cai no caminho humano.
-  - Limites: águia, Noel (boca sob a barba) e onça não são reconhecidos e pedem os pontos à mão; no azul, os
-    pontos da boca ficam até 0,6 da distância entre os olhos fora da marca feita à mão; a página da mesa não foi aberta.
+  - *Borda da pálpebra*: ela passa um pouco do recorte e some aos poucos sobre a pele (alfa por vértice), com a
+    normal e a aspereza da pele ali. No contorno da cabeça a borda é curta: esfumada, virava névoa contra o fundo.
+  - *Par de olhos*: em 51 modelos, manchas de onça e placas de casco de tartaruga passavam por rosto. Agora o par tem
+    de ter a mesma pele em volta (certos: diferença até 6; errados: 10 a 33) e um espelhar o outro (0,65 ou mais; até 0,32).
+  - *Boca sob o bigode* (Noel): segundo corte, só para o que é bem escuro; os cantos ficam nivelados com os olhos.
+  - *Testado e descartado*: levar os cantos da boca até o fim da linha pintada (macaco, palhaço). O ponto ficava certo,
+    mas a boca do macaco rasgava nos cantos e perdia os dentes. Só vale refazer junto com o corte da boca.
+  - Limites: águia (busto) e onça não são reconhecidas e pedem os pontos à mão; na águia de corpo inteiro a boca cai no
+    pescoço; a pálpebra a meio caminho ainda mostra dentinhos na beira; a página da mesa não foi aberta.
 
 ## Pronto para entregar
 
