@@ -273,6 +273,12 @@ export function buildMuzzleRig(
   /** Quanto cada vértice vai com a mandíbula: 0 ou 1 com a boca cortada, contínuo com o vão do modelo. */
   const lower = new Float32Array(n)
   const jaws = gap?.jaw(P, edit.tri, n)
+  if (jaws) {
+    // A altura sozinha levava junto o que há embaixo do bico (penas do peito): a mandíbula vai só até
+    // onde a pele chega andando pela malha a partir da ponta dela, e a garganta estica dali em diante.
+    const far = walkFrom(toFace(...m.lips[1]), Lz + 0.9)
+    for (let i = 0; i < n; i++) jaws[i] *= 1 - smooth((far[i] - Lz - 0.15) / 0.55)
+  }
   for (let i = 0; i < n; i++) {
     const [x, y, z] = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]
     if (!(z > 0)) continue
@@ -281,6 +287,32 @@ export function buildMuzzleRig(
     lower[i] = leak ? Number((y < seamAt(x, z) || lowerRim.has(i)) && !twin.has(i) && y > -1.2 && Math.abs(x) < REACH) : Number(jawRoots.has(find(i)))
   }
 
+  /** Distância pela superfície, em larguras de boca, do ponto da malha mais perto de `from`; ∞ além de `limit`. */
+  function walkFrom(from: V3, limit: number): Float32Array {
+    const id = new Int32Array(n)
+    const seen = new Map<string, number>()
+    const out = new Float32Array(n).fill(Infinity)
+    let [start, near] = [0, Infinity]
+    for (let i = 0; i < n; i++) {
+      const key = [0, 1, 2].map((k) => Math.round(P[i * 3 + k] * 1e4)).join()
+      id[i] = seen.get(key) ?? i
+      if (id[i] === i) seen.set(key, i)
+      const d = Math.hypot(P[i * 3] - from[0], P[i * 3 + 1] - from[1], P[i * 3 + 2] - from[2])
+      if (d < near) [start, near] = [id[i], d]
+    }
+    out[start] = 0
+    for (let moved = true; moved;) {
+      moved = false
+      for (let t = 0; t < edit.tri.length; t++) {
+        const [a, b] = [id[edit.tri[t]], id[edit.tri[t % 3 === 2 ? t - 2 : t + 1]]]
+        if (a === b || (out[a] > limit && out[b] > limit)) continue
+        const d = Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2])
+        if (out[a] + d < out[b] - 1e-6) { out[b] = out[a] + d; moved = true }
+        if (out[b] + d < out[a] - 1e-6) { out[a] = out[b] + d; moved = true }
+      }
+    }
+    return out.map((_, i) => out[id[i]])
+  }
 
   // ── Olhos: o globo já está esculpido; acha-se a esfera dele e a abertura das pálpebras ──
   interface Eye { name: 'Left' | 'Right'; c: V3; R: number; n: V3; a: V3; b: V3; top: number; bottom: number; az: [number, number] }
@@ -356,10 +388,14 @@ export function buildMuzzleRig(
     azs.sort((x, y) => x - y)
     const at = (list: number[], f: number) => list[Math.min(list.length - 1, Math.floor(f * list.length))]
     const [top, bottom] = [at(els, 0.97), at(els, 0.03)]
-    // A pele em volta do olho dá a cor da pálpebra.
+    // A pele colada à abertura dá a cor da pálpebra: mais longe já é pena ou pelo,
+    // acima é sobrancelha, e na esfera é o próprio globo.
+    const half = Math.max(top - bottom, at(azs, 0.97) - at(azs, 0.03)) / 2
     for (const i of near) {
-      const d = Math.hypot(P[i * 3] - c[0], P[i * 3 + 1] - c[1], P[i * 3 + 2] - c[2])
-      if (d > 1.3 * R && d < 2.2 * R && i < source.getAttribute('position').count) around.push(i)
+      const d = [0, 1, 2].map((k) => P[i * 3 + k] - c[k])
+      const len = Math.hypot(...d)
+      const off = Math.acos(Math.max(-1, Math.min(1, (d[0] * nn[0] + d[1] * nn[1] + d[2] * nn[2]) / len))) - half
+      if (Math.abs(len / R - 1) > 0.12 && len > 0.7 * R && len < 2.2 * R && off > 0.05 && off < 0.6 && d[0] * b[0] + d[1] * b[1] + d[2] * b[2] < 0 && i < source.getAttribute('position').count) around.push(i)
     }
     eyes.push({ name, c, R, n: nn, a, b, top, bottom, az: [at(azs, 0.03), at(azs, 0.97)] })
   }
@@ -435,9 +471,9 @@ export function buildMuzzleRig(
       for (let j = 0; j <= ROWS; j++) {
         for (let k = 0; k <= COLS; k++) {
           const f = k / COLS
-          const az = eye.az[0] - 0.25 + (eye.az[1] - eye.az[0] + 0.5) * f
+          const az = eye.az[0] - 0.4 + (eye.az[1] - eye.az[0] + 0.8) * f
           // Lente: nos cantos do olho a pálpebra quase não anda.
-          const travel = (gap + 0.25) * (1 - 0.9 * (2 * f - 1) ** 6)
+          const travel = (gap + 0.25) * (1 - 0.9 * (2 * f - 1) ** 10)
           const open = spot(az, edge)
           const closed = spot(az, edge - (share * travel * j) / ROWS)
           at.push(...open)

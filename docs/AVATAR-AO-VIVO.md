@@ -702,9 +702,18 @@ Medido na mesma noite, ainda sem correção:
   - *Pálpebra a meio caminho*: a folha parte da beira do olho, não da pele, e a de cima parte mais alta onde a reta
     do morph entraria na pele. Escondida na pele em 0,3 / 0,5 / 0,7: era 29 a 42% / 16 a 25% / 8 a 18%; ficou até 3,5 / 5 / 6,4%
     (5 desenhos, de frente). Levantar também a de baixo foi testado e descartado: virava um filete solto sob o olho.
+  - *Pálpebra vista de lado*: fechada, ganha uma saia em volta que fecha o vão até a pele. Globo à mostra nos mesmos 5
+    desenhos, a ±0,5 e ±0,9 rad: até 1.490 pixels; ficou 0 em quatro e 52 no pior ângulo do anime. A de cima agora
+    faz 95% do caminho e a de baixo 5% (era 86 e 20): o filete sob o olho afinou. Nascer rente à pele tirava o
+    filete, mas soltava lascas a meio caminho; descartado.
+  - *Dentes na boca larga*: o arco ocupa 80% da largura (inteiro, saía pelos cantos) e o fundo escurece mais devagar com a
+    profundidade. Macaco de frente, boca toda aberta: 549 pixels de dentes; ficou 7.306. O fundo não é mais preto.
+  - *Ave com os pontos à mão*: a mandíbula perde força pela distância andada na malha, não só pela altura, e a cor da
+    pálpebra vem da pele colada ao olho. Na águia (busto), arestas esticadas mais de 3 vezes: 238; ficou 0. A pior
+    era 22,9 vezes; ficou 2,8. O bico abre o mesmo tanto. O peito ainda acompanha um pouco (0,42 da distância entre os olhos; era 0,50).
   - Limites: águia (busto) e onça não são reconhecidas e pedem os pontos à mão. Onça: um dos olhos foi pintado como
     manchas, não há par. Águia: aceitar olhos mais afastados acha o par sem falso positivo nos 51 modelos, mas a boca cai
-    no peito, porque o bico não se destaca como lábio; com os pontos à mão, a pálpebra sai cinza e o pescoço estica.
+    no peito, porque o bico não se destaca como lábio.
     Na águia de corpo inteiro a boca cai no pescoço. A página da mesa não foi aberta.
 
 ## Pronto para entregar
