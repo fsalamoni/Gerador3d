@@ -718,8 +718,20 @@ Medido na mesma noite, ainda sem correção:
   - *Ave reconhecida sozinha* (`openBeak`): olhos mais afastados que os de gente só contam se a FORMA mostrar um bico
     aberto entre eles (avança, tem um degrau para dentro embaixo, e o degrau termina num canto de cada lado). Em 51
     modelos só a águia (busto) mudou. Bigode saliente (Noel) também faz degrau, mas ele não termina num canto.
-  - Limites: a onça não é reconhecida e pede os pontos à mão, porque os olhos dela foram pintados como manchas e não há
-    par. Ave de bico fechado também pede. Na águia de corpo inteiro a boca cai no pescoço.
+  - *Linha sob o olho no meio da piscada*: a pálpebra de baixo agora parte de trás do globo e só chega à pele no fim. Pixels
+    dela à mostra em 0,3 / 0,5 / 0,7, no anime: 1.326 / 2.072 / 2.448; ficou 0 / 0 / 17. Em cinco desenhos o pior caso é 447
+    (era 3.583). O olho fechado não muda.
+  - *Cinco fotos novas, da foto ao `/obs`* (policial, menino de óculos, touro, onça e gorro): na 0.7.18 uma saía boa, duas
+    montavam com erro e duas ficavam sem rosto, com aviso. Corrigido nas duas que erravam:
+    - O canto da boca seguia a linha escura até a armação dos óculos (ou o bigode). Agora, se a linha avança, o canto não
+      vai com ela; a exceção é a boca já aberta, em distância curta.
+    - Armação e sobrancelha grossa se emendavam na íris, e a medida do olho desistia ou crescia para cima. Se isso
+      acontece num dos olhos, os dois são medidos sem o que está bem à frente deles. Os 12 bustos de antes não mudaram.
+  - *Bico que cobre a boca* (`behindBeak`, águia de corpo inteiro): a pintura escura embaixo dele é o pescoço (0,76 da
+    distância entre os olhos atrás da ponta; nos rostos certos, até 0,52). Agora avisa em vez de montar ali.
+  - Limites: ave de bico fechado pede os pontos à mão. A onça também: gerada da foto original ela sai com os dois olhos
+    certos (os olhos em mancha vinham de uma imagem de entrada que já era render de um 3D ruim), mas a cabeça fica fora do
+    centro do busto e o detector não a acha. Olho de desenho sem branco (gorro) também pede.
   - *Página da mesa*, com quatro bustos (humano, águia, anime e menino): personagem escolhido na biblioteca, arquivo
     enviado por WebRTC e montado em `/mesa/tela`. Peças, cores e morphs idênticos aos do Studio; boca, pálpebra e sorriso
     mandados a 0,8 chegam a 0,8, e sem pacotes o rosto volta ao repouso. Foi na mesma máquina, com o relé simulado e

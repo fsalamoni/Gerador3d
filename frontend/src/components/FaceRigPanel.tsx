@@ -132,6 +132,8 @@ export default function FaceRigPanel({
     void loadRecipe(modelUrl).then((r) => {
       if (cancelled || !r) return
       recipeRef.current = r
+      // O modelo pode ter carregado antes da receita: o editor de material já foi semeado sem ela.
+      setMat((m) => m && { ...m, ...definedOnly(r.material) })
       setGain(r.gain)
       setInterior(r.mouth)
       setEyes(r.eyes)

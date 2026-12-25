@@ -185,7 +185,7 @@ export function paintedEye(at: (x: number, y: number) => Rgb | null, c: [number,
   let foot = N
   each((k, _i, j) => { if (iris[k]) foot = Math.min(foot, j) })
   const inner: number[] = []
-  each((k, i, j) => { if (Math.hypot(i - ci, j - cj) < 0.8 * r0) inner.push(tone[k]![0]) })
+  each((k, i, j) => { if (tone[k] && Math.hypot(i - ci, j - cj) < 0.8 * r0) inner.push(tone[k]![0]) }) // íris na beira da figura pega fundo
   inner.sort((q, r) => q - r)
   // Toda íris desenhada tem pupila ou contorno quase preto. Sombra de órbita (estátua) não tem.
   if (inner[Math.floor(inner.length / 10)] > 0.15 * skin[0]) return null
