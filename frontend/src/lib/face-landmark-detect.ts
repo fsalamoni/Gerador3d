@@ -8,7 +8,8 @@
 import * as THREE from 'three'
 import { createImageLandmarker } from './face-tracking'
 import type { FaceLandmarks, LandmarkKey, V3 } from './face-frame'
-import { mouthEnd, paintedFace } from './painted-face'
+import { mouthEnd, openBeak, paintedFace } from './painted-face'
+import { DepthMap } from './face-rig'
 import { readEyes, type EyeCorners } from './eye-color'
 
 /** Pontos do MediaPipe na ordem iBUG 68 (índice 0 = lado esquerdo da imagem). */
@@ -157,7 +158,17 @@ export async function detectFaceLandmarks(
       front.position.set(mid.x, mid.y, bb.max.z + size.z)
       front.updateMatrixWorld()
       const face = paintedFace(painting(front), SIZE)
-      if (!face?.mouth) return null // mancha de onça também faz par de olhos; com boca embaixo, só rosto
+      if (!face) return null
+      const pos = source.getAttribute('position')
+      const px = new Float32Array(pos.count * 3)
+      const p = new THREE.Vector3()
+      for (let i = 0; i < pos.count; i++) {
+        p.fromBufferAttribute(pos, i).applyMatrix4(given)
+        px.set([(0.5 + (p.x - mid.x) / (2 * half)) * SIZE, (0.5 - (p.y - mid.y) / (2 * half)) * SIZE, (p.z / (2 * half)) * SIZE], i * 3)
+      }
+      const relief = new DepthMap(px, source.index?.array ?? Uint32Array.from({ length: pos.count }, (_, i) => i), 0, 0, SIZE, SIZE, 1)
+      const mouth = openBeak((x, y) => relief.at(x, y), face.eyes) ?? face.mouth
+      if (!mouth) return null // mancha de onça também faz par de olhos; com boca embaixo, só rosto
       const back = given.clone().invert()
       const on = ([x, y]: [number, number]): V3 | null => {
         const p = hitBefore({ x: (x + 0.5) / SIZE, y: (y + 0.5) / SIZE }, mid.z, front)
@@ -165,7 +176,7 @@ export async function detectFaceLandmarks(
       }
       // Num personagem de pé os olhos não ficam no terço de baixo (as manchas do peito da onça, sim).
       if (face.eyes.some((e) => mid.y + (0.5 + e.look[1] / SIZE) * 2 * half < bb.min.y + 0.33 * size.y)) return null
-      const { left, right, upper, lower } = face.mouth
+      const { left, right, upper, lower } = mouth
       const [a, b] = face.eyes.map((e) => on([e.look[0], -e.look[1]]))
       const lips = [left, right, upper, lower].map(on)
       if (!a || !b || lips.some((p) => !p)) return null

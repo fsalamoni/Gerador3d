@@ -51,18 +51,68 @@ export function paintedFace(view: View, S: number): PaintedFace | null {
   }
   // O par: mesmo tamanho, nivelado, a uma distância de rosto, com a mesma pele em volta e um espelho
   // do outro. Manchas de onça e placas de casco de tartaruga também dão pares, mas não esses.
-  let best: { eyes: [PaintedEye, PaintedEye]; score: number } | null = null
+  let best: { eyes: [PaintedEye, PaintedEye]; score: number; wide: boolean } | null = null
   const uneven = (a: number, b: number) => Math.max(a, b) / Math.min(a, b)
   for (const a of seen) for (const b of seen) {
     const [dx, dy] = [b.eye.look[0] - a.eye.look[0], b.eye.look[1] - a.eye.look[1]]
     const apart = Math.hypot(dx, dy)
     const [w, r] = [uneven(a.eye.width, b.eye.width), uneven(a.eye.iris!.radius, b.eye.iris!.radius)]
     const spread = (2 * apart) / (a.eye.width + b.eye.width)
-    if (dx < 0.95 * apart || w > 1.8 || r > 1.7 || spread < 1 || spread > 4 || gapOf(lab(a.eye.skin), lab(b.eye.skin)) > 9) continue
-    const score = (a.votes + b.votes) / (w * r)
-    if ((!best || score > best.score) && mirrored(view, a.eye, b.eye) > 0.5) best = { eyes: [a.eye, b.eye], score }
+    if (dx < 0.95 * apart || w > 1.8 || r > 1.7 || spread < 1 || spread > 7 || gapOf(lab(a.eye.skin), lab(b.eye.skin)) > 9) continue
+    // Olhos afastados demais para gente (ave) só valem se não houver outro par.
+    const score = (a.votes + b.votes) / (w * r) / (spread > 4 ? 1e3 : 1)
+    const wide = spread > 4
+    if ((!best || score > best.score) && mirrored(view, a.eye, b.eye) > 0.5) best = { eyes: [a.eye, b.eye], score, wide }
   }
-  return best && { eyes: best.eyes, mouth: paintedMouth(view, best.eyes) }
+  return best && { eyes: best.eyes, mouth: best.wide ? null : paintedMouth(view, best.eyes) }
+}
+
+/**
+ * Bico ou focinho esculpido de boca ABERTA, pela forma: a peça que mais avança entre os olhos, com um
+ * degrau para dentro logo abaixo dela (o vão) e outra peça depois (a mandíbula). `depth` = quanto a
+ * superfície avança em (x, y), em pixels, y para baixo; -Infinity no fundo.
+ */
+export function openBeak(depth: (x: number, y: number) => number, [a, b]: PaintedFace['eyes']): PaintedFace['mouth'] {
+  const N = 100 // células por distância entre os olhos
+  const [dx, dy] = [b.look[0] - a.look[0], b.look[1] - a.look[1]]
+  const [ox, oy] = [(a.look[0] + b.look[0]) / 2, (a.look[1] + b.look[1]) / 2]
+  const at = (u: number, v: number): P2 => [ox + (u * dx + v * dy) / N, -(oy + (u * dy - v * dx) / N)]
+  const cell = Math.hypot(dx, dy) / N
+  const z = (u: number, v: number) => depth(...at(u, v)) / cell
+  const eyes = (z(-N / 2, 0) + z(N / 2, 0)) / 2
+  let tip = [0, 0, -Infinity]
+  for (let v = 0; v <= 0.9 * N; v++) for (let u = -15; u <= 15; u++) { const q = z(u, v); if (q > tip[2]) tip = [u, v, q] }
+  if (!(tip[2] > eyes + 0.35 * N)) return null
+  /** Onde a coluna cai para dentro da boca, de `v0` a `v1`: a última linha antes do maior degrau. */
+  const drop = (u: number, v0: number, v1: number): [number, number] => {
+    let best: [number, number] = [0, 0]
+    for (let v = v0; v < v1; v++) { const step = z(u, v) - z(u, v + 2); if (step > best[1] && step < N) best = [v, step] }
+    return best
+  }
+  const [top, step] = drop(tip[0], tip[1] - 2, tip[1] + 0.3 * N)
+  if (step < 0.08 * N) return null
+  // A mandíbula: depois do fundo do vão a superfície volta a avançar.
+  let [low, floor, rise] = [0, Infinity, 0]
+  for (let v = top + 2; v < top + 0.5 * N; v++) {
+    const q = z(tip[0], v)
+    if (q < floor && !low) floor = q
+    if (q - floor > Math.max(rise, 0.04 * N)) { rise = q - floor; low = v } else if (low && q < floor + rise - 0.04 * N) break
+  }
+  if (!low) return null
+  // Os cantos: até onde o degrau segue para cada lado.
+  const end = (side: number): P2 => {
+    let [u, v] = [tip[0], top]
+    for (let miss = 0, q = tip[0] + side; miss < 4 && Math.abs(q) < 0.8 * N; q += side) {
+      const [w, deep] = drop(q, v - 8, v + 8)
+      if (deep > 0.02 * N) { [u, v, miss] = [q, w, 0] } else miss++
+    }
+    return [u, v]
+  }
+  const [l, r] = [end(-1), end(1)]
+  const [wl, wr] = [tip[0] - l[0], r[0] - tip[0]]
+  // Bigode e barba também fazem degrau, mas ele não termina num canto (Noel: segue até o fim da busca).
+  if (Math.min(wl, wr) < 0.12 * N || Math.max(wl, wr) > Math.min(0.7 * N, 2 * Math.min(wl, wr)) || Math.abs(l[1] - r[1]) > 0.15 * N) return null
+  return { left: at(l[0], l[1] - 1), right: at(r[0], r[1] - 1), upper: at(tip[0], top - 1), lower: at(tip[0], low) }
 }
 
 /** Correlação do claro-escuro de um olho com o outro espelhado, no melhor encaixe. */

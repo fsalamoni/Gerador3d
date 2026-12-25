@@ -276,8 +276,8 @@ export function buildMuzzleRig(
   if (jaws) {
     // A altura sozinha levava junto o que há embaixo do bico (penas do peito): a mandíbula vai só até
     // onde a pele chega andando pela malha a partir da ponta dela, e a garganta estica dali em diante.
-    const far = walkFrom(toFace(...m.lips[1]), Lz + 0.9)
-    for (let i = 0; i < n; i++) jaws[i] *= 1 - smooth((far[i] - Lz - 0.15) / 0.55)
+    const far = walkFrom(toFace(...m.lips[1]), 0.5 * Lz + 0.4)
+    for (let i = 0; i < n; i++) jaws[i] *= 1 - smooth((far[i] - 0.5 * Lz) / 0.4)
   }
   for (let i = 0; i < n; i++) {
     const [x, y, z] = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]

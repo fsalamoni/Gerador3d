@@ -18,6 +18,8 @@ export interface PaintedEye {
   iris?: { radius: number; color: [number, number, number] }
   /** Centro da íris. */
   look: [number, number]
+  /** Lados da íris (−1, 1 em x) em que o branco saiu pintado da cor da pele. */
+  blank: number[]
 }
 
 type Rgb = [number, number, number]
@@ -198,8 +200,23 @@ export function paintedEye(at: (x: number, y: number) => Rgb | null, c: [number,
     }
   }
   if (!sclera.some((x) => x)) return null
+  // Branco pintado da cor da pele: daquele lado o que resta do olho é o risco escuro da beira.
+  const edge = new Uint8Array(N * N)
+  const blank: number[] = []
+  for (const s of [-1, 1]) {
+    let bare = true
+    each((k, i, j) => { if (sclera[k] && (i - ci) * s > 0.9 * r0 && Math.abs(j - cj) < 0.6 * r0) bare = false })
+    if (!bare) continue
+    for (const list of pieces(open(isDark, 1.5))) {
+      const at = list.map((k) => [((k % N) - H - ci) * s, Math.floor(k / N) - H - cj])
+      const [js, tall] = [at.map((q) => q[1]), 0.6 * r0]
+      if (at.some(([i, j]) => i < 0.9 * r0 || Math.hypot(i, j) > 2.1 * r0) || Math.max(...js) - Math.min(...js) < tall || Math.min(...js) > 0 || Math.max(...js) < 0) continue
+      for (const k of list) edge[k] = 1
+      blank.push(s)
+    }
+  }
   const pts: [number, number][] = []
-  each((k, i, j) => { if (sclera[k] || iris[k]) pts.push([c[0] + i * step, c[1] + j * step]) })
+  each((k, i, j) => { if (sclera[k] || iris[k] || edge[k]) pts.push([c[0] + i * step, c[1] + j * step]) })
   const outline = hull(pts)
   const [xs, ys] = [0, 1].map((k) => outline.map((q) => q[k]))
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
@@ -214,7 +231,7 @@ export function paintedEye(at: (x: number, y: number) => Rgb | null, c: [number,
   tint.sort((q, r) => vivid(r) - vivid(q))
   const clear = cells.filter((q, k): q is Rgb => !!q && !!isWhite[k] && gapOf(tone[k]!, white) < 30)
   return {
-    white: clear.length ? medianRgb(clear) : [235, 232, 228], skin: medianRgb(skinRgb), look: [c[0] + ci * step, c[1] + cj * step], outline, width: x1 - x0, height: y1 - y0, center: [(x0 + x1) / 2, (y0 + y1) / 2],
+    white: clear.length ? medianRgb(clear) : [235, 232, 228], skin: medianRgb(skinRgb), blank, look: [c[0] + ci * step, c[1] + cj * step], outline, width: x1 - x0, height: y1 - y0, center: [(x0 + x1) / 2, (y0 + y1) / 2],
     iris: tint.length > 8 ? { radius: r0 * step, color: medianRgb(tint.slice(0, Math.ceil(0.4 * tint.length))) } : undefined,
   }
 }

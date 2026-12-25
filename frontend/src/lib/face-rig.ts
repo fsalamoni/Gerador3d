@@ -102,7 +102,7 @@ function polygonDistance(poly: V3[], x: number, y: number): number {
 }
 
 /** Mapa da superfície da frente (maior z) em uma grade xy. */
-class DepthMap {
+export class DepthMap {
   private readonly z: Float32Array
   private readonly t: Int32Array
   constructor(private readonly p: ArrayLike<number>, private readonly tri: ArrayLike<number>, private readonly x0: number, private readonly y0: number,
@@ -961,7 +961,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const flipBack = (q: [number, number]): [number, number] => [marks[1 - k][0] - (q[0] - marks[k][0]), marks[1 - k][1] + q[1] - marks[k][1]]
       paints[k] = (x, y) => paints[1 - k](...flipBack([x, y]))
       looks[k] = (x, y) => looks[1 - k](...flipBack([x, y]))
-      return { ...o, center: flip(o.center), look: flip(o.look), outline: o.outline.map(flip).reverse() }
+      return { ...o, center: flip(o.center), look: flip(o.look), blank: o.blank.map((s) => -s), outline: o.outline.map(flip).reverse() }
     })
     const radii = pair.flatMap((s) => (s.iris ? [s.iris.radius] : []))
     return fits.map((e, k) => {
@@ -1026,8 +1026,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const far = dx || dy ? reachOutline(eye.outline, eye.center, dx, dy) : 2
       const t = Math.min(1, 0.95 * far)
       last = see(cx + dx * t, cy + dy * t) ?? last
-      const inIris = eye.iris && Math.hypot(cx + dx - eye.look[0], cy + dy - eye.look[1]) < 1.05 * eye.iris.radius
-      const w = inIris ? 0 : smooth((1.02 - far) / 0.08)
+      const [ix, iy, r] = [cx + dx - eye.look[0], cy + dy - eye.look[1], eye.iris?.radius ?? 0]
+      // Do lado sem branco pintado, tudo além da íris (mais alta que larga) é branco: o risco da beira andaria com ela.
+      const w = r && eye.blank.some((s) => s * ix > 0) ? smooth((Math.hypot(ix / (1.1 * r), iy / (1.4 * r)) - 0.92) / 0.12)
+        : Math.hypot(ix, iy) < 1.05 * r ? 0 : smooth((1.02 - far) / 0.08)
       grid.set(last.map((c, q) => c + (eye.white[q] - c) * w), (j * N + i) * 3)
     }
     return (x, y) => {
