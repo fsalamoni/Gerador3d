@@ -91,6 +91,20 @@ export function applyHeadPose(vrm: VRM, matrix: number[] | null, lerp: number): 
   if (neck) neck.quaternion.slerp(_neckTmp.slerpQuaternions(_identity, _target, 0.3), lerp)
 }
 
+const LID_FROM_GAZE: Record<string, string> = { eyeBlinkLeft: 'eyeLookDownLeft', eyeBlinkRight: 'eyeLookDownRight' }
+/** Fração da abertura do olho que `eyeLookDown` a 100% já fecha, e `eyeBlink` a 100%, na cabeça de referência (`tests/olhar.ts`). */
+const GAZE_SHUTS = 0.54
+const BLINK_SHUTS = 0.95
+
+/**
+ * A câmera lê em `eyeBlink` o quanto a pálpebra desceu, e ela desce também quando se olha para baixo
+ * (cabeça erguida, olhos na tela). A forma `eyeLookDown` do personagem já desce a pálpebra: somada à
+ * piscada inteira, fechava o olho sozinha. A piscada fica só com o que o olhar não fechou.
+ */
+export function blinkBesidesGaze(blink: number, lookDown: number): number {
+  return Math.max(0, blink - GAZE_SHUTS * clamp01(lookDown)) / BLINK_SHUTS
+}
+
 /**
  * Drive a GLB's ARKit-named morph targets directly from the tracking frame.
  *
@@ -118,7 +132,12 @@ export function applyFaceToGlbMorphs(
       if (!(name in bs)) continue
       const idx = dict[name]
       // mouthClose junta os lábios COM a mandíbula aberta: acima dela, um lábio atravessa o outro.
-      const target = clamp01(name === 'mouthClose' ? Math.min(bs[name], bs.jawOpen ?? 0) : bs[name])
+      const down = LID_FROM_GAZE[name]
+      const target = clamp01(
+        name === 'mouthClose' ? Math.min(bs[name], bs.jawOpen ?? 0)
+          : down && down in dict ? blinkBesidesGaze(bs[name], bs[down] ?? 0)
+            : bs[name],
+      )
       const cur = inf[idx] ?? 0
       inf[idx] = cur + (target - cur) * lerp
       if (target > 0) drove = true

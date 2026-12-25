@@ -83,6 +83,16 @@ branco passaram a ser faixas da mesma esfera, então nada atravessa nada ao gira
 | D16 | Em VRM de terceiros a cabeça se move como espelho, mas piscar e olhar não | `applyFaceToVrm` |
 | D17 | A calibração do rosto neutro vale só na janela em que foi feita, não no OBS | `useFaceTracking.ts` |
 
+**Olhos que fechavam ao levantar a cabeça** (relato do dono com a câmera, 2026-12-25; corrigido na
+0.7.21). Com a cabeça erguida e os olhos na tela, o olhar vai para baixo. A forma `eyeLookDown` do
+rig já fecha 54% da abertura do olho (medido na cabeça de referência, `tests/olhar.ts`), e a
+piscada lida pela câmera entrava inteira por cima: com piscada 0,45 e olhar 0,8 o olho fechava 86%.
+Agora `applyFaceToGlbMorphs` dá à piscada só o que o olhar não fechou (`blinkBesidesGaze`), e o
+mesmo caso fecha 45%; a piscada de verdade continua fechando. Medido aqui: o MediaPipe quase não
+muda a piscada com a inclinação da cabeça em si (foto de olhos abertos encurtada na vertical até
+40°: de 0,04 para 0,07). **Não medido:** os valores com uma pessoa de verdade na câmera; a
+confirmação é o teste do dono.
+
 **Lacunas de expressão:** o rig cobre os 52 nomes ARKit, incluindo os 8 `eyeLook*` (os olhos
 criados acompanham o olhar). O MediaPipe emite 51 sinais úteis: o morph `tongueOut` existe,
 mas pôr a língua para fora exige outra detecção. Em VRM
