@@ -79,11 +79,41 @@ def get_torch():
     return _TORCH
 
 
+def _modelo_do_disco():
+    """Sem rede (ou com antivírus que troca o certificado do huggingface.co), abre o modelo já baixado.
+
+    O huggingface_hub consulta o site mesmo com tudo no disco, e qualquer falha derrubava a geração."""
+    try:
+        import huggingface_hub as hub
+    except ImportError:
+        return
+    def com_disco(baixar):
+        def tentar(*args, **kwargs):
+            try:
+                return baixar(*args, **kwargs)
+            except Exception as erro:  # noqa: BLE001
+                try:
+                    achado = Path(baixar(*args, **{**kwargs, "local_files_only": True}))
+                except Exception:  # noqa: BLE001
+                    raise erro
+                padroes = kwargs.get("allow_patterns") or []
+                if not achado.exists() or not all(any(achado.glob(q)) for q in padroes):
+                    raise  # nunca foi baixado: vale o erro da rede
+                print(f"[engine] sem acesso ao huggingface.co ({type(erro).__name__}); usando o modelo do disco.")
+                return str(achado)
+        tentar.com_disco = True
+        return tentar
+    for nome in ("snapshot_download", "hf_hub_download"):
+        if not hasattr(getattr(hub, nome), "com_disco"):
+            setattr(hub, nome, com_disco(getattr(hub, nome)))
+
+
 def _ensure_local_repo_on_path(*names):
     """Adiciona repositórios clonados localmente (ex.: TripoSR) ao sys.path, para
     que `from tsr.system import TSR` funcione após o setup. Procura primeiro no
     diretório de dados GRAVÁVEL (GR3D_GEN_REPOS, ex.: %APPDATA%/Gerador3D/repos —
     onde o app empacotado extrai), depois ao lado deste arquivo (modo dev)."""
+    _modelo_do_disco()
     roots = []
     env = os.environ.get("GR3D_GEN_REPOS")
     if env:
@@ -1423,6 +1453,9 @@ def paint_texture(mesh, image_path, params=None, progress=None, cache_key="paint
         # com as bibliotecas de cor. A malha reduzida pode deixar de ser estanque.
         import fast_simplification
         import trimesh
+        # Solda antes: modelo carregado com textura traz os pontos das costuras repetidos, e a redução
+        # abria a malha ali (as duas do PC do dono, fechadas, saíam com 18 mil e 7 mil arestas soltas).
+        mesh = trimesh.Trimesh(mesh.vertices, mesh.faces)
         # agg=3: o padrão (7) tem pressa e enruga pálpebras e lábios. Em 107 formas o erro das normais
         # cai de 3,5 para 2,0 graus com as mesmas faces e o mesmo tempo; abaixo de 3 a meta não é atingida.
         verts, tris = fast_simplification.simplify(mesh.vertices, mesh.faces, target_count=faces, agg=3)

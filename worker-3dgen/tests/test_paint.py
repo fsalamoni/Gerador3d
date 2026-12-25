@@ -104,18 +104,24 @@ pkg, sub = fake_hy3dgen_texgen(rec)
 sys.modules["hy3dgen"] = pkg
 sys.modules["hy3dgen.texgen"] = sub
 tri = make_fake_trimesh()
-tri.Trimesh = lambda verts, faces: FakeMesh(f"reduzida:{len(faces)}")
+def fake_Trimesh(verts, faces):  # como o de verdade: sem textura, junta os pontos repetidos
+    m = FakeMesh(f"reduzida:{len(faces)}")
+    m.vertices, m.faces = sorted(set(verts)), faces
+    return m
+tri.Trimesh = fake_Trimesh
 sys.modules["trimesh"] = tri
-pedidos = []
+pedidos, recebidos = [], []
 def fake_simplify(points, triangles, target_reduction=None, target_count=None, agg=7, **k):
     pedidos.append((target_count, agg))
+    recebidos.append(points)
     return points, triangles[:target_count]
 pesada = FakeMesh("pesada")
-pesada.vertices, pesada.faces = [0], [0] * 50
+pesada.vertices, pesada.faces = [0, 0], [0] * 50  # o mesmo ponto duas vezes: uma costura
 with mock.patch.dict(sys.modules, {"fast_simplification": types.SimpleNamespace(simplify=fake_simplify)}):
     backends.paint_texture(pesada, "ref.png", {"textureFaces": 20}, None, cache_key="t1b")
     check("redução: pinta a malha com as faces pedidas", rec["v2_call"][0] == "reduzida:20")
     check("redução: cuidadosa (agg=3), não o padrão apressado", pedidos == [(20, 3)])
+    check("redução: solda as costuras antes, para não rachar", recebidos == [[0]])
     backends.paint_texture(pesada, "ref.png", {"textureFaces": 50}, None, cache_key="t1b")
     check("redução: malha que já cabe não é tocada", len(pedidos) == 1 and rec["v2_call"][0] == "pesada")
 
