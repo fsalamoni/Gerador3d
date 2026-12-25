@@ -37,6 +37,8 @@ export interface AvatarRecipe {
   material?: MaterialPatch
   hairColor?: string
   irisColor?: string
+  /** `irisColor` foi lida pelo detector, ninguém escolheu: não tinge a íris que já vem pintada. */
+  irisSeen?: boolean
   /** Cor do globo quando o olho pintado do personagem não é branco (vista na textura). */
   scleraColor?: string
   /** Formato do rosto: pesos dos morphs "id0", "id1"… (só o rosto humano modelo os tem). */
@@ -112,7 +114,8 @@ export function tintRecipe(mesh: THREE.Mesh, r: AvatarRecipe): void {
   })
   for (const part of mesh.children.filter((c) => ANATOMY.includes(c.name))) {
     part.traverse((o) => {
-      const color = o.name.endsWith('_iris') ? r.irisColor
+      const painted = o.parent?.children.some((c) => c.name === o.name.replace(/_iris$/, '_painted'))
+      const color = o.name.endsWith('_iris') ? (r.irisSeen && painted ? undefined : r.irisColor)
         : o.name.endsWith('_eyeball') ? r.scleraColor
         : o.name.endsWith('_cap') ? r.hairColor
         : undefined
@@ -164,6 +167,7 @@ export function parseRecipe(raw: unknown): AvatarRecipe | null {
     material: { color: hex(mat.color), metalness: num(mat.metalness, 0, 1), roughness: num(mat.roughness, 0, 1) },
     hairColor: hex(o.hairColor),
     irisColor: hex(o.irisColor),
+    irisSeen: o.irisSeen === true || undefined,
     scleraColor: hex(o.scleraColor),
     shape: Array.isArray(o.shape) ? o.shape.slice(0, 32).map((w) => num(w, -3, 3) ?? 0) : undefined,
     savedAt: num(o.savedAt, 0, Number.MAX_SAFE_INTEGER) ?? 0,

@@ -28,7 +28,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm'
 import type { FaceFrame } from '../lib/face-tracking'
 import { applyFaceToProcedural, applyFaceToVrm, applyFaceToGlbMorphs } from '../lib/avatar-mapping'
-import { computeFaceFrame, lipsFromCorners, type FaceLandmarks } from '../lib/face-frame'
+import { computeFaceFrame, lipsFromCorners, restBoxes, type FaceLandmarks } from '../lib/face-frame'
 import {
   applyRecipe,
   loadRecipe,
@@ -39,6 +39,7 @@ import {
 } from '../lib/avatar-recipe'
 import { estimateFaceLandmarks } from '../lib/face-landmark-estimate'
 import { detectFaceLandmarks } from '../lib/face-landmark-detect'
+import { undoDefaultMetal } from '../lib/gltf-metal'
 import { bakeSkinnedMeshes } from '../lib/bake-skinned'
 import { addMissingNormals } from '../lib/smooth-normals'
 import { sourceGeometry } from '../lib/face-rig'
@@ -538,6 +539,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         modelUrl as string,
         (gltf) => {
           if (disposed) return
+          undoDefaultMetal(gltf)
           vrm = gltf.userData.vrm as VRM
           facesBackRef.current = vrm.meta?.metaVersion === '0'
           VRMUtils.rotateVRM0(vrm) // só o 0.x olha para −Z; o 1.0 já encara a câmera
@@ -559,6 +561,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         modelUrl as string,
         (gltf) => {
           if (disposed) return
+          undoDefaultMetal(gltf)
           glbRoot = gltf.scene
           bakeSkinnedMeshes(glbRoot)
           addMissingNormals(glbRoot)
@@ -806,7 +809,7 @@ function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks 
   const frame = computeFaceFrame(lm)
   const fwd = frame.fwd.clone()
   // Sentido: os lábios ficam do lado da frente do meio da malha.
-  mesh.geometry.computeBoundingBox()
+  restBoxes(root)
   const lips = new THREE.Vector3(...lm.upperLip).sub(mesh.geometry.boundingBox!.getCenter(new THREE.Vector3()))
   if (lips.dot(fwd) < 0) fwd.negate()
   // Focinho comprido: a linha dos olhos até a ponta do lábio dá a frente com mais precisão.

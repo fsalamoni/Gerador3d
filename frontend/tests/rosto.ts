@@ -3,10 +3,15 @@
 import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import type { FaceLandmarks } from '../src/lib/face-frame'
-import { buildFaceRig } from '../src/lib/face-rig'
+import { buildFaceRig, EYE_ANATOMY_NAME } from '../src/lib/face-rig'
 import { parseFaceTemplate, type V3 } from '../src/lib/face-template'
 import { findMouthGap } from '../src/lib/mouth-gap'
 import { paintedEye } from '../src/lib/painted-eye'
+import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
+import { restBoxes } from '../src/lib/face-frame'
+import { readEyes, type EyeCorners } from '../src/lib/eye-color'
+import { undoDefaultMetal } from '../src/lib/gltf-metal'
+import { paintedFace } from '../src/lib/painted-face'
 
 let failed = 0
 const ok = (name: string, good: boolean, seen?: unknown) => { console.log(good ? 'PASS' : 'FAIL', name, good ? '' : seen); if (!good) failed++ }
@@ -27,6 +32,60 @@ ok('íris: tamanho e lugar', !!big?.iris && near(big.iris.radius, 1.1, 0.2) && M
 ok('marca fora do centro acha a mesma íris', near(paintedEye((x, y) => eyeAt(4, 3.4, 1.1)(x - 0.5, y), [0, 0], 3)?.look[0] ?? 9, 0.5, 0.2))
 ok('olho humano não conta como grande', paintedEye(eyeAt(3, 1.2, 0.58), [0, 0], 3) === null)
 ok('estátua (sem íris) não conta', paintedEye(() => [200, 198, 192], [0, 0], 3) === null)
+
+// ── Rosto pintado inteiro, visto de frente (desenho que o detector humano não reconhece) ──
+const S = 512
+const drawing = (mouth: boolean) => (x: number, y: number): Rgb | null => {
+  if (Math.hypot(x - 256, y - 256) > 200) return null
+  for (const cx of [190, 322]) if (Math.hypot(x - cx, y - 240) < 44) return eyeAt(66, 56, 18)(x - cx, y - 240)
+  return mouth && Math.abs(x - 256) < 30 && Math.abs(y - 330) < 4 ? [140, 50, 45] : SKIN
+}
+const toon = paintedFace(drawing(true), S)
+ok('desenho: os dois olhos', !!toon && near(toon.eyes[0].look[0], 190, 4) && near(toon.eyes[1].look[0], 322, 4) && near(toon.eyes[0].look[1], -240, 4), toon?.eyes.map((e) => e.look))
+ok('desenho: a boca, de canto a canto', !!toon?.mouth && near(toon.mouth.left[0], 226, 5) && near(toon.mouth.right[0], 286, 5) && toon.mouth.upper[1] < toon.mouth.lower[1] && near(toon.mouth.lower[1], 334, 5), toon?.mouth)
+ok('par de olhos sem boca não inventa boca', paintedFace(drawing(false), S)?.mouth === null)
+ok('pele lisa não tem rosto', paintedFace((x, y) => (Math.hypot(x - 256, y - 256) > 200 ? null : SKIN), S) === null)
+
+// ── Cor da íris ────────────────────────────────────────────────────────────
+const lids: EyeCorners[] = [[{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: -25 }, { x: 50, y: 25 }]]
+const human = (iris: Rgb, white: Rgb, at = 50) => ({ x, y }: { x: number; y: number }): Rgb => {
+  const d = Math.hypot(x - at, y)
+  return d < 6 ? [10, 10, 10] : d < 18 ? iris : white
+}
+const channels = (h?: string) => [1, 3, 5].map((i) => parseInt(h?.slice(i, i + 2) ?? '', 16))
+ok('íris azul lida entre a pupila e o branco', channels(readEyes(lids, human([90, 120, 140], [225, 215, 215])).iris).every((c, i) => near(c, [90, 120, 140][i], 6)))
+ok('branco rosado não vira cor do globo', readEyes(lids, human([90, 120, 140], [225, 205, 200])).sclera === undefined)
+ok('olho todo vermelho fica vermelho', channels(readEyes(lids, human([200, 20, 20], [200, 20, 20])).sclera)[0] === 200)
+const socket = readEyes(lids, ({ x }) => (x < 22 ? [60, 45, 30] : [165, 160, 150]))
+ok('sombra no canto (estátua) não é íris', channels(socket.iris).every((c) => c > 90), socket)
+ok('olho fechado não dá cor', readEyes([[{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: -3 }, { x: 50, y: 3 }]], human([90, 120, 140], [225, 215, 215])).iris === undefined)
+
+// ── Material sem valor de metal; íris pintada não recebe a cor lida ─────────
+const mats = [{ pbrMetallicRoughness: { roughnessFactor: 0.9 } }, { pbrMetallicRoughness: { metallicFactor: 1 } }, { pbrMetallicRoughness: { metallicRoughnessTexture: { index: 0 } } }]
+const loaded = mats.map(() => new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ metalness: 1 })))
+const opened = (generator: string) => ({ scene: new THREE.Group().add(...loaded), parser: { json: { asset: { generator }, materials: mats }, associations: new Map(loaded.map((m, i) => [m.material, { materials: i }])) } }) as never
+undoDefaultMetal(opened('Khronos glTF Blender I/O'))
+ok('modelo de fora guarda o metal que tem', loaded.map((m) => m.material.metalness).join() === '1,1,1', loaded.map((m) => m.material.metalness))
+undoDefaultMetal(opened('https://github.com/mikedh/trimesh'))
+ok('metal ausente vira pele; metal escrito ou em mapa fica', loaded.map((m) => m.material.metalness).join() === '0,1,1', loaded.map((m) => m.material.metalness))
+const tinted = (parts: string[], irisSeen?: boolean) => {
+  const eyes = new THREE.Group()
+  eyes.name = EYE_ANATOMY_NAME
+  for (const n of parts) { const m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: 0x112233 })); m.name = `x_Left_${n}`; eyes.add(m) }
+  const face = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial())
+  face.add(eyes)
+  tintRecipe(face, { ...DEFAULT_RECIPE, irisColor: '#ff0000', irisSeen })
+  return ((eyes.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHex()
+}
+ok('íris pintada guarda a cor dela; a escolhida à mão vale', tinted(['iris', 'painted'], true) === 0x112233 && tinted(['iris', 'painted']) === 0xff0000 && tinted(['iris', 'eyeball'], true) === 0xff0000)
+ok('a marca de cor lida sobrevive ao link', parseRecipe({ ...DEFAULT_RECIPE, irisColor: '#ff0000', irisSeen: true })?.irisSeen === true)
+
+// ── Frente do rosto: a caixa do modelo não conta o alcance das expressões ──
+const boxed = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1))
+boxed.geometry.morphAttributes.position = [0, 1, 2].map(() => new THREE.BufferAttribute(new Float32Array(72).fill(1), 3))
+boxed.geometry.morphTargetsRelative = true
+restBoxes(new THREE.Group().add(boxed))
+ok('caixa do modelo ignora as expressões', boxed.geometry.boundingBox!.max.z === 0.5, boxed.geometry.boundingBox)
 
 // ── Boca aberta: bloco com uma fenda na frente ─────────────────────────────
 const block = (open: number) => {
@@ -125,6 +184,8 @@ for (const points of [false, true]) {
   ok('humano: sem pálpebra fabricada' + tag, human.names.length === 52 && !human.parts.some((m) => /lids/.test(m.name)), human.names.length)
   const toon = rig(eyeAt(4.2, 3.6, 1.2), points)
   const lids = toon.parts.filter((m) => /lids/.test(m.name))
+  const tones = [...lids[0].geometry.getAttribute('color').array].filter((_, i) => i % 3 === 0)
+  ok('desenho: pálpebra da cor da pele, com o traço dos cílios' + tag, Math.min(...tones) < 0.4 * Math.max(...tones) && tones.filter((x) => x > 0.7 * Math.max(...tones)).length > 0.8 * tones.length)
   ok('desenho: uma pálpebra por olho e 52 movimentos' + tag, toon.names.length === 52 && lids.length === 2, toon.parts.map((m) => m.name))
   // A pintura original tem de chegar ao globo: azul no meio da íris, preto na pupila, branco fora dela.
   const seen = (part: string, r: number): number[] => {

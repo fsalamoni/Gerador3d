@@ -23,7 +23,7 @@ export interface PaintedEye {
 type Rgb = [number, number, number]
 
 /** sRGB 0–255 → CIE Lab (D65). */
-function lab([r, g, b]: Rgb): Rgb {
+export function lab([r, g, b]: Rgb): Rgb {
   const lin = (x: number) => { x /= 255; return x > 0.04045 ? ((x + 0.055) / 1.055) ** 2.4 : x / 12.92 }
   const [R, G, B] = [lin(r), lin(g), lin(b)]
   const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116)
@@ -32,7 +32,7 @@ function lab([r, g, b]: Rgb): Rgb {
   const z = f((0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883)
   return [116 * y - 16, 500 * (x - y), 200 * (y - z)]
 }
-const gapOf = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+export const gapOf = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1]
 const medianRgb = (a: Rgb[]): Rgb => [0, 1, 2].map((k) => median(a.map((c) => c[k]))) as Rgb
 
