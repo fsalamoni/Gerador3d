@@ -2,6 +2,30 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.8 — 2026-12-25 (foto das costas por cima da pintura)
+
+- **O campo "Costas" da tela de gerar passa a valer na pintura.** Antes só servia ao modelo
+  multi-imagem; as costas do personagem eram sempre inventadas. Agora a foto das costas passa pela
+  mesma cadeia da frontal (`_projetar_foto(extras=...)`: câmera na volta toda com `_camera_extra`,
+  encaixe, travas de peça vizinha e de traço dobrado), tem a luz levada à da foto principal
+  (`_mesma_luz`) e a pintura em volta levada ao tom dela (`_emendar`). Onde duas fotos veem o mesmo
+  ponto fica a que o vê mais de frente, e a principal ganha os empates. Na dúvida do ângulo, a
+  extra não entra. A tela manda `imageSides` junto das imagens; sem ele nada muda.
+- Medido na placa do dono: em 20 modelos a foto das costas entrou em 19 (a recusada ficou em dúvida
+  entre frente e costas) e o erro de cor das costas caiu de 58% a 86%; a frente não piorou e
+  nenhuma foto caiu no lado errado. De ponta a ponta pelo servidor: 67 s contra 56 a 59 s, mesmo
+  pico de memória de vídeo (13,9 GB).
+- **Não passou em tudo.** Fotos de lado quase nunca encaixam (3 de 26), porque a forma nasce só da
+  foto da frente: os campos de lado continuam valendo só no modelo multi-imagem. Com foto de outra
+  luz e 12 graus torta, 5 de 6 melhoraram e um piorou (dragão, erro de cor 5,2 para 6,9: a luz da
+  foto vai junto). Em 4 de 14 conjuntos ilustrados a vista de lado ficou um pouco pior, porque a
+  cor das costas avança até ali. Sobra às vezes uma emenda suave (gorro branco). O que estiver na
+  foto vai para o modelo, inclusive assinatura e marca d'água. A tela ainda não diz se a foto foi
+  usada ou recusada (só o registro, na linha `[cor]`). A regra do ângulo redondo e `_emendar` só
+  foram medidas na placa, sem teste automático.
+- Defeito antigo, não corrigido aqui: no modelo multi-imagem as vistas são nomeadas pela posição
+  depois de tirar os campos vazios (lado sem costas entra como costas).
+
 ## 0.7.7 — 2026-12-25 (corrige o ângulo errado da 0.7.6 e os traços repetidos)
 
 - **Defeito da 0.7.6: ângulo da foto escolhido só pelo contorno.** De lado, um bicho a 40 e a -40
