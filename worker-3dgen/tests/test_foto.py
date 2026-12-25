@@ -124,17 +124,26 @@ def fotografar(camera):
 
 
 backends._achar_camera = lambda *a: [((-30, 0, 0), .95), ((30, 0, 0), .94)]
-for certa, foi in (((0, 0, 0), (0, 0, 0)), ((30, 0, 0), (30, 0, 0)), ((-30, 0, 0), (-30, 0, 0)), ((90, 0, 0), (0, 0, 0))):
+for certa, foi in (((0, 0, 0), (0, 0, 0)), ((30, 0, 0), (30, 0, 0)), ((-30, 0, 0), (-30, 0, 0)), ((90, 0, 0), None)):
     achada = backends._escolher_camera(fotografar(certa), torch.tensor(manchas), redondo)
     assert achada == foi, (certa, achada)
-# Foto parecida só em parte (acordo de uns 0,37): gira se ganha longe da frente, e não se empata com ela.
+# Foto parecida só em parte (acordo de uns 0,37): gira se ganha longe da frente; se empata, fica de fora.
 certa, frente, outra = (fotografar((g, 0, 0)) for g in (30, 0, 90))
 fraca, empate = certa.copy(), certa.copy()
 fraca[..., :3] = certa[..., :3] * .275 + outra[..., :3] * .725
 empate[..., :3] = (certa[..., :3] + frente[..., :3]) * .225 + outra[..., :3] * .55
-for duvidosa, foi in ((fraca, (30, 0, 0)), (empate, (0, 0, 0))):
+for duvidosa, foi in ((fraca, (30, 0, 0)), (empate, None)):
     achada = backends._escolher_camera(duvidosa, torch.tensor(manchas), redondo)
     assert achada == foi, achada
+# A silhueta não indica giro nenhum (busto): de frente só se o desenho concordar. Um giro pequeno que o
+# desenho confirme serve; num grande a foto fica de fora, senão o bico da águia saía duas vezes.
+backends._achar_camera = lambda *a: []
+for certa, foi in ((0, 0), (15, 15), (-15, -15), (45, None), (-45, None)):
+    achada = backends._escolher_camera(fotografar((certa, 0, 0)), torch.tensor(manchas), redondo)
+    assert (achada and achada[0]) == foi, (certa, achada)
+de_lado = Image.fromarray((fotografar((45, 0, 0)) * 255).round().astype("uint8"), "RGBA")
+igual, aviso = backends._projetar_foto(redondo, torch.tensor(manchas), de_lado)
+assert torch.equal(igual, torch.tensor(manchas)) and "em dúvida" in aviso, aviso
 backends._achar_camera = achar
 
 # Foto extra das costas: cai nas costas e não mexe na frente. Sem extras, o resultado é o mesmo de antes.

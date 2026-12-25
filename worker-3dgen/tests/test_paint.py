@@ -110,18 +110,20 @@ def fake_Trimesh(verts, faces):  # como o de verdade: sem textura, junta os pont
     return m
 tri.Trimesh = fake_Trimesh
 sys.modules["trimesh"] = tri
-pedidos, recebidos = [], []
+pedidos, recebidos, limpas = [], [], []
 def fake_simplify(points, triangles, target_reduction=None, target_count=None, agg=7, **k):
     pedidos.append((target_count, agg))
     recebidos.append(points)
     return points, triangles[:target_count]
 pesada = FakeMesh("pesada")
 pesada.vertices, pesada.faces = [0, 0], [0] * 50  # o mesmo ponto duas vezes: uma costura
-with mock.patch.dict(sys.modules, {"fast_simplification": types.SimpleNamespace(simplify=fake_simplify)}):
+with mock.patch.dict(sys.modules, {"fast_simplification": types.SimpleNamespace(simplify=fake_simplify)}), \
+        mock.patch.object(backends, "_sem_dobras", lambda v, f: limpas.append(1) or (v, f)):
     backends.paint_texture(pesada, "ref.png", {"textureFaces": 20}, None, cache_key="t1b")
     check("redução: pinta a malha com as faces pedidas", rec["v2_call"][0] == "reduzida:20")
     check("redução: cuidadosa (agg=3), não o padrão apressado", pedidos == [(20, 3)])
     check("redução: solda as costuras antes, para não rachar", recebidos == [[0]])
+    check("redução: tira as faces dobradas depois", limpas == [1])
     backends.paint_texture(pesada, "ref.png", {"textureFaces": 50}, None, cache_key="t1b")
     check("redução: malha que já cabe não é tocada", len(pedidos) == 1 and rec["v2_call"][0] == "pesada")
 

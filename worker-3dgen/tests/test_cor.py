@@ -17,6 +17,39 @@ mesh = trimesh.util.concatenate([grande, solto])
 backends._tirar_soltos(mesh)
 assert len(mesh.faces) == len(grande.faces), len(mesh.faces)
 
+# Os furos que a limpeza abre são fechados, um centro por furo, com as faces viradas para fora.
+furada = grande.copy()
+perto = np.linalg.norm(furada.triangles_center - furada.vertices[0], axis=1) < .3
+furada.update_faces(~perto & (np.arange(len(furada.faces)) != 700))
+assert not furada.is_watertight
+backends._tapar_furos(furada)
+assert furada.is_watertight and furada.is_winding_consistent and len(furada.vertices) == len(grande.vertices) + 2
+assert abs(furada.volume / grande.volume - 1) < .02, furada.volume
+antes = len(grande.faces)
+backends._tapar_furos(grande)
+assert len(grande.faces) == antes
+sem_solda = trimesh.Trimesh(grande.triangles.reshape(-1, 3), np.arange(3 * antes).reshape(-1, 3), process=False)
+backends._tapar_furos(sem_solda)
+assert len(sem_solda.faces) == antes
+
+# Depois da redução: uma dobra (dois triângulos colados) e duas peças que se tocam numa aresta.
+a, b = trimesh.creation.box(), trimesh.creation.box()
+b.apply_translation((1, 1, 0))
+toca = trimesh.util.concatenate([a, b])
+toca.merge_vertices()
+f = np.vstack([toca.faces, [[0, 1, 2], [2, 1, 0]]])
+
+
+def por_aresta(faces):
+    return np.unique(np.sort(np.asarray(faces)[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1), axis=0, return_counts=True)[1]
+
+
+assert por_aresta(f).max() == 4
+v, f = backends._sem_dobras(toca.vertices, f)
+assert (por_aresta(f) == 2).all(), por_aresta(f)
+v, f = backends._sem_dobras(grande.vertices, grande.faces)
+assert np.array_equal(f, grande.faces) and np.array_equal(v, grande.vertices)  # malha limpa não muda
+
 # Roupa escura que o "delight" leva a preto volta à cor da foto; a pele não clareia.
 foto = np.zeros((128, 128, 4), "uint8")
 foto[..., 3] = 255
