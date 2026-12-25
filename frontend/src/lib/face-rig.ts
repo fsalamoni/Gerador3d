@@ -358,6 +358,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const within = (x: number, k: number) => Math.min(1.5 * S[k], Math.max(0.2 * S[k], x))
   const M: V3 = [within(span(48, 54, 0), 0), within(span(51, 8, 1), 1), 0]
   M[2] = (M[0] + M[1]) / 2
+  /** Boca bem mais larga que a humana (focinho de macaco): os cantos caem na lateral íngreme do rosto. */
+  const broad = M[0] > 1.3 * S[0]
   const noseY = tp(L68[33])[1]
   const carry = (i: number, d: ArrayLike<number>, k: number, gain: number, out: Float32Array, at: number, mouth = false) => {
     const t = mouth ? 0 : smooth((T[i * 3 + 1] - origin[1] - noseY) / 2.5)
@@ -452,7 +454,13 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const s = along(seam, x)
       return x > xL && x < xR && Math.abs(y - s[1]) < 1.6 && z > s[2] - 6 && z < depth.at(x, y) - 0.3
     }
+    // Na ponta da boca larga não há lábio dobrado: o que parece estar atrás é a lateral do focinho.
+    const atCorner = (...vs: number[]) => {
+      const x = vs.reduce((sum, v) => sum + P[v * 3], 0) / vs.length
+      return broad && Math.min(x - xL, xR - x) < 0.1 * (xR - xL)
+    }
     edit.removeTriangles((a, b, c) => {
+      if (atCorner(a, b, c)) return false
       if (buried(a) && buried(b) && buried(c)) return true
       // Lábio que dobra para dentro: fica a parte da frente, sai a que entra na boca.
       const [x, y, z] = [0, 1, 2].map((k) => (P[a * 3 + k] + P[b * 3 + k] + P[c * 3 + k]) / 3)
@@ -488,6 +496,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const front = new DepthMap(P, edit.tri, xL - 0.5, Math.min(...seamY) - 1.2, 240,
       Math.min(2000, Math.ceil((Math.max(...seamY) - Math.min(...seamY) + 2.4) / cell) + 1), cell)
     edit.removeTriangles((a, b, c) => {
+      if (atCorner(a, b, c)) return false
       const [x, y, z] = [0, 1, 2].map((k) => (P[a * 3 + k] + P[b * 3 + k] + P[c * 3 + k]) / 3)
       if (!(x > xL && x < xR && Math.abs(y - along(seam, x)[1]) < 0.9 && z > along(seam, x)[2] - 2)) return false
       // A parede do vinco é íngreme: dentro de uma célula do mapa ela já fica "atrás" de si
@@ -835,7 +844,11 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const [, y] = along(line, x)
       const zs = Array.from({ length: steps + 1 }, (_, j) => fine.at(x, y - reach + j * step))
       const top = Math.max(...zs)
-      cost.push(zs.map((z, j) => (Number.isFinite(z) ? Math.max(-0.6, z - top) : 0) + 0.8 * (j * step - reach) ** 2))
+      // No focinho o queixo recua, e o mais fundo seria sempre mais embaixo: vale o vinco, com pele à frente dos dois lados.
+      const W = Math.round(0.3 / step)
+      const column = broad ? Array.from({ length: steps + 1 + 2 * W }, (_, j) => fine.at(x, y - reach + (j - W) * step)) : []
+      const ahead = (j: number) => (broad ? Math.min(Math.max(...column.slice(j, j + W)), Math.max(...column.slice(j + W + 1, j + 2 * W + 1))) : top)
+      cost.push(zs.map((z, j) => (Number.isFinite(z) ? Math.max(-0.6, Math.min(0, z - ahead(j))) : 0) + 0.8 * (j * step - reach) ** 2))
       prev.push([])
       if (!i) continue
       for (let j = 0; j <= steps; j++) {
@@ -853,6 +866,11 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const x = a + ((b - a) * i) / N
       out.unshift([x, along(line, x)[1], j * step - reach])
       if (i) j = prev[i][j]
+    }
+    // Na ponta o vinco se perde na lateral do focinho: segue reto do último trecho firme até o canto marcado.
+    if (broad) for (const [from, corner] of [[Math.round(0.15 * N), here(lm.mouthLeft)], [Math.round(0.85 * N), here(lm.mouthRight)]] as const) {
+      const [x, y] = [out[from][0], out[from][1] + out[from][2]]
+      for (const p of out) if ((p[0] - x) * (corner[0] - x) > 0) p[2] = y + ((corner[1] - y) * (p[0] - x)) / (corner[0] - x) - p[1]
     }
     return out.map((p, i) => [p[0], p[1], mid(out[Math.max(0, i - 1)], p, out[Math.min(N, i + 1)])[2]])
   }
@@ -1535,6 +1553,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         spots.set(i, spot)
       }
     }
+    // Em boca larga o lábio de cima desce mais que o humano e esconderia os dentes com a boca aberta.
+    if (broad) for (const i of new Set([...verts.get('teeth')!, ...verts.get('gums')!])) if (raw(i)[1] > tpl.seam[12][1]) spots.get(i)![1] -= 0.5
     if (o.fangs) {
       for (const c of tpl.canines) {
         const [ys, cx, cz] = [c.map((i) => spots.get(i)![1]), ...[0, 2].map((k) => mid(...c.map((i) => spots.get(i)!))[k])] as [number[], number, number]
@@ -1697,10 +1717,11 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         // As duas últimas fileiras são o traço dos cílios, que afina para os cantos.
         const lashes = dir > 0 ? Math.min(0.3 * Math.abs(to - a), 0.12 * R * Math.sqrt(Math.sin((Math.PI * k) / COLS))) : 0
         const y = j > ROWS - 2 ? to + (ROWS - j) * lashes : j ? a + ((to + 1.02 * lashes - a) * (j - 1)) / (ROWS - 3) : from
-        const [z0, z1] = [front(x, from), front(x, y) + (dir > 0 ? 0.03 : 0.01) * R]
+        const [z0, z1] = [front(x, a), front(x, y) + (dir > 0 ? 0.03 : 0.01) * R]
         lift.push(over(x, y))
-        pos.push(x, from, z0)
-        move.push(0, y - from, z1 - z0)
+        // Parte da beira do olho: a folha só anda sobre ele, e só a franja se espalha sobre a pele.
+        pos.push(x, a, z0)
+        move.push(0, y - a, z1 - z0)
         if (j && k) {
           const q = base + j * (COLS + 1) + k
           const [p, l, d] = [q - COLS - 1, q - 1, q - COLS - 2]
@@ -1720,6 +1741,21 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         pos[(base + i) * 3 + 2] += start
         move[(base + i) * 3 + 2] += Math.max(up, i < 2 * W ? start : 0) - start
       })
+      // No meio do caminho o ponto anda em reta e cortaria o relevo da pele: a partida, uma linha sem área,
+      // sobe o que falta. A de baixo anda pouco, e levantada viraria um filete solto.
+      if (dir < 0) continue
+      let rise: number[] = Array(W).fill(0)
+      soft.forEach((_, i) => {
+        const q = (base + i) * 3
+        for (const t of [0.15, 0.3, 0.45, 0.6, 0.75]) {
+          const [x, y, z] = [pos[q], pos[q + 1] + move[q + 1] * t, pos[q + 2] + move[q + 2] * t]
+          const lack = over(x, y) && front(x, y) + over(x, y) - z
+          rise[i % W] = Math.max(rise[i % W], Math.min(0.4 * R, lack / (1 - t)))
+        }
+      })
+      rise = rise.map((_, k) => Math.max(...rise.slice(Math.max(0, k - 1), k + 2)))
+      for (let pass = 0; pass < 2; pass++) rise = rise.map((w, k) => ((rise[k - 1] ?? w) + w + (rise[k + 1] ?? w)) / 3)
+      soft.forEach((_, i) => { pos[(base + i) * 3 + 2] += rise[i % W]; move[(base + i) * 3 + 2] -= rise[i % W] })
     }
     let sink = 0
     for (let i = 0; i < pos.length; i += 3) for (const t of [0.15, 0.3, 0.5, 0.7, 0.85]) {

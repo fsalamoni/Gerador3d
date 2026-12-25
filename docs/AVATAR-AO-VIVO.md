@@ -695,10 +695,17 @@ Medido na mesma noite, ainda sem correção:
   - *Par de olhos*: em 51 modelos, manchas de onça e placas de casco de tartaruga passavam por rosto. Agora o par tem
     de ter a mesma pele em volta (certos: diferença até 6; errados: 10 a 33) e um espelhar o outro (0,65 ou mais; até 0,32).
   - *Boca sob o bigode* (Noel): segundo corte, só para o que é bem escuro; os cantos ficam nivelados com os olhos.
-  - *Testado e descartado*: levar os cantos da boca até o fim da linha pintada (macaco, palhaço). O ponto ficava certo,
-    mas a boca do macaco rasgava nos cantos e perdia os dentes. Só vale refazer junto com o corte da boca.
-  - Limites: águia (busto) e onça não são reconhecidas e pedem os pontos à mão; na águia de corpo inteiro a boca cai no
-    pescoço; a pálpebra a meio caminho ainda mostra dentinhos na beira; a página da mesa não foi aberta.
+  - *Boca larga* (macaco): os cantos vão até o fim da linha pintada (`mouthEnd`). O corte mudou só para boca com
+    mais de 1,3 vez a largura humana encaixada: nada é apagado nos 10% de cada ponta (era o rasgo), o corte segue o
+    vinco com pele à frente dos dois lados (no focinho o queixo recua) e os dentes de cima descem meio centímetro da
+    referência. Na boca que já vem aberta (palhaço) só os cantos mudam.
+  - *Pálpebra a meio caminho*: a folha parte da beira do olho, não da pele, e a de cima parte mais alta onde a reta
+    do morph entraria na pele. Escondida na pele em 0,3 / 0,5 / 0,7: era 29 a 42% / 16 a 25% / 8 a 18%; ficou até 3,5 / 5 / 6,4%
+    (5 desenhos, de frente). Levantar também a de baixo foi testado e descartado: virava um filete solto sob o olho.
+  - Limites: águia (busto) e onça não são reconhecidas e pedem os pontos à mão. Onça: um dos olhos foi pintado como
+    manchas, não há par. Águia: aceitar olhos mais afastados acha o par sem falso positivo nos 51 modelos, mas a boca cai
+    no peito, porque o bico não se destaca como lábio; com os pontos à mão, a pálpebra sai cinza e o pescoço estica.
+    Na águia de corpo inteiro a boca cai no pescoço. A página da mesa não foi aberta.
 
 ## Pronto para entregar
 

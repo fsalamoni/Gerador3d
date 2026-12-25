@@ -170,3 +170,53 @@ function paintedMouth(view: View, [a, b]: [PaintedEye, PaintedEye]): PaintedFace
     return best && best.list
   }
 }
+
+/**
+ * Até onde a linha da boca segue além de um canto. O detector é de gente: em boca larga (macaco,
+ * palhaço) ele para no meio da linha. Segue o traço mais escuro que a pele de cima e de baixo,
+ * enquanto sobe: a que desce é barba ou ruga, e a reta costuma ser sombra. Em pixels, y para baixo;
+ * `eye` = distância entre os olhos. Devolve o próprio canto quando não há o que seguir.
+ */
+export function mouthEnd(view: View, corner: P2, other: P2, along: P2, eye: number): P2 {
+  const side = Math.sign((corner[0] - other[0]) * along[0] + (corner[1] - other[1]) * along[1])
+  const at = (u: number, v: number): P2 => [corner[0] + eye * (side * u * along[0] - v * along[1]), corner[1] + eye * (side * u * along[1] + v * along[0])]
+  const light = (u: number, v: number) => {
+    const [x, y] = at(u, v).map(Math.round)
+    let [sum, n] = [0, 0]
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const c = view(x + a, y + b)
+      if (c) { sum += lab(c)[0]; n++ }
+    }
+    return n ? sum / n : 100
+  }
+  /** O ponto mais marcado da linha nesta coluna, perto de `v`: [altura, quanto é mais escuro que os dois lados]. */
+  const line = (u: number, v: number, reach: number): [number, number] => {
+    const column = Array.from({ length: Math.round((2 * (reach + 0.12)) / 0.01) + 1 }, (_, i) => light(u, v - reach - 0.12 + i * 0.01))
+    let best: [number, number] = [v, -1]
+    for (let i = 12; i < column.length - 12; i++) {
+      const deep = Math.min(Math.max(...column.slice(i - 12, i - 2)), Math.max(...column.slice(i + 3, i + 13))) - column[i]
+      if (deep > best[1]) best = [v - reach - 0.12 + i * 0.01, deep]
+    }
+    return best
+  }
+  const step = 0.02
+  let [v] = line(-0.3, 0, 0.15)
+  const inside: number[] = []
+  let u = -0.3
+  for (; u < 0; u += step) {
+    const [w, deep] = line(u, v, 0.03)
+    v = w
+    inside.push(deep)
+  }
+  const need = Math.max(12, 0.4 * inside.sort((a, b) => a - b)[inside.length >> 1])
+  let [end, top, gap] = [[0, 0], Infinity, 0]
+  for (u = 0; u < 0.5 && gap < 3; u += step) {
+    const [w, deep] = line(u, v, 0.03)
+    v = w
+    top = Math.min(top, v)
+    if (v > top + 0.02) break
+    gap = deep < need ? gap + 1 : 0
+    if (!gap) end = [u, v]
+  }
+  return end[1] > -0.06 ? corner : at(end[0], end[1])
+}
