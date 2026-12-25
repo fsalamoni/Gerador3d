@@ -137,6 +137,48 @@ for duvidosa, foi in ((fraca, (30, 0, 0)), (empate, (0, 0, 0))):
     assert achada == foi, achada
 backends._achar_camera = achar
 
+# Foto extra das costas: cai nas costas e não mexe na frente. Sem extras, o resultado é o mesmo de antes.
+def imagem(camera, cor=1.):
+    f = fotografar(camera)
+    return Image.fromarray((np.dstack([f[..., :3] * cor, f[..., 3]]) * 255).round().astype("uint8"), "RGBA")
+
+
+verdade, borrada = torch.tensor(manchas), torch.tensor(cv2.GaussianBlur(manchas, (0, 0), 3))
+so_frente = backends._projetar_foto(redondo, borrada.clone(), imagem((0, 0, 0)))[0]
+assert torch.equal(backends._projetar_foto(redondo, borrada.clone(), imagem((0, 0, 0)), extras=[])[0], so_frente)
+fundura = redondo.uv_feature_map(redondo.vtx_pos)[..., 1]
+e_frente, e_costas = fundura > .1, fundura < -.1
+
+
+def erro(textura, onde):
+    return float((textura - verdade).abs()[onde].mean())
+
+
+com, aviso = backends._projetar_foto(redondo, borrada.clone(), imagem((0, 0, 0)), extras=[(imagem((180, 0, 0)), "back")])
+print(aviso, "costas", erro(so_frente, e_costas), "->", erro(com, e_costas), "frente", erro(so_frente, e_frente), "->", erro(com, e_frente))
+assert erro(com, e_costas) < .6 * erro(so_frente, e_costas) and erro(com, e_frente) < 1.1 * erro(so_frente, e_frente)
+# Silhueta que não bate, ou desenho que não é o deste modelo num lado: a extra fica de fora.
+ruido_lado = np.asarray(imagem((90, 0, 0))).copy()
+ruido_lado[..., :3] = ruido_lado[::-1, ::-1, :3]
+for ruim, lado in ((elipse(280, 60), "back"), (Image.fromarray(ruido_lado, "RGBA"), "right")):
+    igual, aviso = backends._projetar_foto(redondo, borrada.clone(), imagem((0, 0, 0)), extras=[(ruim, lado)])
+    print(aviso)
+    assert torch.equal(igual, so_frente) and aviso.count("não projetada") == 1, aviso
+# Foto repetida da frente, mais escura: a principal ganha os empates.
+igual, aviso = backends._projetar_foto(redondo, borrada.clone(), imagem((0, 0, 0)), extras=[(imagem((0, 0, 0), .7), None)])
+print(aviso, float((igual - so_frente).abs()[e_frente].mean()))
+assert float((igual - so_frente).abs()[e_frente].mean()) < .01, aviso
+# Do pedido até a pintura: só entra foto com lado dito, a frontal não se repete, arquivo ruim não derruba.
+backends._recortar, recortar = lambda im: im.convert("RGBA"), backends._recortar
+import tempfile
+with tempfile.TemporaryDirectory() as pasta:
+    caminhos = [os.path.join(pasta, f"{i}.png") for i in range(4)]
+    for c in caminhos[:3]:
+        foto.save(c)
+    assert backends._fotos_extras(caminhos, None) == []
+    assert [l for _, l in backends._fotos_extras(caminhos, ["front", "back", "x", "left"])] == ["back"]
+backends._recortar = recortar
+
 # Furinhos na transparência do recorte não podem abrir círculos sem foto em volta deles.
 furada = np.asarray(foto).copy()
 ys, xs = np.nonzero(furada[..., 3] == 255)

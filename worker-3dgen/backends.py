@@ -600,6 +600,7 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
                 if cuda_available() and hasattr(pipe, "to"):
                     pipe.to("cpu")
                     get_torch().cuda.empty_cache()
+            params = {**params, "fotosExtras": _fotos_extras(views, params.get("imageSides"))}
             mesh = _paint_isolated(mesh, cut, params, progress, cache_key + ":paint")
         except Exception as exc:  # noqa: BLE001
             print(f"[backends] cor indisponível ({exc}); exportando só a forma.", flush=True)
@@ -660,7 +661,8 @@ def _corrigir_pintura(pipe):
         if os.environ.get("HUNYUAN_PAINT_PHOTO", "1") == "0":
             return textura
         try:
-            textura, aviso = _projetar_foto(pipe.render, textura, guardada.get("foto"))
+            textura, aviso = _projetar_foto(pipe.render, textura, guardada.get("foto"),
+                                            extras=getattr(pipe, "fotos_extras", ()))
         except Exception as exc:  # noqa: BLE001 - a pintura já está pronta; a foto é um extra
             aviso = f"falha ao projetar a foto, fica a pintura: {exc}"
         print("[cor]", aviso, flush=True)
@@ -729,10 +731,33 @@ def _preencher_3d(render, textura, mascara):
     return torch.tensor(cor / 255).float().to(textura.device)
 
 
-def _projetar_foto(render, textura, foto, minimo=.85):
+def _projetar_foto(render, textura, foto, minimo=.85, extras=()):
+    """A foto principal por cima da pintura e, depois, as `extras`: pares (foto recortada, lado), com lado
+    "back", "left", "right" ou None (descobre sozinho). Cada extra só entra se o ângulo dela for claro.
+    Onde duas cobrem o mesmo ponto fica a que o vê mais de frente, e a anterior ganha os empates.
+    Devolve a textura e um texto do que fez."""
+    textura, aviso, coberto = _projetar_uma(render, textura, foto, minimo)
+    for i, (extra, lado) in enumerate(extras, 1):
+        if coberto is None:
+            coberto = _nada_coberto(textura)
+        try:
+            textura, outro, coberto = _projetar_uma(render, textura, extra, minimo, coberto, lado)
+        except Exception as exc:  # noqa: BLE001 - uma extra ruim não pode custar as outras
+            outro = f"falha: {exc}"
+        aviso += f"; extra {i} ({lado or 'sem lado'}): {outro}"
+    return textura, aviso
+
+
+def _nada_coberto(textura):
+    import numpy as np
+    return np.zeros((*textura.shape[:2], 2), "float32")
+
+
+def _projetar_uma(render, textura, foto, minimo, coberto=None, lado_foto=None):
     """Põe a FOTO, na resolução dela, por cima da pintura nos pontos vistos de frente. A pintura sai
-    a 512 px por vista: olhos, pele e tecido ficavam borrados e a cor desviava. Devolve a textura e
-    um texto do que fez.
+    a 512 px por vista: olhos, pele e tecido ficavam borrados e a cor desviava. Devolve a textura,
+    um texto do que fez e, por ponto do atlas, quanto a foto cobre e quão de frente ela o vê.
+    `coberto` é esse mapa das fotos anteriores: só vem quando esta é uma foto extra.
     Eixos do Hunyuan: câmera da frente em +y, imagem u = -x e v = +z, meia-largura 0,6. A foto nem
     sempre é de frente: _achar_camera gira a malha até a silhueta bater."""
     import cv2
@@ -740,20 +765,22 @@ def _projetar_foto(render, textura, foto, minimo=.85):
     import torch_rasterizer as tr
     torch = get_torch()
     if foto is None or foto.mode != "RGBA":
-        return textura, "foto sem recorte: não projetada"
+        return textura, "foto sem recorte: não projetada", coberto
     foto = np.asarray(foto).astype("float32") / 255
-    camera = _escolher_camera(foto, textura, render)
+    camera = _escolher_camera(foto, textura, render) if coberto is None else _camera_extra(foto, textura, render, lado_foto)
+    if camera is None:
+        return textura, "ângulo em dúvida: foto não projetada", coberto
     pos, tri, n = _olhar(render.vtx_pos, *camera), render.pos_idx.long(), 2048
     clip = torch.stack([-pos[:, 0] / .6, pos[:, 2] / .6, -pos[:, 1] / 2, torch.ones_like(pos[:, 0])], 1)
     faces, bari = tr.rasterize_image(clip, render.pos_idx, None, n, n)
     malha = (faces > 0).cpu().numpy()
     if not malha.any() or not (foto[..., 3] > .5).any():
-        return textura, "silhueta vazia: não projetada"
+        return textura, "silhueta vazia: não projetada", coberto
     prof = tr.interpolate(pos[None, :, 1:2].contiguous(), faces, bari, render.pos_idx)[0, ..., 0].cpu().numpy()
     prof[~malha] = -9
     encaixe, iou = _encaixar_foto(foto[..., 3], malha)
     if iou < minimo:
-        return textura, f"silhuetas não batem (IoU {iou:.2f}): foto não projetada"
+        return textura, f"silhuetas não batem (IoU {iou:.2f}): foto não projetada", coberto
 
     # Foto no quadro do render; cor premultiplicada para o fundo não vazar no contorno.
     quadro = np.dstack([foto[..., :3] * foto[..., 3:], foto[..., 3]])
@@ -771,6 +798,8 @@ def _projetar_foto(render, textura, foto, minimo=.85):
     if lado == 2048 and max(foto.shape[:2]) >= 1400:
         lado = 4096
         tex = cv2.resize(tex, (lado, lado), interpolation=cv2.INTER_CUBIC).clip(0, 1)
+    if coberto is not None and len(coberto) != lado:
+        coberto = cv2.resize(coberto, (lado, lado), interpolation=cv2.INTER_LINEAR)
     # O atlas duplica vértices nas costuras: soma as normais por posição, senão quebram ali.
     junta = torch.unique((pos * 1e5).round().long(), dim=0, return_inverse=True)[1]
     canto = pos[tri]
@@ -803,6 +832,8 @@ def _projetar_foto(render, textura, foto, minimo=.85):
     uv = tr.interpolate(render.vtx_uv[None].contiguous(), faces, bari, render.uv_idx)[0].cpu().numpy() * (lado - 1)
     frente = cv2.remap(tex, uv[..., 0].astype("float32"), uv[..., 1].astype("float32"), cv2.INTER_LINEAR)
     fluxo = _fluxo_foto(frente, cor, malha & (alfa > .5))
+    if coberto is not None and abs(camera[0]) > 150:
+        fluxo[:] = 0  # nas costas a pintura é inventada: não há traço dela a seguir
     u0, v0 = u, v
     desvio = _amostrar(fluxo, u * 512 / n, v * 512 / n) * (n / 512)
     u, v = u + desvio[:, 0], v + desvio[:, 1]
@@ -810,20 +841,74 @@ def _projetar_foto(render, textura, foto, minimo=.85):
 
     nova = _amostrar(cor, u, v)
     base = tex[tem]
+    if coberto is not None:
+        antes, chave = coberto[tem].T
+        nova = _mesma_luz(nova, base, np.minimum(peso, antes) > .6)
+        ganha = np.clip((peso * cosseno - chave) / .25, 0, 1)
+        peso = peso * ganha * ganha * (3 - 2 * ganha)
     if (peso > .5).sum() > 500:
-        base = _igualar_cor(base, nova, peso, p, pos.device)
+        if coberto is None:
+            base = _igualar_cor(base, nova, peso, p, pos.device)
         tex[tem] = base
         peso = peso * (1 - _amostrar(_foto_de_outra_peca(tex, uv, cor, fluxo, prof, malha), u0, v0)[:, 0])
         onde = np.zeros((lado, lado), "float32")
         onde[tem] = peso
         peso = peso * (1 - _amostrar(_traco_dobrado(tex, onde, uv, cor, fluxo, malha), u0, v0)[:, 0])
+    if coberto is not None:
+        base = _emendar(base, nova, peso, antes, p)
     tex[tem] = base + peso[:, None] * (nova - base)
+    if coberto is None:
+        coberto = np.zeros((lado, lado, 2), "float32")
+    antes, chave = coberto[tem].T
+    coberto[tem] = np.stack([1 - (1 - antes) * (1 - peso), np.maximum(chave, peso * cosseno)], 1)
     # Fora das ilhas do atlas: cor do ponto válido mais próximo, para o mipmap não puxar cor errada.
     from scipy.ndimage import distance_transform_edt
     i, j = distance_transform_edt(~tem, return_distances=False, return_indices=True)
     tex = tex[i, j].clip(0, 1)
     render.texture_size = (lado, lado)  # o set_texture do Hunyuan reduz para este tamanho
-    return torch.tensor(tex).float().to(textura.device), f"foto projetada (IoU {iou:.2f}, textura {lado})"
+    return torch.tensor(tex).float().to(textura.device), f"foto projetada (IoU {iou:.2f}, textura {lado})", coberto
+
+
+def _mesma_luz(nova, base, ambas):
+    """A luz muda de uma foto para a outra: leva a extra à cor da anterior por UM desvio só, a mediana
+    dos pontos que as duas veem. Por região, uma foto mal encaixada tingia a seguinte (o urso)."""
+    import cv2
+    import numpy as np
+    if ambas.sum() < 500:
+        return nova
+    a, b = (cv2.cvtColor(x.reshape(-1, 1, 3).clip(0, 1).astype("float32"), cv2.COLOR_RGB2LAB)[:, 0] for x in (nova, base))
+    a = a + np.median((b - a)[ambas], axis=0).clip(-12, 12)
+    a[:, 0] = a[:, 0].clip(0, 100)
+    return cv2.cvtColor(a.reshape(-1, 1, 3).astype("float32"), cv2.COLOR_LAB2RGB)[:, 0].clip(0, 1)
+
+
+def _emendar(base, nova, peso, antes, p, alcance=.12):
+    """Leva a pintura em volta da foto extra ao tom dela, cada vez menos até `alcance`: sem isso a luz da
+    foto terminava numa borda visível. Só valem vizinhos perto E de cor parecida, para o macacão não tingir
+    a orelha. Onde a foto anterior já cobre, não mexe."""
+    import cv2
+    import numpy as np
+    from scipy.spatial import cKDTree
+    beira = np.flatnonzero((peso > .3) & (antes < .5))
+    if len(beira) < 500:
+        return base
+    beira = np.random.default_rng(0).choice(beira, min(len(beira), 40000), replace=False)
+    a, b = (cv2.cvtColor(x.reshape(-1, 1, 3).clip(0, 1).astype("float32"), cv2.COLOR_RGB2LAB)[:, 0] for x in (base, nova[beira]))
+    muda = np.flatnonzero((peso < .98) & (antes < .98))
+    # Milhões de pontos do atlas, poucas posições e cores: calcula por célula de 0,01. 25 de cor = 0,1.
+    x = np.hstack([p, a / 250])
+    celula = (x[muda] / .01).round().astype("int64")
+    _, um, volta = np.unique((celula + 128) @ (256 ** np.arange(6)), return_index=True, return_inverse=True)
+    dist, i = cKDTree(x[beira]).query(celula[um] * .01, k=64, distance_upper_bound=alcance, workers=-1)
+    vale = np.isfinite(dist)
+    dif = np.vstack([b - a[beira], np.zeros((1, 3), "float32")])[i]
+    media = (dif * vale[..., None]).sum(1) / np.maximum(vale.sum(1), 1)[:, None]
+    forca = np.clip(1 - np.where(vale[:, 0], dist[:, 0], alcance) / alcance, 0, 1) ** 2
+    a[muda] += ((media.clip(-20, 20) * forca[:, None])[volta.reshape(-1)] * (1 - antes[muda, None])).astype("float32")
+    a[:, 0] = a[:, 0].clip(0, 100)
+    base = base.copy()
+    base[muda] = cv2.cvtColor(a[muda].reshape(-1, 1, 3), cv2.COLOR_LAB2RGB)[:, 0].clip(0, 1)
+    return base
 
 
 def _foto_de_outra_peca(tex, uv, cor, fluxo, prof, malha):
@@ -958,12 +1043,8 @@ def _achar_camera(alfa, render, ganho=.03):
     return sorted(achadas.items(), key=lambda c: -c[1])
 
 
-def _escolher_camera(foto, textura, render):
-    """Entre as câmeras de _achar_camera, a que faz o desenho da pintura concordar com a foto; se
-    nenhuma faz, de frente. A silhueta sozinha engana: girava 22 graus uma vaca que estava de frente
-    (acordo 0,25 contra 0,77) e um tigre para o lado contrário (-0,01 contra 0,83; ganhou um segundo
-    rosto no pescoço). Em 36 fotos, o ângulo errado chegou a 0,24 e o certo ficou de 0,57 para cima,
-    menos uma galinha (0,40): nota baixa só vale se também ganha com folga do acordo de frente."""
+def _acordo(foto, textura, render):
+    """Função câmera -> correlação (-1 a 1) entre o desenho da pintura e o da foto, vistos dali."""
     import cv2
     import numpy as np
     import torch_rasterizer as tr
@@ -998,6 +1079,72 @@ def _escolher_camera(foto, textura, render):
             return .5  # sem desenho para comparar, vale a silhueta
         return float((a * b).mean() / (a.std() * b.std()))
 
+    return acordo
+
+
+def _camera_extra(foto, textura, render, lado=None, folga=.1):
+    """Câmera de uma foto extra, na volta toda, ou None na dúvida. Vale a soma de silhueta e desenho.
+    Frente e costas têm quase a mesma silhueta, e os dois lados também: sem `lado`, a melhor câmera
+    precisa ganhar com `folga` da melhor de outro lado (mais de 60 graus dali); com `lado`, só não pode
+    perder por `folga`. De lado a malha é um palpite (a forma vem da frente) e o desenho tem de
+    concordar; as costas têm o contorno da frente e dispensam isso, porque lá a pintura é que inventa."""
+    import torch_rasterizer as tr
+    import cv2
+    torch = get_torch()
+    alfa = foto[..., 3]
+    f = 256 / max(alfa.shape)
+    alfa, notas = cv2.resize(alfa, None, fx=f, fy=f, interpolation=cv2.INTER_AREA), {}
+    if not (alfa > .5).any():
+        return None
+
+    def longe(a, b):
+        return abs((a[0] - b[0] + 180) % 360 - 180)
+
+    def nota(c):
+        if c not in notas:
+            p = _olhar(render.vtx_pos, *c)
+            clip = torch.stack([-p[:, 0] / .6, p[:, 2] / .6, -p[:, 1] / 2, torch.ones_like(p[:, 0])], 1)
+            malha = (tr.rasterize_image(clip, render.pos_idx, None, 256, 256)[0] > 0).cpu().numpy()
+            notas[c] = _encaixar_foto(alfa, malha)[1] if malha.any() else 0.
+        return notas[c]
+
+    for g in range(-180, 180, 15):
+        for e in (0, 15):
+            nota((g, e, 0))
+    sementes = []
+    for c in sorted(notas, key=notas.get, reverse=True):
+        if len(sementes) < 5 and all(longe(c, s) > 40 for s in sementes):
+            sementes.append(c)
+    alvo = {"back": 180, "left": -90, "right": 90}.get(lado)
+    if alvo is not None:
+        sementes.append(max((c for c in notas if longe(c, (alvo,)) <= 30), key=notas.get))
+    acordo, achadas = _acordo(foto, textura, render), []
+    for c in dict.fromkeys(sementes):
+        a = acordo(c)
+        achadas.append((a + notas[c], c))
+    certas = achadas if alvo is None else [a for a in achadas if longe(a[1], (alvo,)) <= 45]
+    soma, camera = max(certas)
+    rival = max((a[0] for a in achadas if longe(a[1], camera) > 60), default=0)
+    if soma - rival < (folga if alvo is None else -folga):
+        return None
+    for passo in (7.5, 3.75):
+        camera = max(((camera[0] + g, camera[1] + e, d) for g in (-passo, 0, passo) for e in (-passo, 0, passo)
+                      for d in {camera[2], 0, 2.5}), key=nota)
+    # Quem fotografa as costas fica bem atrás, e a malha não é exata: com a foto reta, a silhueta
+    # preferia até 11 graus de giro por 0,044 (dragão). Abaixo de 0,05 vale o ângulo redondo.
+    redonda = (round(camera[0] / 90) * 90, 0, 0)
+    if longe(redonda, camera) <= 15 and nota(redonda) >= notas[camera] - .05:
+        camera = redonda
+    return camera if longe(camera, (180,)) <= 30 or acordo(camera) >= .6 else None
+
+
+def _escolher_camera(foto, textura, render):
+    """Entre as câmeras de _achar_camera, a que faz o desenho da pintura concordar com a foto; se
+    nenhuma faz, de frente. A silhueta sozinha engana: girava 22 graus uma vaca que estava de frente
+    (acordo 0,25 contra 0,77) e um tigre para o lado contrário (-0,01 contra 0,83; ganhou um segundo
+    rosto no pescoço). Em 36 fotos, o ângulo errado chegou a 0,24 e o certo ficou de 0,57 para cima,
+    menos uma galinha (0,40): nota baixa só vale se também ganha com folga do acordo de frente."""
+    acordo = _acordo(foto, textura, render)
     achadas = [(acordo(c), iou, c) for c, iou in _achar_camera(foto[..., 3], render)]
     if achadas:
         (nota, _, camera), frente = max(achadas, key=lambda a: a[0] + a[1]), acordo((0, 0, 0))
@@ -1181,6 +1328,21 @@ _PAINT_CHILD = (
     "progress=lambda p, m: print(m, flush=True))")
 
 
+def _fotos_extras(fotos, lados):
+    """[(foto recortada, lado)] das fotos além da frontal. `lados` (params["imageSides"]) acompanha
+    imagePaths, um por foto: "front", "back", "left" ou "right". Sem ele nada muda na pintura."""
+    from PIL import Image
+    extras = []
+    for foto, lado in list(zip(fotos, lados or []))[1:]:
+        if lado not in ("back", "left", "right"):
+            continue
+        try:
+            extras.append((_recortar(Image.open(foto)), lado))
+        except Exception as exc:  # noqa: BLE001 - sem a extra ainda há modelo
+            print(f"[cor] foto extra ({lado}) ignorada: {exc}", flush=True)
+    return extras
+
+
 def _paint_isolated(mesh, image, params, progress, cache_key):
     """Pinta a malha em OUTRO processo do Python. A cor do Hunyuan3D-2 exige diffusers e
     transformers mais novos que os travados para o TripoSR; eles ficam numa pasta à parte
@@ -1199,12 +1361,12 @@ def _paint_isolated(mesh, image, params, progress, cache_key):
     import trimesh
     tmp = Path(tempfile.mkdtemp(prefix="gr3d_cor_"))
     try:
-        return _paint_child(mesh, image, progress, tmp, trimesh, subprocess)
+        return _paint_child(mesh, image, progress, tmp, trimesh, subprocess, params.get("fotosExtras"))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def _paint_child(mesh, image, progress, tmp, trimesh, subprocess):
+def _paint_child(mesh, image, progress, tmp, trimesh, subprocess, extras=None):
     ref = tmp / "ref.png"
     if isinstance(image, (str, os.PathLike)):
         ref = Path(image)
@@ -1214,6 +1376,10 @@ def _paint_child(mesh, image, progress, tmp, trimesh, subprocess):
     if progress:
         progress(78, "pintando com as cores da imagem")
     env = dict(os.environ, GERADOR3D_WORKER=str(Path(__file__).resolve().parent))
+    env.pop("GERADOR3D_EXTRAS", None)
+    for i, (extra, lado) in enumerate(extras or []):
+        extra.save(tmp / f"extra{i}-{lado}.png")
+        env["GERADOR3D_EXTRAS"] = str(tmp)
     done = subprocess.run([sys.executable, "-c", _PAINT_CHILD, str(tmp / "in.glb"), str(ref),
                            str(tmp / "out.glb")], env=env, capture_output=True, text=True,
                           errors="replace")
@@ -1259,6 +1425,7 @@ def paint_texture(mesh, image_path, params=None, progress=None, cache_key="paint
         import trimesh
         verts, tris = fast_simplification.simplify(mesh.vertices, mesh.faces, target_count=faces)
         mesh = trimesh.Trimesh(verts, tris)
+    pipe.fotos_extras = params.get("fotosExtras") or ()
     return pipe(mesh, image=image_path)
 
 
@@ -1273,6 +1440,10 @@ def texture_mesh(mesh_path, image_path, out_path, progress=None, params=None):
         progress(20, "carregando malha")
     import trimesh
     mesh = trimesh.load(mesh_path, force="mesh")
+    pasta = os.environ.get("GERADOR3D_EXTRAS")  # posto por _paint_child, no processo da cor
+    achadas = sorted(Path(pasta).glob("extra*-*.png")) if pasta else ()
+    from PIL import Image
+    params = {**params, "fotosExtras": [(Image.open(p).convert("RGBA"), p.stem.split("-")[1]) for p in achadas]}
     mesh = _paint_isolated(mesh, image_path, params, progress, "paint")
     if progress:
         progress(90, "exportando GLB")
