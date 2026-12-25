@@ -1423,7 +1423,9 @@ def paint_texture(mesh, image_path, params=None, progress=None, cache_key="paint
         # com as bibliotecas de cor. A malha reduzida pode deixar de ser estanque.
         import fast_simplification
         import trimesh
-        verts, tris = fast_simplification.simplify(mesh.vertices, mesh.faces, target_count=faces)
+        # agg=3: o padrão (7) tem pressa e enruga pálpebras e lábios. Em 107 formas o erro das normais
+        # cai de 3,5 para 2,0 graus com as mesmas faces e o mesmo tempo; abaixo de 3 a meta não é atingida.
+        verts, tris = fast_simplification.simplify(mesh.vertices, mesh.faces, target_count=faces, agg=3)
         mesh = trimesh.Trimesh(verts, tris)
     pipe.fotos_extras = params.get("fotosExtras") or ()
     return pipe(mesh, image=image_path)

@@ -2,6 +2,22 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.10 — 2026-12-25 (pálpebras e lábios sem rugas da redução da malha)
+
+- **A redução da malha antes de pintar tinha pressa demais.** O `fast_simplification` reduzia para
+  40 mil faces com `agg=7` (o padrão) e enrugava pálpebras e lábios. Com `agg=3`, mesmas faces e
+  mesmo tempo. Medido na placa do dono: o erro das normais que a redução causa no rosto cai de 4,1
+  para 2,3 graus (mediana de 13 rostos pintados); melhora de 31% a 45% em 5 bustos inéditos e em
+  todas as 107 formas testadas. Cor e tempo de pintura praticamente iguais (uns 23 s).
+- **Medido e não adotado** (foco: modelos de ombros para cima, rosto acima de tudo): 80 mil faces
+  (1,6 grau, mas 52% mais tempo de pintura); recorte automático para ombros acima (melhora só 8 de
+  17 casos e às vezes vira a cabeça); suavizar a emenda entre o lado visto e o não visto (a versão
+  forte deixa quadradinhos, a suave rende menos de 20%); octree mais fino ou mais passos (quase
+  não muda o rosto).
+- **O que mais limita o rosto hoje é a forma** do Hunyuan3D-2mini a partir de uma foto só: de 16 a
+  32 graus de erro de normais contra o original 3D, contra 2 a 4 da redução. Próximo passo: medir
+  geradores de forma maiores. `test_gen` e `desktop/tests/test_engine.py` seguem sem rodar.
+
 ## 0.7.9 — 2026-12-24 (mesa trava menos)
 
 - **Quem entra na mesa trava menos os outros:** boca, olhos e expressões do personagem são montados

@@ -97,6 +97,28 @@ check("v2: modelo padrão tencent/Hunyuan3D-2", rec.get("from_pretrained") == "t
 check("v2: pinta direto na malha com a imagem", rec.get("v2_call", (None, None))[1] == "ref.png")
 check("v2: devolve malha texturizada", getattr(out, "tag", "") == "painted_v2")
 
+# ── 1b) malha pesada: reduz às faces pedidas, sem a pressa que enruga o rosto ───
+reset()
+rec = {}
+pkg, sub = fake_hy3dgen_texgen(rec)
+sys.modules["hy3dgen"] = pkg
+sys.modules["hy3dgen.texgen"] = sub
+tri = make_fake_trimesh()
+tri.Trimesh = lambda verts, faces: FakeMesh(f"reduzida:{len(faces)}")
+sys.modules["trimesh"] = tri
+pedidos = []
+def fake_simplify(points, triangles, target_reduction=None, target_count=None, agg=7, **k):
+    pedidos.append((target_count, agg))
+    return points, triangles[:target_count]
+pesada = FakeMesh("pesada")
+pesada.vertices, pesada.faces = [0], [0] * 50
+with mock.patch.dict(sys.modules, {"fast_simplification": types.SimpleNamespace(simplify=fake_simplify)}):
+    backends.paint_texture(pesada, "ref.png", {"textureFaces": 20}, None, cache_key="t1b")
+    check("redução: pinta a malha com as faces pedidas", rec["v2_call"][0] == "reduzida:20")
+    check("redução: cuidadosa (agg=3), não o padrão apressado", pedidos == [(20, 3)])
+    backends.paint_texture(pesada, "ref.png", {"textureFaces": 50}, None, cache_key="t1b")
+    check("redução: malha que já cabe não é tocada", len(pedidos) == 1 and rec["v2_call"][0] == "pesada")
+
 # ── 2) layout 2.1 (hy3dpaint/textureGenPipeline), preferido ─────────────────────
 reset()
 rec = {}
