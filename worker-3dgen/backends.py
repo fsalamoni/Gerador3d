@@ -12,6 +12,7 @@ Selecione outro via variável de ambiente GEN_BACKEND.
 Para texto→3D a estratégia é texto→imagem (diffusers) e depois imagem→3D.
 """
 
+import math
 import os
 import sys
 import tempfile
@@ -732,7 +733,8 @@ def _projetar_foto(render, textura, foto, minimo=.85):
     """Põe a FOTO, na resolução dela, por cima da pintura nos pontos vistos de frente. A pintura sai
     a 512 px por vista: olhos, pele e tecido ficavam borrados e a cor desviava. Devolve a textura e
     um texto do que fez.
-    Eixos do Hunyuan: câmera da frente em +y, imagem u = -x e v = +z, meia-largura 0,6."""
+    Eixos do Hunyuan: câmera da frente em +y, imagem u = -x e v = +z, meia-largura 0,6. A foto nem
+    sempre é de frente: _achar_camera gira a malha até a silhueta bater."""
     import cv2
     import numpy as np
     import torch_rasterizer as tr
@@ -740,7 +742,8 @@ def _projetar_foto(render, textura, foto, minimo=.85):
     if foto is None or foto.mode != "RGBA":
         return textura, "foto sem recorte: não projetada"
     foto = np.asarray(foto).astype("float32") / 255
-    pos, tri, n = render.vtx_pos, render.pos_idx.long(), 2048
+    camera = _achar_camera(foto[..., 3], render)
+    pos, tri, n = _olhar(render.vtx_pos, *camera), render.pos_idx.long(), 2048
     clip = torch.stack([-pos[:, 0] / .6, pos[:, 2] / .6, -pos[:, 1] / 2, torch.ones_like(pos[:, 0])], 1)
     faces, bari = tr.rasterize_image(clip, render.pos_idx, None, n, n)
     malha = (faces > 0).cpu().numpy()
@@ -758,6 +761,9 @@ def _projetar_foto(render, textura, foto, minimo=.85):
     quadro = quadro.clip(0, 1)
     alfa = quadro[..., 3]
     cor = (quadro[..., :3] / np.maximum(alfa, .05)[..., None]).clip(0, 1).astype("float32")
+    # O recorte deixa furinhos na transparência, e cada um tirava a foto de um círculo em volta.
+    tapado = cv2.morphologyEx(alfa, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    alfa = np.where(alfa > .5, tapado, alfa)
 
     # Foto grande pede atlas maior; o resto da textura só é ampliado.
     tex = textura.cpu().numpy().astype("float32")
@@ -785,18 +791,19 @@ def _projetar_foto(render, textura, foto, minimo=.85):
     cosseno = nt[:, 1] / np.maximum(np.linalg.norm(nt, axis=1), 1e-6)
     u, v = (.5 - p[:, 0] / 1.2) * (n - 1), (.5 + p[:, 2] / 1.2) * (n - 1)
 
-    # Peso: some em 60 graus, nos pontos tapados e perto de contornos e degraus de profundidade.
+    # Peso: some em 72 graus, nos pontos tapados e perto de contornos e degraus de profundidade.
     viz = np.ones((9, 9), "uint8")
     bom = malha & (alfa > .98) & (cv2.dilate(prof, viz) - cv2.erode(prof, viz) <= .035)
     borda = ((cv2.distanceTransform(bom.astype("uint8"), cv2.DIST_L2, 5) - 3) / 8).clip(0, 1).astype("float32")
     visto = p[:, 1] >= prof[v.round().astype(int).clip(0, n - 1), u.round().astype(int).clip(0, n - 1)] - .006
-    peso = np.clip((cosseno - .5) / .3, 0, 1)
+    peso = np.clip((cosseno - .3) / .5, 0, 1)
     peso = peso * peso * (3 - 2 * peso) * visto * _amostrar(borda, u, v)[:, 0]
 
     # A pintura segue a malha; a foto, nem sempre: leva olhos e boca da foto até os da pintura.
     uv = tr.interpolate(render.vtx_uv[None].contiguous(), faces, bari, render.uv_idx)[0].cpu().numpy() * (lado - 1)
     frente = cv2.remap(tex, uv[..., 0].astype("float32"), uv[..., 1].astype("float32"), cv2.INTER_LINEAR)
     fluxo = _fluxo_foto(frente, cor, malha & (alfa > .5))
+    u0, v0 = u, v
     desvio = _amostrar(fluxo, u * 512 / n, v * 512 / n) * (n / 512)
     u, v = u + desvio[:, 0], v + desvio[:, 1]
     peso = peso * np.clip(_amostrar(alfa, u, v)[:, 0] * 10 - 9, 0, 1)
@@ -805,6 +812,8 @@ def _projetar_foto(render, textura, foto, minimo=.85):
     base = tex[tem]
     if (peso > .5).sum() > 500:
         base = _igualar_cor(base, nova, peso, p, pos.device)
+        tex[tem] = base
+        peso = peso * (1 - _amostrar(_foto_de_outra_peca(tex, uv, cor, fluxo, prof, malha), u0, v0)[:, 0])
     tex[tem] = base + peso[:, None] * (nova - base)
     # Fora das ilhas do atlas: cor do ponto válido mais próximo, para o mipmap não puxar cor errada.
     from scipy.ndimage import distance_transform_edt
@@ -812,6 +821,90 @@ def _projetar_foto(render, textura, foto, minimo=.85):
     tex = tex[i, j].clip(0, 1)
     render.texture_size = (lado, lado)  # o set_texture do Hunyuan reduz para este tamanho
     return torch.tensor(tex).float().to(textura.device), f"foto projetada (IoU {iou:.2f}, textura {lado})"
+
+
+def _foto_de_outra_peca(tex, uv, cor, fluxo, prof, malha):
+    """Onde a foto que cai na malha é da peça vizinha, de 0 a 1. A peça da foto nunca tem o tamanho exato
+    da malha, e o que sobra cai na outra (o vaso na parede da casa). Barra só perto de um degrau de
+    profundidade e só se a foto discorda da pintura dali e parece a do outro lado do degrau: a pintura
+    erra em outros lugares, e lá a foto é que está certa. Brilho pesa menos, para não barrar sombra."""
+    import cv2
+    import numpy as np
+    n, m = len(malha), fluxo.shape[0]
+    y, x = np.mgrid[:m, :m].astype("float32")
+    dentro = cv2.resize(malha.astype("float32"), (m, m), interpolation=cv2.INTER_AREA) > .99
+    fundo = cv2.resize(prof, (m, m), interpolation=cv2.INTER_NEAREST)
+    pintura = cv2.remap(tex, uv[..., 0].astype("float32"), uv[..., 1].astype("float32"), cv2.INTER_LINEAR)
+    pintura, foto = (cv2.resize(c, (m, m), interpolation=cv2.INTER_AREA) for c in (pintura, cor))
+    foto = cv2.remap(foto, x + fluxo[..., 0], y + fluxo[..., 1], cv2.INTER_LINEAR)
+    a, b = (cv2.cvtColor(c.clip(0, 1), cv2.COLOR_RGB2LAB) * np.float32([.5, 1, 1]) for c in (foto, pintura))
+    daqui, outra = np.linalg.norm(a - b, axis=2), np.full((m, m), 1e3, "float32")
+    for dy in range(-8, 9, 2):
+        for dx in range(-8, 9, 2):
+            if 0 < dx * dx + dy * dy <= 64:
+                viz = np.float32([[1, 0, dx], [0, 1, dy]])
+                f, p = (cv2.warpAffine(c, viz, (m, m), flags=cv2.INTER_NEAREST, borderValue=-9) for c in (fundo, b))
+                vale = dentro & (f > -5) & (np.abs(f - fundo) > .035)
+                outra = np.where(vale, np.minimum(outra, np.linalg.norm(a - p, axis=2)), outra)
+    fora = ((daqui - 14) / 14).clip(0, 1) * (outra < .6 * daqui)
+    fora = cv2.dilate(cv2.medianBlur(fora.astype("float32"), 3), np.ones((3, 3), "uint8"))
+    return cv2.resize(cv2.GaussianBlur(fora, (0, 0), 1), (n, n))
+
+
+def _olhar(pos, giro, elevacao, distancia):
+    """A malha como a câmera a vê: girada (graus) e, com distância, já em perspectiva. Assim o resto
+    da projeção continua valendo para uma câmera de frente e sem perspectiva."""
+    if not (giro or elevacao or distancia):
+        return pos
+    torch = get_torch()
+    a, b = math.radians(giro), math.radians(elevacao)
+    x = pos[:, 0] * math.cos(a) - pos[:, 1] * math.sin(a)
+    y = pos[:, 0] * math.sin(a) + pos[:, 1] * math.cos(a)
+    y, z = y * math.cos(b) + pos[:, 2] * math.sin(b), pos[:, 2] * math.cos(b) - y * math.sin(b)
+    perto = distancia / (distancia - y) if distancia else 1.
+    x, z = x * perto, z * perto
+    sobra = max(float(torch.maximum(x.abs(), z.abs()).max()) / .58, 1.)  # caber no quadro de 0,6
+    return torch.stack([x, y, z], 1) / sobra
+
+
+def _achar_camera(alfa, render, ganho=.03):
+    """(giro, elevação, distância) em que a silhueta da malha mais bate com a da foto. O Hunyuan
+    endireita a forma: foto de lado sai de frente, e a foto caía fora do lugar ou era recusada
+    (viajante: IoU 0,66 de frente, 0,90 girando 27 graus com perspectiva). Só sai da frente se a
+    silhueta ganhar `ganho`: perto disso o giro é ruído. distância 0 = sem perspectiva."""
+    import cv2
+    import torch_rasterizer as tr
+    torch = get_torch()
+    f = 256 / max(alfa.shape)
+    alfa = cv2.resize(alfa, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+    if not (alfa > .5).any():
+        return 0, 0, 0
+    distancias, notas = (0, 4, 2.5, 1.8), {}
+
+    def nota(c):
+        if c not in notas:
+            p = _olhar(render.vtx_pos, *c)
+            clip = torch.stack([-p[:, 0] / .6, p[:, 2] / .6, -p[:, 1] / 2, torch.ones_like(p[:, 0])], 1)
+            malha = (tr.rasterize_image(clip, render.pos_idx, None, 256, 256)[0] > 0).cpu().numpy()
+            notas[c] = _encaixar_foto(alfa, malha)[1] if malha.any() else 0.
+        return notas[c]
+
+    frente = nota((0, 0, 0))
+    if frente > 1 - ganho:
+        return 0, 0, 0
+    for g in range(-60, 61, 10):
+        for e in (-10, 0, 10, 20):
+            for d in (0, 2.5):
+                nota((g, e, d))
+    for passo in (5, 2.5):
+        g, e, d = max(notas, key=notas.get)
+        i = distancias.index(d)
+        for outra in distancias[max(i - 1, 0):i + 2]:
+            for dg in (-passo, 0, passo):
+                for de in (-passo, 0, passo):
+                    nota((g + dg, e + de, outra))
+    melhor = max(notas, key=notas.get)
+    return melhor if notas[melhor] >= frente + ganho else (0, 0, 0)
 
 
 def _encaixar_foto(alfa, malha):
@@ -880,8 +973,14 @@ def _fluxo_foto(pintura, foto, dentro, m=512):
     erro = np.linalg.norm(ida + cv2.remap(volta, x + ida[..., 0], y + ida[..., 1], cv2.INTER_LINEAR), axis=2)
     mm = cv2.resize(dentro.astype("float32"), (m, m), interpolation=cv2.INTER_AREA) > .5
     fe = (mm & (erro < 1.5) & (np.linalg.norm(ida, axis=2) < m * .03)).astype("float32")
-    area = cv2.GaussianBlur(fe, (0, 0), 16) + .05
-    return np.dstack([cv2.GaussianBlur(ida[..., i] * fe, (0, 0), 16) / area for i in (0, 1)]).astype("float32")
+
+    def borrar(sigma):
+        area = cv2.GaussianBlur(fe, (0, 0), sigma) + .05
+        return np.dstack([cv2.GaussianBlur(ida[..., i] * fe, (0, 0), sigma) / area for i in (0, 1)])
+
+    # Par falso em parede lisa destoa da vizinhança e entortava a foto ali (a coluna da casa).
+    fe *= np.linalg.norm(ida - borrar(48), axis=2) < 4
+    return borrar(16).astype("float32")
 
 
 def _igualar_cor(base, nova, peso, pos, device, k=64):

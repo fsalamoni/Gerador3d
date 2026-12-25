@@ -3,6 +3,7 @@ import os
 import sys
 import types
 
+import cv2
 import numpy as np
 import torch
 import trimesh
@@ -75,6 +76,69 @@ assert detalhe(nova) > .8 * detalhe(fina), (detalhe(nova), detalhe(fina))
 for ruim in (elipse(280, 60), foto.convert("RGB"), None):
     igual, aviso = backends._projetar_foto(r, pintura.clone(), ruim)
     assert torch.equal(igual, pintura) and "não projetada" in aviso, aviso
+
+# Foto tirada de lado e em perspectiva: a malha é girada até a silhueta bater, e cada metade da foto
+# (vermelha em x > 0, verde em x < 0) cai na metade certa. Colada de frente, a divisa sairia do lugar.
+torto = Render()
+x, y, z = torto.vtx_pos.T
+torto.vtx_pos = torch.stack([x * .9 + (z > 0) * z * .5, y * .5 + (z < 0) * z * .5, z], 1)
+v = backends._olhar(torto.vtx_pos, -25, 0, 2.5)
+clip = torch.stack([-v[:, 0] / .6, v[:, 2] / .6, -v[:, 1] / 2, torch.ones(len(v))], 1)
+faces, bari = tr.rasterize_image(clip, torto.pos_idx, None, 600, 600)
+lado = tr.interpolate(torto.vtx_pos[None, :, :1].contiguous(), faces, bari, torto.pos_idx)[0, ..., 0].numpy()
+de_lado = np.zeros((600, 600, 4), "uint8")
+de_lado[..., 0], de_lado[..., 1], de_lado[..., 3] = (lado > 0) * 200, (lado <= 0) * 200, (faces.numpy() > 0) * 255
+giro, elevacao, _ = backends._achar_camera(de_lado[..., 3].astype("float32") / 255, torto)
+assert abs(giro + 25) <= 7.5 and abs(elevacao) <= 7.5, (giro, elevacao)
+
+
+def trocados(textura):
+    """Fração dos pontos de frente, já cobertos pela foto, com a cor da outra metade."""
+    px = torto.uv_feature_map(torto.vtx_pos)[..., 0]
+    vale = (torch.arange(LADO)[None] < LADO // 2) & (px.abs() > .03) & (textura[..., 2] < .1)
+    assert vale.sum() > 5000, vale.sum()
+    return float((((textura[..., 0] > textura[..., 1]) != (px > 0)) & vale).sum() / vale.sum())
+
+
+nova, aviso = backends._projetar_foto(torto, pintura.clone(), Image.fromarray(de_lado, "RGBA"))
+assert "foto projetada" in aviso and trocados(nova) < .02, (aviso, trocados(nova))
+achar, backends._achar_camera = backends._achar_camera, lambda *a: (0, 0, 0)
+nova, aviso = backends._projetar_foto(torto, pintura.clone(), Image.fromarray(de_lado, "RGBA"), minimo=0)
+assert trocados(nova) > .05, trocados(nova)  # sem girar, o teste de fato pega o defeito
+backends._achar_camera = achar
+assert achar(np.asarray(foto)[..., 3].astype("float32") / 255, r) == (0, 0, 0)  # foto de frente não gira
+
+# Furinhos na transparência do recorte não podem abrir círculos sem foto em volta deles.
+furada = np.asarray(foto).copy()
+ys, xs = np.nonzero(furada[..., 3] == 255)
+furada[ys[::997], xs[::997], 3] = 200
+inteira = backends._projetar_foto(r, pintura.clone(), foto)[0]
+com_furos = backends._projetar_foto(r, pintura.clone(), Image.fromarray(furada, "RGBA"))[0]
+diferente = float(((inteira - com_furos).abs().max(-1).values > .1).float().mean())
+assert diferente < .002, diferente
+
+# Peça da foto maior que a da malha: o que sobra na peça de trás é barrado; cor que não é da vizinha, não.
+prof = np.zeros((2048, 2048), "float32")
+prof[800:1200, 800:1200] = .3
+inteiro = np.ones_like(prof, bool)
+quadro_uv = np.stack(np.meshgrid(np.arange(2048), np.arange(2048)), -1)
+cena = np.full((2048, 2048, 3), (.9, .8, .1), "float32")
+cena[800:1200, 800:1200] = (.1, .5, .2)
+tirada = np.full_like(cena, (.9, .8, .1))
+tirada[780:1220, 780:1220] = (.1, .5, .2)
+tirada[900:1100, 1220:1240] = (.8, .1, .1)
+parado = np.zeros((512, 512, 2), "float32")
+outra = backends._foto_de_outra_peca(cena, quadro_uv, tirada, parado, prof, inteiro)
+assert outra[790, 900:1100].min() > .5 and outra[820:1180, 820:1180].max() < .1, outra[790, 1000]
+assert outra[950:1050, 1230].max() < .3 and outra[:700].max() < .01, outra[1000, 1230]
+
+# Um pedaço da foto que bate no lugar errado não pode puxar o ajuste fino (entortava linhas retas).
+ruido = cv2.GaussianBlur(np.random.default_rng(1).random((512, 512, 3)).astype("float32"), (0, 0), 3)
+ruido = ((ruido - ruido.mean()) * 6 + .5).clip(0, 1)
+errada = ruido.copy()
+errada[226:286, 226:286] = ruido[226:286, 216:276]
+desvio = backends._fluxo_foto(ruido, errada, np.ones((512, 512), bool))
+assert np.linalg.norm(desvio, axis=2).max() < 2, np.linalg.norm(desvio, axis=2).max()
 
 # Encaixado no pipeline: liga por padrão, HUNYUAN_PAINT_PHOTO=0 desliga, falha não derruba a pintura.
 pipe = types.SimpleNamespace(recenter_image=lambda im, b: im, models={"delight_model": None}, render=r)
