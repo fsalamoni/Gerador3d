@@ -8,6 +8,8 @@
 import * as THREE from 'three'
 import { createImageLandmarker } from './face-tracking'
 import type { FaceLandmarks, LandmarkKey, V3 } from './face-frame'
+import { paintedFace } from './painted-face'
+import { readEyes, type EyeCorners } from './eye-color'
 
 /** Pontos do MediaPipe na ordem iBUG 68 (índice 0 = lado esquerdo da imagem). */
 const IBUG68 = [
@@ -58,7 +60,7 @@ export async function detectFaceLandmarks(
     console.warn('Detector de rosto indisponível; usando a estimativa por proporção.', e)
     return null
   }
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })
   try {
     renderer.setSize(SIZE, SIZE, false)
     const scene = new THREE.Scene()
@@ -68,10 +70,107 @@ export async function detectFaceLandmarks(
     key.position.set(0.4, 0.8, 1)
     scene.add(key)
     const copy = new THREE.Mesh(source, mesh.material)
+    const skin = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial
+    // Só a pintura, sem luz nem sombra.
+    // Sem textura nem cor por vértice (escultura), a vista "só pintura" é uma silhueta lisa: não conta.
+    const painted = !!skin.map || skin.vertexColors
+    const flat = new THREE.MeshBasicMaterial({ map: skin.map ?? null, alphaMap: skin.alphaMap ?? null, alphaTest: skin.alphaTest || (skin.transparent ? 0.5 : 0), vertexColors: skin.vertexColors, side: THREE.DoubleSide })
     copy.matrixAutoUpdate = false
     scene.add(copy)
     const camera = new THREE.PerspectiveCamera(20, 1, 0.01, 1)
     const caster = new THREE.Raycaster()
+    // Modelo com o buraco dos olhos aberto: vale a pele mais próxima do ponto.
+    const hitBefore = (p: { x: number; y: number }, limit: number, from: THREE.Camera = camera): V3 | null => {
+      for (const r of [0, 0.008, 0.016, 0.03, 0.045]) {
+        for (let k = 0; k < (r ? 8 : 1); k++) {
+          const [dx, dy] = [r * Math.cos((k * Math.PI) / 4), r * Math.sin((k * Math.PI) / 4)]
+          caster.setFromCamera(new THREE.Vector2((p.x + dx) * 2 - 1, 1 - (p.y + dy) * 2), from)
+          const h = caster.intersectObject(copy, false)[0]
+          // Pelo buraco se vê a nuca por dentro: longe demais para ser rosto.
+          if (h && h.point.z > limit) return [h.point.x, h.point.y, h.point.z]
+        }
+      }
+      return null
+    }
+    /**
+     * Rosto de verdade fica no mesmo lugar visto um pouco de lado e sem luz; engano (dois brilhos no
+     * cabelo, os dedos da mão) some ou muda a cada vista. Medido em 11 bustos: até 0,19 da distância
+     * entre os olhos nos rostos; nos dois enganos, 9 de 10 vistas sem rosto nenhum. Dois dos três
+     * pontos bastam por vista: de lado, o nariz do palhaço tapa um olho.
+     */
+    const steady = (
+      points: (V3 | null)[], [x, y, side]: V3,
+      look: (x: number, y: number, side: number) => { x: number; y: number }[] | undefined, hit: (p: { x: number; y: number }) => V3 | null,
+    ): boolean => {
+      const spots = (at: (i: number) => V3 | null) => [[36, 39], [42, 45], [48, 54]].map(([a, b]) => {
+        const [p, q] = [at(a), at(b)]
+        return p && q && new THREE.Vector3(...p).add(new THREE.Vector3(...q)).multiplyScalar(0.5)
+      })
+      const claim = spots((i) => points[i])
+      if (claim.some((p) => !p)) return false
+      const near = 0.25 * claim[0]!.distanceTo(claim[1]!)
+      const [rest, cam] = [copy.matrix.clone(), camera.clone()]
+      const pivot = claim[0]!.clone().add(claim[1]!).add(claim[2]!).divideScalar(3)
+      let same = 0
+      const views = ([[-0.26, false], [0.26, false], [0, true], [-0.26, true], [0.26, true]] as const).filter(([, paint]) => painted || !paint)
+      for (const [yaw, paint] of views) {
+        const turn = new THREE.Matrix4().makeTranslation(pivot).multiply(new THREE.Matrix4().makeRotationY(yaw)).multiply(new THREE.Matrix4().makeTranslation(pivot.clone().negate()))
+        copy.material = paint ? flat : mesh.material
+        copy.matrix.multiplyMatrices(turn, rest)
+        copy.updateMatrixWorld(true)
+        const face = look(x, y, side)
+        const back = turn.invert()
+        if (face && spots((i) => hit(face[IBUG68[i]])).filter((p, k) => p && p.applyMatrix4(back).distanceTo(claim[k]!) < near).length > 1) same++
+      }
+      copy.material = mesh.material
+      copy.matrix.copy(rest)
+      copy.updateMatrixWorld(true)
+      camera.copy(cam)
+      return same >= (painted ? 3 : 2)
+    }
+    /** Foto da malha só com a pintura: a cor em cada pixel, `null` no fundo. */
+    const painting = (from: THREE.Camera) => {
+      const gray = scene.background
+      scene.background = null
+      copy.material = flat
+      renderer.render(scene, from)
+      scene.background = gray
+      copy.material = mesh.material
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = SIZE
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      ctx.drawImage(renderer.domElement, 0, 0)
+      const px = ctx.getImageData(0, 0, SIZE, SIZE).data
+      return (x: number, y: number): V3 | null => {
+        const i = (y * SIZE + x) * 4
+        return x < 0 || y < 0 || x >= SIZE || y >= SIZE || px[i + 3] < 255 ? null : [px[i], px[i + 1], px[i + 2]]
+      }
+    }
+    /** Personagem de desenho: olhos e boca pela pintura, vista de frente. */
+    const drawn = (): FaceLandmarks | null => {
+      const bb = new THREE.Box3().setFromBufferAttribute(source.getAttribute('position') as THREE.BufferAttribute).applyMatrix4(given)
+      const [size, mid] = [bb.getSize(new THREE.Vector3()), bb.getCenter(new THREE.Vector3())]
+      copy.matrix.copy(given)
+      copy.updateMatrixWorld(true)
+      const half = Math.max(size.x, size.y) * 0.51
+      const front = new THREE.OrthographicCamera(-half, half, half, -half, 0, size.z * 3)
+      front.position.set(mid.x, mid.y, bb.max.z + size.z)
+      front.updateMatrixWorld()
+      const face = paintedFace(painting(front), SIZE)
+      if (!face?.mouth) return null // mancha de onça também faz par de olhos; com boca embaixo, só rosto
+      const back = given.clone().invert()
+      const on = ([x, y]: [number, number]): V3 | null => {
+        const p = hitBefore({ x: (x + 0.5) / SIZE, y: (y + 0.5) / SIZE }, mid.z, front)
+        return p && (new THREE.Vector3(...p).applyMatrix4(back).toArray().map((c) => Number(c.toPrecision(6))) as V3)
+      }
+      // Num personagem de pé os olhos não ficam no terço de baixo (as manchas do peito da onça, sim).
+      if (face.eyes.some((e) => mid.y + (0.5 + e.look[1] / SIZE) * 2 * half < bb.min.y + 0.33 * size.y)) return null
+      const { left, right, upper, lower } = face.mouth
+      const [a, b] = face.eyes.map((e) => on([e.look[0], -e.look[1]]))
+      const lips = [left, right, upper, lower].map(on)
+      if (!a || !b || lips.some((p) => !p)) return null
+      return { eyeLeft: a, eyeRight: b, mouthLeft: lips[0]!, mouthRight: lips[1]!, upperLip: lips[2]!, lowerLip: lips[3]! }
+    }
     const attempt = (upright: THREE.Matrix4, parts: number[], strict = false): FaceLandmarks | null => {
     const bb = new THREE.Box3().setFromBufferAttribute(source.getAttribute('position') as THREE.BufferAttribute).applyMatrix4(upright)
     copy.matrix.copy(upright)
@@ -103,19 +202,7 @@ export async function detectFaceLandmarks(
     }
     if (!face) return null
 
-    // Modelo com o buraco dos olhos aberto: vale a pele mais próxima do ponto.
-    const hit = (p: { x: number; y: number }): V3 | null => {
-      for (const r of [0, 0.008, 0.016, 0.03, 0.045]) {
-        for (let k = 0; k < (r ? 8 : 1); k++) {
-          const [dx, dy] = [r * Math.cos((k * Math.PI) / 4), r * Math.sin((k * Math.PI) / 4)]
-          caster.setFromCamera(new THREE.Vector2((p.x + dx) * 2 - 1, 1 - (p.y + dy) * 2), camera)
-          const h = caster.intersectObject(copy, false)[0]
-          // Pelo buraco se vê a nuca por dentro: longe demais para ser rosto.
-          if (h && h.distance < camera.position.z - mid.z) return [h.point.x, h.point.y, h.point.z]
-        }
-      }
-      return null
-    }
+    const hit = (p: { x: number; y: number }) => hitBefore(p, mid.z)
     // Fecha no rosto encontrado e mede de novo, agora com resolução.
     const box = face.reduce((b, p) => [Math.min(b[0], p.x), Math.min(b[1], p.y), Math.max(b[2], p.x), Math.max(b[3], p.y)], [1, 1, 0, 0])
     const nose = hit(face[4]) ?? [cx, cy, bb.max.z]
@@ -123,7 +210,10 @@ export async function detectFaceLandmarks(
     const fx = camera.position.x + ((box[0] + box[2]) / 2 - 0.5) * depthScale
     const fy = camera.position.y - ((box[1] + box[3]) / 2 - 0.5) * depthScale
     const close = Math.max(box[2] - box[0], box[3] - box[1]) * depthScale * 1.5
-    face = look(fx, fy, close) ?? look(cx, cy, side)
+    // O quadro que deu o rosto é o que `steady` confere.
+    let frame: V3 = [fx, fy, close]
+    face = look(...frame)
+    if (!face) { frame = [cx, cy, side]; face = look(...frame) }
     if (!face) return null
 
     const points = IBUG68.map((i) => hit(face![i]))
@@ -140,14 +230,14 @@ export async function detectFaceLandmarks(
       const relief = (z(30) - (z(36) + z(45) + z(48) + z(54)) / 4) / span
       if (relief < 0.2 || relief > 0.7 || span < 0.06 * Math.max(size.x, size.y, size.z)) return null
     }
+    if (!steady(points, frame, look, hit)) return null
     // De volta à malha; 6 algarismos bastam e a receita também viaja em link.
     const pts = points.map((p) => new THREE.Vector3(...(p ?? nose)).applyMatrix4(back).toArray().map((x) => Number(x.toPrecision(6)))) as V3[]
     const avg = (...ids: number[]): V3 => [0, 1, 2].map((k) => ids.reduce((s, i) => s + pts[i][k], 0) / ids.length) as V3
     if (!points[8]) pts[7] = pts[8] = pts[9] = avg(57)
-    Object.assign(seen, eyeColors(face, mesh.material, (p) => {
-      caster.setFromCamera(new THREE.Vector2(p.x * 2 - 1, 1 - p.y * 2), camera)
-      return caster.intersectObject(copy, false)[0]?.uv
-    }))
+    const paint = painted ? painting(camera) : () => null
+    Object.assign(seen, readEyes([[33, 133, 159, 145], [362, 263, 386, 374]].map((ids) => ids.map((i) => face![i]) as EyeCorners),
+      (p) => paint(Math.floor(p.x * SIZE), Math.floor(p.y * SIZE))))
     return {
       eyeLeft: avg(36, 37, 38, 39, 40, 41),
       eyeRight: avg(42, 43, 44, 45, 46, 47),
@@ -166,6 +256,8 @@ export async function detectFaceLandmarks(
     // enquadramentos em cada uma. Os pontos voltam sempre no espaço da malha.
     const first = attempt(given, [1, 0.65, 0.4, 0.25, 0.16])
     if (first || !rotations) return first
+    const cartoon = drawn()
+    if (cartoon) return cartoon
     const tips = [[0, 0, 0], [0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [2, 0, 0]]
     for (const [x, , z] of tips) {
       for (let yaw = 0; yaw < 4; yaw++) {
@@ -181,74 +273,5 @@ export async function detectFaceLandmarks(
     detector.close()
     renderer.dispose()
     renderer.forceContextLoss()
-  }
-}
-
-/**
- * Cor da íris pintada na textura. Lê texels (pelo UV do ponto visto, e não pelos vértices: na
- * malha reduzida quase não há vértice dentro da íris) num disco em volta do centro de cada íris
- * que o detector dá (pontos 468 e 473). A íris pintada pode ser bem menor que a estimada, então o
- * disco pega também branco do olho, pupila e pálpebra: fica o terço mais colorido do que não é
- * escuro nem cor de pele. Sem textura, de olho fechado ou com o olho em malha à parte, não
- * devolve nada.
- */
-function eyeColors(
-  face: { x: number; y: number }[], material: THREE.Material | THREE.Material[],
-  uvAt: (p: { x: number; y: number }) => THREE.Vector2 | undefined,
-): { iris?: string; sclera?: string } {
-  const map = (material as THREE.MeshStandardMaterial).map
-  if (!map?.image || face.length < 478) return {}
-  try {
-    const S = 2048
-    const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = S
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-    ctx.drawImage(map.image as CanvasImageSource, 0, 0, S, S)
-    const px = ctx.getImageData(0, 0, S, S).data
-    const wrap = (t: number) => Math.min(S - 1, Math.floor((t - Math.floor(t)) * S))
-    const texels = (at: { x: number; y: number }[]): THREE.Color[] => at.flatMap((p) => {
-      const uv = uvAt(p)
-      if (!uv) return []
-      const i = (wrap(map.flipY ? 1 - uv.y : uv.y) * S + wrap(uv.x)) * 4
-      return [new THREE.Color().setRGB(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255, THREE.SRGBColorSpace)]
-    })
-    const mean = (list: THREE.Color[]) => list.reduce((sum, c) => sum.add(c), new THREE.Color(0, 0, 0)).multiplyScalar(1 / list.length)
-    const chroma = (c: THREE.Color) => Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)
-    const cheeks = texels([face[50], face[280], face[117], face[346]])
-    if (!cheeks.length) return {}
-    const skin = mean(cheeks)
-    const disc = [468, 473].flatMap((c) => {
-      const r = Math.hypot(face[c + 1].x - face[c].x, face[c + 1].y - face[c].y)
-      return [0.15, 0.3, 0.45].flatMap((f) => Array.from({ length: 12 }, (_, k) => {
-        const a = (2 * Math.PI * (k + f)) / 12
-        return { x: face[c].x + f * r * Math.cos(a), y: face[c].y + f * r * Math.sin(a) }
-      }))
-    })
-    const vivid = texels(disc)
-      .filter((c) => Math.max(c.r, c.g, c.b) > 0.03 && Math.hypot(c.r - skin.r, c.g - skin.g, c.b - skin.b) > 0.15)
-      .sort((a, b) => chroma(b) - chroma(a))
-    // "Branco" do olho, em volta da íris. Só vale quando NÃO é branco (criatura de olho
-    // todo vermelho, por exemplo): o branco padrão é mais limpo que o da textura, que vem sombreado.
-    // Anel logo fora da íris, só a metade de baixo (a de cima fica na sombra da sobrancelha).
-    const between = [468, 473].flatMap((c) => {
-      const r = Math.hypot(face[c + 1].x - face[c].x, face[c + 1].y - face[c].y)
-      return [0.9, 1.2].flatMap((f) => Array.from({ length: 7 }, (_, k) => {
-        const a = (Math.PI * (k + 1)) / 8
-        return { x: face[c].x + f * r * Math.cos(a), y: face[c].y + f * r * Math.sin(a) }
-      }))
-    })
-    const around = texels(between)
-      .filter((c) => Math.max(c.r, c.g, c.b) > 0.03 && Math.hypot(c.r - skin.r, c.g - skin.g, c.b - skin.b) > 0.15)
-    const tint = around.length >= 4 ? mean(around) : undefined
-    const sclera = tint && chroma(tint) > 0.2 ? tint : undefined
-    return {
-      // Olho de uma cor só: a íris lida seria a mesma cor do globo e, iluminada, saía mais clara que
-      // ele (rosada sobre vermelho). Fica um tom mais fundo da própria cor.
-      iris: sclera ? `#${sclera.clone().multiplyScalar(0.45).getHexString()}`
-        : vivid.length < 12 ? undefined : `#${mean(vivid.slice(0, vivid.length / 3)).getHexString()}`,
-      sclera: sclera && `#${sclera.getHexString()}`,
-    }
-  } catch {
-    return {} // textura de outra origem
   }
 }

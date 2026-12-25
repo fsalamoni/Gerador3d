@@ -679,6 +679,19 @@ Medido na mesma noite, ainda sem correção:
   tinha sido tentado e descartado.
 - **Olhos fabricados com película úmida** (`MeshPhysicalMaterial`, verniz): ganham o ponto de luz; sem
   ele o olhar ficava morto no busto realista. Custo por quadro não medido (três materiais pequenos).
+- **Prova no app instalado (0.7.13) e o que ela corrigiu**, com 13 bustos e detecção automática:
+  - *Metal*: material glTF sem `metallicFactor` vale 100% metal, e o gerador exportava assim (modelo de fora não é tocado: vale só para arquivo escrito pelo trimesh). `undoDefaultMetal`
+    (`gltf-metal.ts`) corrige ao abrir e `_sem_metal` (`backends.py`) ao gerar. Arquivo já exportado pelo app
+    com metal 1 escrito precisa ser exportado de novo.
+  - *Rosto falso*: o MediaPipe só vale se 3 de 5 vistas (de lado e sem luz) concordarem (`steady`; sem textura, as 2 de lado). Sem rosto,
+    `paintedFace` procura par de olhos grandes e boca pela pintura; sem boca, avisa em vez de montar.
+  - *Personagem de costas*: a caixa do three soma o alcance dos morphs; `turnToCamera` usa `restBoxes`.
+  - *Íris*: a cor é lida dentro da abertura do olho (`readEyes`). A lida (`irisSeen`) não tinge íris pintada; a escolhida, sim.
+  - *Pálpebra fabricada*: cor da pele em volta, ponto a ponto, e traço dos cílios da pintura. Fechada, deixa ver
+    de 0 a 1,3% do globo (4 desenhos, 3 ângulos).
+  - *Worker*: com a textura, monta igual ao Studio; sem ela, o olho de desenho cai no caminho humano.
+  - Limites: águia, Noel (boca sob a barba) e onça não são reconhecidos e pedem os pontos à mão; no azul, os
+    pontos da boca ficam até 0,6 da distância entre os olhos fora da marca feita à mão; a página da mesa não foi aberta.
 
 ## Pronto para entregar
 

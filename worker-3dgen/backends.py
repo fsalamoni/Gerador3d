@@ -686,7 +686,7 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
     _validate_mesh(mesh, cache_key)
     if progress:
         progress(90, "exportando GLB")
-    mesh.export(out_path)
+    _sem_metal(mesh).export(out_path)
 
 
 def _hunyuan(task, prompt, image_path, out_path, progress, params=None):
@@ -1456,6 +1456,20 @@ def _paint_isolated(mesh, image, params, progress, cache_key):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _sem_metal(mesh):
+    """No glTF, material sem `metallicFactor` é 100% metal: a pele pintada aparecia como bronze em
+    qualquer programa. Só completa o que falta; valor ou mapa de metal já definidos ficam."""
+    mat = getattr(getattr(mesh, "visual", None), "material", None)
+    if mat is None:
+        return mesh
+    if hasattr(mat, "to_pbr"):
+        mat = mat.to_pbr()
+    if mat.metallicFactor is None and mat.metallicRoughnessTexture is None:
+        mat.metallicFactor = 0.0
+    mesh.visual.material = mat
+    return mesh
+
+
 def _paint_child(mesh, image, progress, tmp, trimesh, subprocess, extras=None):
     ref = tmp / "ref.png"
     if isinstance(image, (str, os.PathLike)):
@@ -1542,7 +1556,7 @@ def texture_mesh(mesh_path, image_path, out_path, progress=None, params=None):
     mesh = _paint_isolated(mesh, image_path, params, progress, "paint")
     if progress:
         progress(90, "exportando GLB")
-    mesh.export(out_path)
+    _sem_metal(mesh).export(out_path)
 
 
 _BACKENDS = {

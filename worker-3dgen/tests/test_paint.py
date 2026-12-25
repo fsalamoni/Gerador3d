@@ -251,5 +251,16 @@ for label, folder in (("pasta ausente", "/nao/existe"), ("processo falha", tempf
         check(f"cor isolada: {label} levanta erro", True)
 os.environ.pop("GERADOR3D_TEXLIBS")
 
+# glTF sem `metallicFactor` é 100% metal: a pele pintada sai do gerador com 0; valor ou mapa já
+# definidos ficam, e malha sem material passa direto.
+def metal(**kw):
+    mat = types.SimpleNamespace(**{"metallicFactor": None, "metallicRoughnessTexture": None, **kw})
+    simples = types.SimpleNamespace(to_pbr=lambda: mat)
+    return backends._sem_metal(types.SimpleNamespace(visual=types.SimpleNamespace(material=simples))).visual.material.metallicFactor
+check("metal ausente vira 0", metal() == 0.0)
+check("metal definido fica", metal(metallicFactor=0.8) == 0.8)
+check("mapa de metal fica", metal(metallicRoughnessTexture="mapa") is None)
+check("malha sem material passa direto", backends._sem_metal(box) is box)
+
 print("\nRESULT:", "ALL PASS" if all(OK) else "SOME FAILED", f"({sum(OK)}/{len(OK)})")
 sys.exit(0 if all(OK) else 1)

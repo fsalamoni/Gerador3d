@@ -2,6 +2,34 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.14 — 2026-12-25 (o que a prova no app instalado mostrou: pele metálica, rosto no lugar errado, personagem de costas)
+
+Prova da 0.7.13 no app instalado, com 13 bustos e detecção automática. Studio e `/obs` saíram
+iguais (no máximo 91 pixels de 176 mil, arredondamento). Corrigido:
+
+- **Pele com aspecto de metal.** Material glTF sem `metallicFactor` vale 100% metal, e o gerador
+  exportava assim: pele escura e contrastada. `_sem_metal` (`backends.py`) corrige ao gerar e
+  `undoDefaultMetal` (`gltf-metal.ts`) ao abrir, o que cobre os modelos já na biblioteca (só arquivos escritos pelo gerador; modelo de
+  fora com metal de verdade fica como veio). Arquivo
+  já exportado pelo app precisa ser exportado de novo.
+- **Rosto no lugar errado.** O detector marcava olhos no cabelo (anime) e um "rosto" na mão (azul).
+  Agora o rosto só vale se 3 de 5 vistas (de lado e só com a pintura) concordarem; em modelo sem
+  textura contam as 2 vistas de lado. Sem rosto humano, `painted-face.ts` procura o par de olhos
+  grandes e a boca pela pintura; sem boca, avisa em vez de montar.
+- **Personagem de costas.** A caixa do three soma o alcance dos morphs; com as expressões montadas
+  o meio caía na frente do rosto. `restBoxes` usa a caixa em repouso. O erro já existia.
+- **Cor da íris** lida dentro da abertura do olho (`eye-color.ts`); a cor lida não tinge mais a
+  íris que já vem pintada (`irisSeen` na receita); a escolhida à mão continua valendo.
+- **Pálpebra fabricada** com a cor da pele em volta, ponto a ponto, e o traço dos cílios da
+  pintura. Fechada, deixa ver de 0 a 1,3% do globo (4 desenhos, 3 ângulos); no anime eram 12%.
+- Com o código novo, 10 de 13 personagens montam sozinhos e saem iguais no Studio e no `/obs`, em
+  3 a 6 s. Águia, Noel (boca sob a barba) e onça não são reconhecidos e pedem os pontos à mão.
+- **Limites:** no azul os pontos da boca ficam até 0,6 da distância entre os olhos fora da marca
+  feita à mão; no palhaço e no macaco os cantos da boca saem do ponto; de perto a borda da
+  pálpebra fabricada ainda aparece; a página da mesa não foi aberta (só a montagem dela). A
+  detecção faz 5 vistas a mais, uma vez, ao montar.
+- Testes: `rosto.ts` passa de 22 para 38 casos; `test_paint.py` de 25 para 29.
+
 ## 0.7.13 — 2026-12-25 (olho grande de desenho fecha de verdade; boca que já vem aberta não é cortada)
 
 - **Olho de desenho** (`painted-eye.ts`). O rig recortava um olho de tamanho humano sobre o olho

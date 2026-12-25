@@ -154,6 +154,19 @@ export function faceForward(geo: THREE.BufferGeometry, lm: FaceLandmarks): V3 | 
   return [out.x, out.y, out.z]
 }
 
+/**
+ * Caixa de cada malha em repouso. A que o three calcula soma o alcance de todos os morphs: com as
+ * expressões montadas ela ia muito além do modelo, o "meio" caía na frente do rosto e o
+ * personagem era virado de costas.
+ */
+export function restBoxes(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const g = (o as THREE.Mesh).geometry
+    const pos = g?.getAttribute('position')
+    if (pos) g.boundingBox = new THREE.Box3().setFromBufferAttribute(pos as THREE.BufferAttribute)
+  })
+}
+
 export function meshCentroid(pos: THREE.BufferAttribute): THREE.Vector3 {
   const c = new THREE.Vector3()
   const n = pos.count

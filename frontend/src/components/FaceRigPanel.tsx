@@ -112,6 +112,12 @@ export default function FaceRigPanel({
   const irisSeen = useRef<string>()
   const scleraSeen = useRef<string>()
 
+  /** Alguém escolheu a cor da íris? A lida pelo detector (também em receita antiga, sem a marca) não conta. */
+  const irisChosen = useCallback(() => {
+    const { irisColor: color, irisSeen: seen } = recipeRef.current
+    return !!color && !seen && color !== irisSeen.current
+  }, [])
+
   const ready = REQUIRED.every((k) => marks[k])
 
   const showLandmarks = useCallback(({ points: detail, ...nine }: FaceLandmarks) => {
@@ -244,10 +250,10 @@ export default function FaceRigPanel({
     showLandmarks(g.landmarks)
     irisSeen.current = g.iris
     scleraSeen.current = g.sclera
-    if (g.iris && !recipeRef.current.irisColor) setIrisColor(g.iris)
+    if (g.iris && !irisChosen()) setIrisColor(g.iris)
     if (built) setDirty(true)
     setError(g.detected ? 'Rosto encontrado. Gire o modelo e corrija qualquer ponto fora do lugar.' : GUESSED)
-  }, [avatar, built, showLandmarks])
+  }, [avatar, built, irisChosen, showLandmarks])
 
   const applyCopilotLandmarks = useCallback(
     (lm: FaceLandmarks) => {
@@ -273,7 +279,9 @@ export default function FaceRigPanel({
       // rosto (visto no busto sem o detector). Mostra os pontos e deixa a pessoa conferir.
       if (!g.detected) { setInterior(true); setEyes(true); setError(GUESSED); return }
       // A íris vista na textura vale enquanto ninguém escolheu outra.
-      const iris = recipeRef.current.irisColor ? {} : { irisColor: g.iris }
+      irisSeen.current = g.iris
+      scleraSeen.current = g.sclera
+      const iris = irisChosen() || !g.iris ? {} : { irisColor: g.iris, irisSeen: true }
       if (iris.irisColor) setIrisColor(iris.irisColor)
       await applyAndSave({ landmarks: g.landmarks, gain, mouth: true, eyes: true, hair, presetId, ...iris, scleraColor: g.sclera })
       setInterior(true)
@@ -287,7 +295,7 @@ export default function FaceRigPanel({
     } finally {
       setBusy('')
     }
-  }, [avatar, gain, hair, presetId, applyAndSave, onBuilt, showLandmarks])
+  }, [avatar, gain, hair, presetId, applyAndSave, irisChosen, onBuilt, showLandmarks])
 
   const reset = useCallback(() => {
     avatar.current?.clearMarkers()
@@ -323,7 +331,7 @@ export default function FaceRigPanel({
           landmarks: lm, gain: g, mouth: withMouth, eyes: withEyes, hair: withHair, presetId: pid,
           ...(scleraSeen.current ? { scleraColor: scleraSeen.current } : {}),
           // Trocar de espécie traz a íris dela; a cor escolhida à mão valia para a anterior.
-          ...(pid !== recipeRef.current.presetId ? { irisColor: undefined } : !recipeRef.current.irisColor && irisSeen.current ? { irisColor: irisSeen.current } : {}),
+          ...(pid !== recipeRef.current.presetId ? { irisColor: undefined, irisSeen: undefined } : !irisChosen() && irisSeen.current ? { irisColor: irisSeen.current, irisSeen: true } : {}),
         })
         setBuilt(true)
         setDirty(false)
@@ -614,7 +622,7 @@ export default function FaceRigPanel({
               <span>Íris</span>
               <input
                 type="color" value={irisColor}
-                onChange={(e) => { setIrisColor(e.target.value); tintAndSave({ irisColor: e.target.value }) }}
+                onChange={(e) => { setIrisColor(e.target.value); tintAndSave({ irisColor: e.target.value, irisSeen: undefined }) }}
                 className="h-6 w-10 cursor-pointer rounded border border-white/10 bg-transparent"
               />
             </label>
