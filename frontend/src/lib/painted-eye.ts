@@ -88,7 +88,8 @@ export function paintedEye(at: (x: number, y: number) => Rgb | null, c: [number,
   each((k, i, j) => { if (tone[k] && Math.hypot(i, j) * step < 0.8 * human) near.push(tone[k]!) })
   const pale = (q: Rgb) => q[0] - 1.5 * Math.hypot(q[1], q[2])
   const white = medianRgb(near.sort((q, r) => pale(r) - pale(q)).slice(0, Math.max(1, Math.ceil(0.12 * near.length))))
-  const hasWhite = white[0] > 45 && gapOf(white, skin) > 12
+  const contrast = gapOf(white, skin)
+  const hasWhite = white[0] > 45 && contrast > 6
 
   type Mask = Uint8Array
   const mask = (f: (k: number) => boolean): Mask => { const m = new Uint8Array(N * N); each((k) => { if (f(k)) m[k] = 1 }); return m }
@@ -184,11 +185,19 @@ export function paintedEye(at: (x: number, y: number) => Rgb | null, c: [number,
   })
   let foot = N
   each((k, _i, j) => { if (iris[k]) foot = Math.min(foot, j) })
-  const inner: number[] = []
-  each((k, i, j) => { if (tone[k] && Math.hypot(i - ci, j - cj) < 0.8 * r0) inner.push(tone[k]![0]) }) // íris na beira da figura pega fundo
-  inner.sort((q, r) => q - r)
-  // Toda íris desenhada tem pupila ou contorno quase preto. Sombra de órbita (estátua) não tem.
-  if (inner[Math.floor(inner.length / 10)] > 0.15 * skin[0]) return null
+  const inner: Rgb[] = []
+  each((k, i, j) => { if (tone[k] && Math.hypot(i - ci, j - cj) < 0.8 * r0) inner.push(tone[k]!) }) // íris na beira da figura pega fundo
+  inner.sort((q, r) => q[0] - r[0])
+  // Toda íris desenhada tem pupila ou contorno quase preto, ou é uma cor escura e lisa que não é a da pele.
+  // Sombra (órbita de estátua, axila) guarda a cor da pele ou é um degradê.
+  const [low, dim, lit, high] = [0.1, 0.25, 0.75, 0.9].map((q) => inner[Math.floor(inner.length * q)][0])
+  const hue = medianRgb(inner)
+  const tinge = Math.hypot(hue[1] - skin[1], hue[2] - skin[2])
+  const plain = low < 0.3 * skin[0] && high - low < 15 && tinge > 12
+  // Íris azul ou roxa em pele quente não se confunde com sombra: basta ser escura e pouco variada, com brilho
+  // pintado e tudo, e só com ela a pele quase tão clara quanto o branco do olho é aceita.
+  const cool = hue[2] < -8 && skin[2] > 0 && tinge > 18 && low < 0.5 * skin[0] && lit - dim < 18
+  if (!cool && (contrast <= 12 || (low > 0.15 * skin[0] && !plain))) return null
   // ── Branco: só as manchas encostadas na íris ──
   const sclera = new Uint8Array(N * N)
   for (const list of pieces(open(isWhite, 1.5))) {

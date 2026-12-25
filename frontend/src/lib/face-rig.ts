@@ -399,6 +399,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     for (let i = 1; i < s.length; i++) s[i][0] = Math.max(s[i][0], s[i - 1][0] + 1e-3)
     return s
   }
+  const paintOn = opts.mouth || opts.eyes ? painter() : null
   // Boca que o modelo já traz aberta: não se corta nem se põe dente e língua de fábrica no meio.
   const gap = opts.mouth
     ? findMouthGap(P, edit.tri, { left: here(lm.mouthLeft), right: here(lm.mouthRight), upper: here(lm.upperLip), lower: here(lm.lowerLip) }, mirrored)
@@ -684,6 +685,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const link = linkToTemplate()
   const n0 = edit.count
   if (gap) keepToHead(link.weight)
+  else keepToChin(link.weight)
   const moves = new Map<string, Float32Array>()
   for (const [name, s] of tpl.shapes) {
     const full = new Float32Array(T.length)
@@ -702,10 +704,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     }
     moves.set(name, d)
   }
-  if (gap) {
-    followGap(gap)
-    easeTears()
-  }
+  if (gap) followGap(gap)
+  easeTears()
   for (const eye of eyes) closeLid(eye)
 
   const skinTri = edit.tri.slice()
@@ -830,11 +830,12 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   function findCrease(line: V3[]): V3[] {
     const [a, b] = [line[0][0], line[line.length - 1][0]]
     const step = 0.015
-    const y0 = Math.min(...line.map((p) => p[1])) - 0.8
-    const y1 = Math.max(...line.map((p) => p[1])) + 0.8
+    const y0 = Math.min(...line.map((p) => p[1])) - 1.2
+    const y1 = Math.max(...line.map((p) => p[1])) + 1.2
     const fine = new DepthMap(P, edit.tri, a, y0, Math.ceil((b - a) / step) + 1, Math.ceil((y1 - y0) / step) + 1, step)
     const N = 64
-    const reach = 0.4
+    const reach = broad ? 0.4 : 0.8
+    const see = paintOn?.(fine)
     const steps = Math.round((2 * reach) / step)
     // Caminho mais fundo de canto a canto, sem saltos (programação dinâmica).
     const cost: number[][] = []
@@ -843,12 +844,14 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const x = a + ((b - a) * i) / N
       const [, y] = along(line, x)
       const zs = Array.from({ length: steps + 1 }, (_, j) => fine.at(x, y - reach + j * step))
-      const top = Math.max(...zs)
-      // No focinho o queixo recua, e o mais fundo seria sempre mais embaixo: vale o vinco, com pele à frente dos dois lados.
+      // Onde o queixo recua, o mais fundo seria sempre mais embaixo: vale o vinco, com pele à frente dos dois lados.
       const W = Math.round(0.3 / step)
-      const column = broad ? Array.from({ length: steps + 1 + 2 * W }, (_, j) => fine.at(x, y - reach + (j - W) * step)) : []
-      const ahead = (j: number) => (broad ? Math.min(Math.max(...column.slice(j, j + W)), Math.max(...column.slice(j + W + 1, j + 2 * W + 1))) : top)
-      cost.push(zs.map((z, j) => (Number.isFinite(z) ? Math.max(-0.6, Math.min(0, z - ahead(j))) : 0) + 0.8 * (j * step - reach) ** 2))
+      const column = Array.from({ length: steps + 1 + 2 * W }, (_, j) => fine.at(x, y - reach + (j - W) * step))
+      // Boca desenhada pode não ter vinco nenhum: a linha escura, com pele mais clara dos dois lados, também diz onde é.
+      const light = column.map((_, j) => { const c = see?.(x, y - reach + (j - W) * step); return c ? lab(c)[0] : -Infinity })
+      const around = (q: number[], j: number) => Math.min(Math.max(...q.slice(j, j + W)), Math.max(...q.slice(j + W + 1, j + 2 * W + 1)))
+      const ink = (j: number) => { const d = around(light, j) - light[j + W]; return Number.isFinite(d) ? 0.7 * clamp01(d / 50) : 0 }
+      cost.push(zs.map((z, j) => (Number.isFinite(z) ? Math.max(-0.6, Math.min(0, z - around(column, j))) : 0) - ink(j) + 0.8 * (j * step - reach) ** 2))
       prev.push([])
       if (!i) continue
       for (let j = 0; j <= steps; j++) {
@@ -916,6 +919,22 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     return (r << 16) | (g << 8) | b
   }
 
+  /** Leitor da cor pintada (sRGB, 0–255) em (x, y) vista por um mapa de frente. Só antes dos cortes. */
+  function painter(): ((map: DepthMap) => (x: number, y: number) => V3 | null) | null {
+    const uv = source.getAttribute('uv')
+    const tint = source.getAttribute('color')
+    const texel = uv && readTexels(muzzleSkin as THREE.MeshStandardMaterial, 2048)
+    if (!texel && !tint) return null
+    return (map) => (x, y) => {
+      const q = map.hit(x, y)
+      if (!q) return null
+      const mix = (f: (v: number) => number) => q.v.reduce((s, v, c) => s + f(v) * q.k[c], 0)
+      if (texel) return texel(mix((v) => uv.getX(v)), mix((v) => uv.getY(v)))
+      const c = new THREE.Color(mix((v) => tint.getX(v)), mix((v) => tint.getY(v)), mix((v) => tint.getZ(v))).convertLinearToSRGB()
+      return [c.r * 255, c.g * 255, c.b * 255]
+    }
+  }
+
   /**
    * Os dois olhos. Quando a textura mostra um olho pintado bem maior que o humano encaixado
    * (desenho), o recorte segue o contorno pintado e o globo cresce junto. Dentro da folga
@@ -923,10 +942,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
    */
   function fitEyes(): EyeFit[] {
     const fits = [fitEye(0), fitEye(1)]
-    const uv = source.getAttribute('uv')
-    const tint = source.getAttribute('color')
-    const texel = uv && readTexels(muzzleSkin as THREE.MeshStandardMaterial, 2048)
-    if (!texel && !tint) return fits
+    if (!paintOn) return fits
     const apart = dist(here(lm.eyeLeft), here(lm.eyeRight))
     const box = (e: EyeFit) => [0, 1].map((k) => Math.max(...e.rim.map((p) => p[k])) - Math.min(...e.rim.map((p) => p[k])))
     const human = Math.min(...fits.map((e) => box(e)[0] / e.stretch[0]))
@@ -936,14 +952,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const views = marks.map(([mx, my], k) => {
       const step = human / 40
       const map = new DepthMap(P, edit.tri, mx - 1.6 * human, my - 1.6 * human, 129, 129, step)
-      const seeColor = (x: number, y: number): V3 | null => {
-        const q = map.hit(x, y)
-        if (!q) return null
-        const mix = (f: (v: number) => number) => q.v.reduce((s, v, c) => s + f(v) * q.k[c], 0)
-        if (texel) return texel(mix((v) => uv.getX(v)), mix((v) => uv.getY(v)))
-        const c = new THREE.Color(mix((v) => tint.getX(v)), mix((v) => tint.getY(v)), mix((v) => tint.getZ(v))).convertLinearToSRGB()
-        return [c.r * 255, c.g * 255, c.b * 255]
-      }
+      const seeColor = paintOn(map)
       looks[k] = seeColor
       // Armação de óculos ou sobrancelha grossa se emenda na íris, e a medida desiste ou cresce para cima.
       const near = map.at(mx, my) + 0.42 * human
@@ -960,15 +969,19 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       return drawn
     })
     if (!seen[0] && !seen[1]) return fits
-    // Um lado encoberto (franja, sombra): espelha o outro em volta do ponto marcado.
+    // Um lado encoberto (franja, sombra): espelha o outro em volta do ponto marcado. Um lado medido bem mais
+    // estreito perdeu um pedaço do branco: espelha o outro em volta da íris, e a pintura segue a dele.
     const pair = seen.map((s, k): PaintedEye => {
-      if (s) return s
-      const o = seen[1 - k]!
-      const flip = (q: [number, number]): [number, number] => [marks[k][0] - (q[0] - marks[1 - k][0]), marks[k][1] + q[1] - marks[1 - k][1]]
-      const flipBack = (q: [number, number]): [number, number] => [marks[1 - k][0] - (q[0] - marks[k][0]), marks[1 - k][1] + q[1] - marks[k][1]]
+      const o = seen[1 - k]
+      if (s && !(o && s.width < 0.88 * o.width)) return s
+      const [from, to] = s ? [o!.look, s.look] : [marks[1 - k], marks[k]]
+      const flip = (q: [number, number]): [number, number] => [to[0] - (q[0] - from[0]), to[1] + q[1] - from[1]]
+      const flipBack = (q: [number, number]): [number, number] => [from[0] - (q[0] - to[0]), from[1] + q[1] - to[1]]
+      const same = { ...o!, center: flip(o!.center), look: flip(o!.look), blank: o!.blank.map((side) => -side), outline: o!.outline.map(flip).reverse() }
+      if (s) { paints[k] = keepPaint(looks[k], same); return same }
       paints[k] = (x, y) => paints[1 - k](...flipBack([x, y]))
       looks[k] = (x, y) => looks[1 - k](...flipBack([x, y]))
-      return { ...o, center: flip(o.center), look: flip(o.look), blank: o.blank.map((s) => -s), outline: o.outline.map(flip).reverse() }
+      return same
     })
     const radii = pair.flatMap((s) => (s.iris ? [s.iris.radius] : []))
     return fits.map((e, k) => {
@@ -1232,8 +1245,46 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   }
 
   /**
-   * Boca já aberta: a referência estica muito e vizinhos de malha podem cair em partes diferentes
-   * dela. Onde isso rasgaria a pele, o movimento é nivelado entre os vizinhos.
+   * Gola, ombro e colar encostados no queixo ficam quietos. Em linha reta estão tão perto do lábio
+   * quanto o queixo; pela malha é preciso dar a volta por baixo dele. O que sobra dessa volta sobre
+   * a linha reta apaga o movimento, e só abaixo da boca.
+   */
+  function keepToChin(weight: Float32Array): void {
+    const low = lipRim.filter((r) => !r.upper).map((r) => r.v)
+    const verts: number[] = []
+    for (let v = 0; v < weight.length; v++) if (weight[v]) verts.push(v)
+    const ring = ringOf(verts)
+    const twins = twinsOf(ring.keys())
+    const gone = (a: number, b: number) => Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2])
+    const walked = new Map<number, number>()
+    const from = new Map<number, number>()
+    let queue = low.filter((v) => ring.has(v))
+    for (const v of queue) { walked.set(v, 0); from.set(v, v) }
+    while (queue.length) {
+      const next = new Set<number>()
+      for (const v of queue) {
+        for (const o of [...ring.get(v)!, ...twins.get(spotOf(v))!]) {
+          const w = walked.get(v)! + gone(v, o)
+          if (!ring.has(o) || w >= (walked.get(o) ?? Infinity) - 1e-6) continue
+          walked.set(o, w)
+          from.set(o, from.get(v)!)
+          next.add(o)
+        }
+      }
+      queue = [...next]
+    }
+    for (const v of verts) {
+      const under = smooth((along(seam, P[v * 3])[1] - P[v * 3 + 1] - 0.5) / 1.5)
+      if (!under) continue
+      const round = walked.has(v) ? walked.get(v)! - gone(v, from.get(v)!) : Infinity
+      weight[v] *= 1 - under * smooth((round - 0.5) / 1.2)
+    }
+  }
+
+  /**
+   * Boca já aberta ou rosto bem mais largo que a referência: vizinhos de malha podem cair em partes
+   * diferentes dela. Onde isso rasgaria a pele, o movimento é nivelado entre os vizinhos. Na boca e nas
+   * pálpebras cortadas por nós as bordas têm de se separar: ficam como estão.
    */
   function easeTears(): void {
     const all = Array.from({ length: n0 }, (_, v) => v)
@@ -1246,6 +1297,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const o = to[e]
       return (1.2 * Math.sqrt((P[v * 3] - P[o * 3]) ** 2 + (P[v * 3 + 1] - P[o * 3 + 1]) ** 2 + (P[v * 3 + 2] - P[o * 3 + 2]) ** 2) + 0.02) ** 2
     })
+    const apart = new Set(gap ? [] : [...lip.keys(), ...lidRim.map((r) => r.v)])
     for (const d of moves.values()) {
       const zone = new Set<number>()
       for (let e = 0; e < from.length; e++) {
@@ -1257,6 +1309,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       for (let grow = 0; grow < 2; grow++) for (const v of [...zone]) for (const o of around.get(v) ?? []) zone.add(o)
       // Costura de UV: os vértices do mesmo ponto andam juntos, senão ela abre.
       for (const l of twins) if (l.some((v) => zone.has(v))) for (const v of l) zone.add(v)
+      for (const v of apart) zone.delete(v)
       for (let pass = 0; pass < 24; pass++) {
         const next: [number, number, number, number][] = []
         for (const v of zone) {
@@ -1569,7 +1622,11 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         const p = spots.get(i)!
         p[0] = (xL + xR) / 2 + 0.8 * (p[0] - (xL + xR) / 2)
       }
-      for (const i of new Set([...verts.get('teeth')!, ...verts.get('gums')!])) spots.get(i)![1] += raw(i)[1] > tpl.seam[12][1] ? -1 : 0.5
+      // De baixo é o que anda com a mandíbula: pela altura, canino e molar de baixo contavam metade em cada arcada.
+      const jaw = tpl.shapes.get('jawOpen')!
+      const below = new Set<number>()
+      jaw.idx.forEach((i, k) => { if (Math.hypot(jaw.d[k * 3], jaw.d[k * 3 + 1], jaw.d[k * 3 + 2]) > 0.3) below.add(i) })
+      for (const i of new Set([...verts.get('teeth')!, ...verts.get('gums')!])) spots.get(i)![1] += below.has(i) ? 0.5 : -1
     }
     if (o.fangs) {
       for (const c of tpl.canines) {
@@ -1708,6 +1765,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const tri: number[] = []
     const fade: number[] = []
     const slopes: V3[] = []
+    const home: [number, number][] = [] // ponto da beira do olho de onde vem a cor
     // Além do recorte a pálpebra some aos poucos sobre a pele, e ali pega a luz como ela.
     const FRINGE = 0.16 * R
     // No contorno da cabeça não há pele por baixo: ali a borda fica curta, senão some contra o fundo.
@@ -1737,6 +1795,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         lift.push(over(x, y))
         // Parte da beira do olho: a folha só anda sobre ele, e só a franja se espalha sobre a pele.
         pos.push(x, a, z0)
+        home.push([x, a])
         move.push(0, y - a, z1 - z0)
         if (j && k) {
           const q = base + j * (COLS + 1) + k
@@ -1758,10 +1817,11 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         move[(base + i) * 3 + 2] += Math.max(up, i < 2 * W ? start : 0) - start
       })
       // No meio do caminho o ponto anda em reta e cortaria o relevo da pele: a partida, uma linha sem área,
-      // sobe o que falta. A de baixo só serve ao olho fechado: aberta fica funda, atrás da pele e do globo, e chega
-      // à superfície no fim da piscada. Rente à pele, ela aparecia no meio do caminho como uma linha sob o olho.
+      // sobe o que falta. A de baixo só serve ao olho fechado: aberta fica dentro do globo, e chega à
+      // superfície no fim da piscada. Rente à pele, ela aparecia no meio do caminho como uma linha sob o olho; funda
+      // na mesma altura, aparecia pela boca aberta de quem tem o olho grande logo acima dela.
       if (dir < 0) {
-        for (let q = base * 3 + 2; q < pos.length; q += 3) { pos[q] -= 0.9 * R; move[q] += 0.9 * R }
+        for (let q = base * 3 + 2; q < pos.length; q += 3) { pos[q] -= 1.2 * R; move[q] += 1.2 * R; pos[q - 1] += 0.5 * R; move[q - 1] -= 0.5 * R }
         continue
       }
       let rise: number[] = Array(W).fill(0)
@@ -1807,7 +1867,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const shade = (i: number) => {
       const v = above(i)
       const j = Math.floor(v / (COLS + 1))
-      const edge = near(pos[v * 3], pos[v * 3 + 1])
+      const edge = near(...home[v])
       const t = 0.35 * smooth((j % (ROWS + 1)) / ROWS)
       const c = j === ROWS - 1 || j === ROWS ? lash : edge.map((q, i) => q + (skin[i] - q) * t)
       return new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace).toArray().concat(fade[v])
