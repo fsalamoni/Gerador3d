@@ -2,6 +2,17 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.25 — 2026-12-25 (olho de cor única fecha por inteiro; queixo sem furo de boca aberta)
+
+- **Olho de cor única, bem diferente da pele** (cabeça azul de olho vermelho, `followPaint`): o
+  contorno vai até onde a cor acaba e o globo leva a pintura original. Antes a piscada deixava uma
+  faixa vermelha. Só quando olho e pele diferem 40 ou mais em Lab (a, b), nos dois olhos.
+- **Queixo com a boca toda aberta**: o fundo do queixo não fura mais o queixo que desce (homem
+  barbudo importado). Modelo que já vem de boca aberta segue a regra antiga.
+- **Limites:** nos azuis sobra um fio escuro na linha do olho fechado e, em três, um pontinho
+  vermelho no canto de um olho; a fresta fina na piscada do ruivo importado continua.
+- `tests/rosto.ts` 103 casos.
+
 ## 0.7.24 — 2026-12-25 (criaturas reconhecidas sozinhas; focinho fechado por dentro)
 
 - **Criatura inserida monta sozinha** (só no app do PC). Sem rosto de gente nem de desenho, o motor

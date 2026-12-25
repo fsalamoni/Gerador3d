@@ -207,7 +207,7 @@ interface EyeFit {
   /** Quanto o contorno foi alargado e aberto. */
   stretch: [number, number]
   /** Olho pintado num rosto realista: recorte e pálpebra humanos, íris e branco do próprio rosto. */
-  own?: { iris: NonNullable<PaintedEye['iris']>; look: [number, number]; paint: Paint }
+  own?: { iris?: PaintedEye['iris']; look: [number, number]; paint: Paint }
   /** Olho grande pintado: íris (raio e cor) e cor da pele em volta. A pálpebra é fabricada. */
   drawn?: { iris?: PaintedEye['iris']; skin: V3; human: EyeFit; look: [number, number]; paint: Paint; lid: V3[]; around: V3[]; lash: V3 }
 }
@@ -942,6 +942,67 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     return (r << 16) | (g << 8) | b
   }
 
+  /**
+   * Olho de cor bem diferente da pele (vermelho num rosto azul) que passa do contorno encaixado: o contorno vai
+   * até onde a cor acaba, e o globo leva a pintura. Sem isto sobrava olho pintado na pele, e a piscada não o
+   * cobria. No olho humano a cor já muda na borda e nada se mexe. `null` se não é assim.
+   */
+  function followPaint(fits: EyeFit[]): EyeFit[] | null {
+    if (!paintOn) return null
+    const grown = fits.map((e): EyeFit | null => {
+      const c = mid(...e.rim)
+      const box = (l: V3[], k: number) => Math.max(...l.map((p) => p[k])) - Math.min(...l.map((p) => p[k]))
+      const wide = box(e.rim, 0)
+      const map = new DepthMap(P, edit.tri, c[0] - 1.2 * wide, c[1] - 1.2 * wide, 241, 241, wide / 100)
+      const see = paintOn(map)
+      const off = (q: number[], o: number[]) => Math.hypot(q[1] - o[1], q[2] - o[2])
+      const middle = (l: V3[]) => [0, 1, 2].map((k) => l.map((q) => q[k]).sort((x, y) => x - y)[l.length >> 1]) as V3
+      const rays = Array.from({ length: 48 }, (_, i) => [Math.cos((i / 24) * Math.PI), Math.sin((i / 24) * Math.PI)])
+      const tones = (l: number[][], ds: number[]) => l.flatMap(([x, y]) => ds.flatMap((d) => { const q = see(c[0] + x * d * wide, c[1] + y * d * wide); return q ? [q] : [] }))
+      // Só a metade de baixo: em cima a sombra da sobrancelha apaga a cor.
+      const low = rays.filter(([x, y]) => y < 0 && Math.abs(x) < 0.8)
+      const [inner, outer] = [tones(low, [0.04, 0.08, 0.12]), tones(low, [0.8, 0.9, 1])]
+      if (inner.length < 8 || outer.length < 8) return null
+      const color = middle(inner)
+      const [eye, skin] = [lab(color), lab(middle(outer))]
+      if (off(eye, skin) < 40) return null
+      const outline = e.rim.map((p): [number, number] => [p[0], p[1]])
+      const reach = rays.map(([x, y]) => {
+        const start = reachOutline(outline, [c[0], c[1]], x * wide, y * wide)
+        let far = start
+        for (let d = start; d < 0.75 && d < far + 0.05; d += 0.01) { const q = see(c[0] + x * d * wide, c[1] + y * d * wide); if (q && off(lab(q), eye) < off(lab(q), skin)) far = d }
+        return [start, far]
+      })
+      if (reach.reduce((a, [start, far]) => a + far / start, 0) / 48 < 1.08) return null
+      // Mediana da vizinhança tira um raio que escorreu por uma mancha; a média alisa.
+      const calm = reach.map((_, i) => [-2, -1, 0, 1, 2].map((k) => reach[(i + k + 48) % 48][1]).sort((x, y) => x - y)[2])
+      const rim = rays.map(([x, y], i): V3 => {
+        const d = Math.max(reach[i][0], (calm[(i + 47) % 48] + 2 * calm[i] + calm[(i + 1) % 48]) / 4) * wide
+        const [px, py] = [c[0] + x * d, c[1] + y * d]
+        const z = map.at(px, py)
+        return [px, py, Math.abs(z - c[2]) < 0.6 * wide ? z : c[2]]
+      })
+      const at = mid(...rim)
+      const radius = 0.62 * box(rim, 0)
+      const upper = lidLine(rim, true)
+      const closed = lidLine(rim, false).map((p): V3 => { const t = along(upper, p[0]); return [p[0], p[1] + (t[1] - p[1]) * 0.18, p[2] + (t[2] - p[2]) * 0.18] })
+      // Perto da borda e atrás dela vale a cor lisa do olho: nunca a pele nem a sombra da pálpebra.
+      const paint: Paint = (x, y) => {
+        const k = smooth((-polygonDistance(rim, x, y) / wide - 0.03) / 0.1)
+        const q = k ? see(x, y) : null
+        if (!q) return color
+        // De 0 (cor da pele) a 1 (cor do olho), sem degrau: a sombra fica no meio do caminho.
+        const [a, b] = [off(lab(q), eye), off(lab(q), skin)]
+        const w = k * smooth((b / (a + b || 1) - 0.25) / 0.25)
+        return color.map((m, i) => m + (q[i] - m) * w) as V3
+      }
+      return { ...e, rim, closed, radius, center: [at[0], at[1], at[2] - 0.8 * radius], own: { look: [at[0], at[1]], paint },
+        stretch: [0, 1].map((k) => (e.stretch[k] * box(rim, k)) / box(e.rim, k)) as [number, number] }
+    })
+    // Vem em par: num olho só é mancha de pintura ou sombra.
+    return grown[0] && grown[1] ? [grown[0], grown[1]] : null
+  }
+
   /** Rosto realista com os olhos pintados: guarda a íris e o branco da foto em vez de trocá-los por um globo de fábrica. */
   function keepOwn(fits: EyeFit[]): EyeFit[] {
     if (!lm.points || !paintOn) return fits
@@ -1009,7 +1070,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       // Olhão em que a janela da medida cabe inteira no branco. Vem em par de tamanho parecido; um só é engano.
       const wide = marks.map(([mx, my]) => paintOn(new DepthMap(P, edit.tri, mx - 3.2 * human, my - 3.2 * human, 257, 257, human / 40)))
       const [one, two] = marks.map(([mx, my], k) => goggleEye(wide[k], [mx, my], human))
-      if (!one || !two || Math.max(one.width, two.width) > 1.6 * Math.min(one.width, two.width)) return keepOwn(fits)
+      if (!one || !two || Math.max(one.width, two.width) > 1.6 * Math.min(one.width, two.width)) return followPaint(fits) ?? keepOwn(fits)
       // Franja por cima de um deles: a pálpebra dos dois fica com a cor mais clara, a da pele.
       one.skin = two.skin = lab(one.skin)[0] > lab(two.skin)[0] ? one.skin : two.skin
       for (const [k, eye] of [one, two].entries()) [seen[k], looks[k], paints[k]] = [eye, wide[k], keepPaint(wide[k], eye)]
@@ -1355,7 +1416,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const under = smooth((along(seam, P[v * 3])[1] - P[v * 3 + 1] - 0.5) / 1.5)
       if (!under) continue
       const round = walked.has(v) ? walked.get(v)! - gone(v, from.get(v)!) : Infinity
-      weight[v] *= 1 - under * smooth((round - 0.5) / 1.2)
+      // O fundo do queixo já dá uma volta de 2: parado, furava o queixo que descia (visto num barbudo importado).
+      // Com o vão do modelo o corpo vem logo abaixo e esticaria junto: ali o corte segue apertado.
+      weight[v] *= 1 - under * (gap ? smooth((round - 0.5) / 1.2) : smooth((round - 1.2) / 2.4))
     }
   }
 
