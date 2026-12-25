@@ -17,7 +17,9 @@ import { dist, fitWarp, rbfField, type Warp } from './face-warp'
 import type { FaceTemplate, TemplatePart, V3 } from './face-template'
 import { EditMesh } from './face-mesh-cut'
 import { reduceGeometry } from './mesh-reduce'
-import { buildMuzzleRig, muzzleFrame, skinColor } from './muzzle-rig'
+import { buildMuzzleRig, muzzleFrame, readTexels, skinColor } from './muzzle-rig'
+import { findMouthGap, type MouthGap } from './mouth-gap'
+import { paintedEye, type PaintedEye } from './painted-eye'
 import { computeFaceFrame, faceForward, meshCentroid, type FaceLandmarks } from './face-frame'
 
 export const MOUTH_INTERIOR_NAME = 'GR3D_MouthInterior'
@@ -102,9 +104,11 @@ function polygonDistance(poly: V3[], x: number, y: number): number {
 /** Mapa da superfície da frente (maior z) em uma grade xy. */
 class DepthMap {
   private readonly z: Float32Array
-  constructor(p: ArrayLike<number>, tri: ArrayLike<number>, private readonly x0: number, private readonly y0: number,
+  private readonly t: Int32Array
+  constructor(private readonly p: ArrayLike<number>, private readonly tri: ArrayLike<number>, private readonly x0: number, private readonly y0: number,
     private readonly w: number, private readonly h: number, private readonly step: number) {
     this.z = new Float32Array(w * h).fill(-Infinity)
+    this.t = new Int32Array(w * h).fill(-1)
     for (let t = 0; t < tri.length; t += 3) {
       const [a, b, c] = [tri[t] * 3, tri[t + 1] * 3, tri[t + 2] * 3]
       const [ax, ay, bx, by, cx, cy] = [p[a], p[a + 1], p[b], p[b + 1], p[c], p[c + 1]]
@@ -121,7 +125,7 @@ class DepthMap {
           const v = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / den
           if (u < -1e-6 || v < -1e-6 || u + v > 1 + 1e-6) continue
           const z = u * p[a + 2] + v * p[b + 2] + (1 - u - v) * p[c + 2]
-          if (z > this.z[j * w + i]) this.z[j * w + i] = z
+          if (z > this.z[j * w + i]) { this.z[j * w + i] = z; this.t[j * w + i] = t }
         }
       }
     }
@@ -132,7 +136,21 @@ class DepthMap {
     const j = Math.round((y - this.y0) / this.step)
     return i < 0 || j < 0 || i >= this.w || j >= this.h ? -Infinity : this.z[j * this.w + i]
   }
+
+  /** Triângulo da frente em (x, y): os três vértices e o peso de cada um. */
+  hit(x: number, y: number): { v: V3; k: V3 } | null {
+    const i = Math.round((x - this.x0) / this.step)
+    const j = Math.round((y - this.y0) / this.step)
+    const t = i < 0 || j < 0 || i >= this.w || j >= this.h ? -1 : this.t[j * this.w + i]
+    if (t < 0) return null
+    const v: V3 = [this.tri[t], this.tri[t + 1], this.tri[t + 2]]
+    const [a, b, c] = v.map((q): V3 => [this.p[q * 3], this.p[q * 3 + 1], 0])
+    return { v, k: closestOnTriangle([x, y, 0], a, b, c) }
+  }
 }
+
+/** Cor (sRGB 0–255) da pintura original do olho em (x, y), no referencial do rosto. */
+type Paint = (x: number, y: number) => V3
 
 /** Ponto mais próximo do triângulo, em coordenadas baricêntricas (Ericson, RTCD 5.1.5). */
 function closestOnTriangle(p: V3, a: V3, b: V3, c: V3): V3 {
@@ -188,6 +206,8 @@ interface EyeFit {
   radius: number
   /** Quanto o contorno foi alargado e aberto. */
   stretch: [number, number]
+  /** Olho grande pintado: íris (raio e cor) e cor da pele em volta. A pálpebra é fabricada. */
+  drawn?: { iris?: PaintedEye['iris']; skin: V3; human: EyeFit; look: [number, number]; paint: Paint; lid: V3[] }
 }
 
 const originals = new WeakMap<THREE.Mesh, { source: THREE.BufferGeometry; built: THREE.BufferGeometry }>()
@@ -377,10 +397,14 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     for (let i = 1; i < s.length; i++) s[i][0] = Math.max(s[i][0], s[i - 1][0] + 1e-3)
     return s
   }
-  if (opts.mouth) crease = findCrease(placeSeam())
+  // Boca que o modelo já traz aberta: não se corta nem se põe dente e língua de fábrica no meio.
+  const gap = opts.mouth
+    ? findMouthGap(P, edit.tri, { left: here(lm.mouthLeft), right: here(lm.mouthRight), upper: here(lm.upperLip), lower: here(lm.lowerLip) }, mirrored)
+    : null
+  if (opts.mouth) crease = gap ? gapLine(gap, placeSeam()) : findCrease(placeSeam())
   const seam = placeSeam()
   const [xL, xR] = [seam[0][0], seam[seam.length - 1][0]]
-  const eyes: EyeFit[] = opts.eyes ? [0, 1].map((e) => fitEye(e as 0 | 1)) : []
+  const eyes: EyeFit[] = opts.eyes ? fitEyes() : []
 
   const onLipBand = (v: number) => {
     const [x, y, z] = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]
@@ -391,7 +415,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const nearEye = (v: number, reach: number) => {
     const [x, y, z] = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]
     return eyes.some((e) => z > e.center[2] - 0.6 && z < e.center[2] + e.radius + 2.5
-      && Math.hypot(x - e.center[0], y - e.center[1]) < e.radius * 1.5 + reach)
+      && Math.hypot(x - e.center[0], y - e.center[1]) < e.radius * 1.5 + reach
+      && (!e.drawn || polygonDistance(e.rim, x, y) < 0.4 + reach))
   }
   // Malhas simples precisam de mais triângulos para lábios e pálpebras dobrarem.
   for (let pass = 0; pass < 7; pass++) {
@@ -407,7 +432,13 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   /** +1 lábio de cima, −1 de baixo, 0 fora da boca. */
   const lip = new Map<number, number>()
   const lipRim: { v: number; upper: boolean }[] = []
-  if (opts.mouth) {
+  let jaws = gap?.jaw(P, edit.tri, edit.count)
+  if (gap) {
+    for (let v = 0; v < edit.count; v++) {
+      const [x, y, z] = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]
+      if (x > gap.x0 && x < gap.x1 && z > gap.back(x) && Math.abs(y - gap.middle(x, z)) < 0.8 * gap.width) lip.set(v, jaws![v] > 0.5 ? -1 : 1)
+    }
+  } else if (opts.mouth) {
     // Bordas abertas da malha: arestas usadas por um triângulo só.
     const openEdges = () => {
       const all = new Set<string>()
@@ -555,7 +586,11 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
 
   const lidRim: { v: number; eye: EyeFit }[] = []
   for (const eye of eyes) {
+    // Olho grande: só a pele que se liga à parte visível dele. Atrás pode estar o céu da boca.
+    const facing = eye.drawn && facingSkin(eye)
+    const before = edit.count
     const inBand = (v: number) => {
+      if (facing) return v >= before || facing.has(v)
       const [x, y, z] = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]
       return z > eye.center[2] - 1.3 * eye.radius && Math.hypot(x - eye.center[0], y - eye.center[1]) < eye.radius * 2
     }
@@ -578,10 +613,14 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     for (let v = first; v < edit.count; v++) rim.add(v)
     edit.removeTriangles((a, b, c) => inBand(a) && inBand(b) && inBand(c)
       && polygonDistance(eye.rim, (P[a * 3] + P[b * 3] + P[c * 3]) / 3, (P[a * 3 + 1] + P[b * 3 + 1] + P[c * 3 + 1]) / 3) < 0)
+    if (eye.drawn) dropIslands(rim)
     const used = new Set(edit.tri)
     for (const v of rim) if (used.has(v)) lidRim.push({ v, eye })
     // O globo encosta por trás da borda das pálpebras. Um vinco fundo não pode empurrá-lo
     // para dentro da cabeça: usa o quartil, e a pele que sobrar atrás se assenta sobre ele.
+    // Dobra ou camada escondida atrás da pele não diz onde o olho está, nem sai do lugar.
+    const inFront = (v: number) => P[v * 3 + 2] > depth.at(P[v * 3], P[v * 3 + 1]) - 0.35
+    if (eye.drawn) restGlobe(eye, lidRim.filter((x) => x.eye === eye && inFront(x.v)).map(({ v }): V3 => [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]))
     const R = eye.radius * LID_LIFT
     const fits: number[] = []
     for (const { v, eye: e } of lidRim) {
@@ -589,25 +628,44 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const d = Math.hypot(P[v * 3] - eye.center[0], P[v * 3 + 1] - eye.center[1])
       if (d < R * 0.98) fits.push(P[v * 3 + 2] - Math.sqrt(R * R - d * d))
     }
-    if (fits.length) eye.center[2] = fits.sort((x, y) => x - y)[Math.floor(fits.length / 4)]
+    if (fits.length && !eye.drawn) eye.center[2] = fits.sort((x, y) => x - y)[Math.floor(fits.length / 4)]
     for (let v = 0; v < edit.count; v++) {
       const h = Math.hypot(P[v * 3] - eye.center[0], P[v * 3 + 1] - eye.center[1])
       if (h >= R || P[v * 3 + 2] < eye.center[2] - 0.6) continue
       const out = signed(P[v * 3], P[v * 3 + 1])
+      if (eye.drawn && (!inFront(v) || inMouth(v))) continue
       if (out < 0) continue // dentro da abertura só restam dobras fundas do modelo: ficam atrás do globo
       // A borda assenta no globo e a pele em volta volta aos poucos à forma do modelo. Olho
       // esculpido fechado tem um vinco ali; cortado, o vinco viraria uma borda em degraus.
       const on = eye.center[2] + Math.sqrt(R * R - h * h)
-      P[v * 3 + 2] = on + (Math.max(P[v * 3 + 2], on) - on) * smooth(out / (0.45 * eye.radius))
+      // No olho grande a pele só sai da frente do globo: assentá-la inteira achataria nariz e bochecha.
+      P[v * 3 + 2] = eye.drawn ? Math.max(P[v * 3 + 2], on)
+        : on + (Math.max(P[v * 3 + 2], on) - on) * smooth(out / (0.45 * eye.radius))
     }
   }
 
   // ── 3. Movimento de cada vértice ──────────────────────────────────────────
   const fitted = new Map<number, V3>()
+  /** Lado da boca de cada vértice da referência: +1 de cima, −1 de baixo. */
+  const side = new Map([...tpl.upperLip.map((i): [number, number] => [i, 1]), ...tpl.lowerLip.map((i): [number, number] => [i, -1])])
   for (const i of skinVerts) {
     const p = place(tp(i))
+    if (gap && p[0] > gap.x0 && p[0] < gap.x1) {
+      // A referência tem os lábios encostados: cada um vai até a beira do vão do modelo.
+      const y = along(seam, p[0])[1]
+      const s = side.get(i) ?? (p[1] > y ? 1 : -1)
+      const go = (s > 0 ? gap.upper(p[0]) : gap.lower(p[0])) - y
+      // Alcance maior que o deslocamento, senão a pele passaria por cima de si mesma.
+      const near = Math.exp(-(((p[1] - y) / Math.max(0.25 * gap.width, 2 * Math.abs(go))) ** 2))
+      if (Math.abs(p[1] - y) < 0.8 * gap.width) side.set(i, s)
+      p[1] += go * near
+      const dz = depth.at(p[0], p[1]) - p[2]
+      if (Math.abs(dz) < 1.5) p[2] += dz * near
+    }
     // A pele em volta acompanha o olho que foi aberto ou aumentado.
-    for (const e of eyes) {
+    // (Olho grande pintado: vale o humano; esticar até lá dobraria a pele por cima da boca.)
+    for (const eye of eyes) {
+      const e = eye.drawn?.human ?? eye
       const k = 1 - smooth((Math.hypot(p[0] - e.center[0], p[1] - e.center[1]) / e.radius - 0.8) / 1.2)
       p[0] += (p[0] - e.center[0]) * (e.stretch[0] - 1) * k
       p[1] += (p[1] - e.center[1]) * (e.stretch[1] - 1) * k
@@ -616,6 +674,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   }
   const link = linkToTemplate()
   const n0 = edit.count
+  if (gap) keepToHead(link.weight)
   const moves = new Map<string, Float32Array>()
   for (const [name, s] of tpl.shapes) {
     const full = new Float32Array(T.length)
@@ -633,6 +692,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       }
     }
     moves.set(name, d)
+  }
+  if (gap) {
+    followGap(gap)
+    easeTears()
   }
   for (const eye of eyes) closeLid(eye)
 
@@ -715,9 +778,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   install(mesh, source, built)
 
   // ── 4. Anatomia ───────────────────────────────────────────────────────────
-  if (opts.mouth) mesh.add(buildMouth(opts.mouthOptions ?? {}))
+  if (opts.mouth && !gap) mesh.add(buildMouth(opts.mouthOptions ?? {}))
   const eyeOptions = opts.eyeOptions ?? {}
-  if (eyes.length) mesh.add(buildEyes(eyeOptions.irisColor === undefined ? { ...eyeOptions, irisColor: seenIris() } : eyeOptions))
+  if (eyes.length) mesh.add(buildEyes(eyeOptions.irisColor === undefined ? { ...eyeOptions, irisColor: seenIris() ?? drawnIris() } : eyeOptions))
   return names
 
   // ── Auxiliares (usam o encaixe acima) ─────────────────────────────────────
@@ -827,6 +890,338 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     return Math.hypot(iris.r - skin.r, iris.g - skin.g, iris.b - skin.b) < 0.1 ? undefined : iris.getHex()
   }
 
+  /** Cor da íris pintada, medida junto com o tamanho do olho (sem precisar dos 68 pontos). */
+  function drawnIris(): number | undefined {
+    const seen = eyes.flatMap((e) => (e.drawn?.iris ? [e.drawn.iris.color] : []))
+    if (!seen.length) return undefined
+    const [r, g, b] = [0, 1, 2].map((k) => Math.round(seen.reduce((s, c) => s + c[k], 0) / seen.length))
+    return (r << 16) | (g << 8) | b
+  }
+
+  /**
+   * Os dois olhos. Quando a textura mostra um olho pintado bem maior que o humano encaixado
+   * (desenho), o recorte segue o contorno pintado e o globo cresce junto. Dentro da folga
+   * (rosto humano, estátua) nada muda.
+   */
+  function fitEyes(): EyeFit[] {
+    const fits = [fitEye(0), fitEye(1)]
+    const uv = source.getAttribute('uv')
+    const tint = source.getAttribute('color')
+    const texel = uv && readTexels(muzzleSkin as THREE.MeshStandardMaterial, 2048)
+    if (!texel && !tint) return fits
+    const apart = dist(here(lm.eyeLeft), here(lm.eyeRight))
+    const box = (e: EyeFit) => [0, 1].map((k) => Math.max(...e.rim.map((p) => p[k])) - Math.min(...e.rim.map((p) => p[k])))
+    const human = Math.min(...fits.map((e) => box(e)[0] / e.stretch[0]))
+    const marks = [here(lm.eyeLeft), here(lm.eyeRight)]
+    const paints: Paint[] = []
+    const seen = fits.map((e, k) => {
+      const [w, h] = box(e)
+      const [mx, my] = marks[k]
+      const step = human / 40
+      const map = new DepthMap(P, edit.tri, mx - 1.6 * human, my - 1.6 * human, 129, 129, step)
+      const seeColor = (x: number, y: number): V3 | null => {
+        const q = map.hit(x, y)
+        if (!q) return null
+        const mix = (f: (v: number) => number) => q.v.reduce((s, v, c) => s + f(v) * q.k[c], 0)
+        if (texel) return texel(mix((v) => uv.getX(v)), mix((v) => uv.getY(v)))
+        const c = new THREE.Color(mix((v) => tint.getX(v)), mix((v) => tint.getY(v)), mix((v) => tint.getZ(v))).convertLinearToSRGB()
+        return [c.r * 255, c.g * 255, c.b * 255]
+      }
+      const drawn = paintedEye(seeColor, [mx, my], human)
+      if (!drawn || (drawn.width <= 1.15 * w && drawn.height <= 1.35 * h)) return null
+      paints[k] = keepPaint(seeColor, drawn)
+      return drawn
+    })
+    if (!seen[0] && !seen[1]) return fits
+    // Um lado encoberto (franja, sombra): espelha o outro em volta do ponto marcado.
+    const pair = seen.map((s, k): PaintedEye => {
+      if (s) return s
+      const o = seen[1 - k]!
+      const flip = (q: [number, number]): [number, number] => [marks[k][0] - (q[0] - marks[1 - k][0]), marks[k][1] + q[1] - marks[1 - k][1]]
+      const flipBack = (q: [number, number]): [number, number] => [marks[1 - k][0] - (q[0] - marks[k][0]), marks[1 - k][1] + q[1] - marks[k][1]]
+      paints[k] = (x, y) => paints[1 - k](...flipBack([x, y]))
+      return { ...o, center: flip(o.center), look: flip(o.look), outline: o.outline.map(flip).reverse() }
+    })
+    const radii = pair.flatMap((s) => (s.iris ? [s.iris.radius] : []))
+    return fits.map((e, k) => {
+      const s = pair[k]
+      // Teto: os dois globos não podem se encostar no meio do nariz.
+      const cap = Math.min(1, (0.85 * apart) / s.width, (0.95 * apart) / s.height)
+      const [sw, sh] = [s.width * cap, s.height * cap]
+      const old = mid(...e.rim)
+      const ring = (slack: number) => Array.from({ length: 48 }, (_, i): V3 => {
+        const [dx, dy] = [Math.cos((i / 24) * Math.PI) * sw, Math.sin((i / 24) * Math.PI) * sh]
+        const t = reachOutline(s.outline, s.center, dx, dy) * cap * slack
+        const [x, y] = [s.center[0] + dx * t, s.center[1] + dy * t]
+        const z = depth.at(x, y)
+        return [x, y, Number.isFinite(z) && Math.abs(z - old[2]) < 1.5 ? z : old[2]]
+      })
+      // O recorte é rente à pintura (cílio e dobra ficam na pele); a pálpebra vai além dele e cobre a beira.
+      const [rim, lid] = [ring(1), ring(1.17)]
+      // Folga também nos cantos: recorte perto da beira do globo afundaria com ele.
+      const radius = Math.max(0.62 * Math.max(sw, sh), 1.25 * Math.max(...lid.map((p) => Math.hypot(p[0] - s.center[0], p[1] - s.center[1]))))
+      const [lower, upper] = [lidLine(rim, false), lidLine(rim, true)]
+      const closed = lower.map((p): V3 => { const t = along(upper, p[0]); return [p[0], p[1] + (t[1] - p[1]) * 0.18, p[2] + (t[2] - p[2]) * 0.18] })
+      return {
+        side: e.side, rim, closed, radius,
+        center: [s.center[0], s.center[1], old[2] - radius * 0.8],
+        stretch: e.stretch,
+        drawn: { human: e, lid, paint: paints[k], look: s.look, skin: s.skin, iris: s.iris && { color: s.iris.color, radius: (cap * radii.reduce((a, b) => a + b, 0)) / radii.length } },
+      }
+    })
+  }
+
+  /**
+   * Guarda a pintura do olho antes do recorte. Fora do contorno só há íris continuada ou o
+   * branco do olho: é o que o globo mostra quando vira, nunca pele nem cílio.
+   */
+  function keepPaint(see: (x: number, y: number) => V3 | null, eye: PaintedEye): Paint {
+    const N = 192
+    const [cx, cy] = eye.center
+    const step = (1.7 * Math.max(eye.width, eye.height)) / N
+    const grid = new Float32Array(N * N * 3)
+    let last: V3 = [245, 245, 245]
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const [dx, dy] = [(i - N / 2) * step, (j - N / 2) * step]
+      const far = dx || dy ? reachOutline(eye.outline, eye.center, dx, dy) : 2
+      const t = Math.min(1, 0.95 * far)
+      last = see(cx + dx * t, cy + dy * t) ?? last
+      const inIris = eye.iris && Math.hypot(cx + dx - eye.look[0], cy + dy - eye.look[1]) < 1.05 * eye.iris.radius
+      const w = inIris ? 0 : smooth((1.02 - far) / 0.08)
+      grid.set(last.map((c, q) => c + (eye.white[q] - c) * w), (j * N + i) * 3)
+    }
+    return (x, y) => {
+      const [u, v] = [(x - cx) / step + N / 2, (y - cy) / step + N / 2].map((q) => Math.min(N - 1.001, Math.max(0, q)))
+      const [i, j] = [Math.floor(u), Math.floor(v)]
+      const mix = (c: number) => {
+        const g = (a: number, b: number) => grid[((j + b) * N + i + a) * 3 + c]
+        const [p, q] = [u - i, v - j]
+        return (g(0, 0) * (1 - p) + g(1, 0) * p) * (1 - q) + (g(0, 1) * (1 - p) + g(1, 1) * p) * q
+      }
+      return [mix(0), mix(1), mix(2)]
+    }
+  }
+
+  /**
+   * Olho grande num rosto curvo olha para o lado: o globo se apoia no plano do recorte (e não
+   * reto para a frente, que afundava o lado de dentro). Raio com folga até o ponto mais longe.
+   */
+  function restGlobe(eye: EyeFit, rim: V3[]): void {
+    if (rim.length < 8) return
+    const o = mid(...rim)
+    // Plano z = a·x + b·y por mínimos quadrados.
+    let [xx, xy, yy, xz, yz] = [0, 0, 0, 0, 0]
+    for (const p of rim) {
+      const [x, y, z] = [p[0] - o[0], p[1] - o[1], p[2] - o[2]]
+      xx += x * x; xy += x * y; yy += y * y; xz += x * z; yz += y * z
+    }
+    const det = xx * yy - xy * xy
+    if (!(det > 1e-9)) return
+    let [a, b] = [(xz * yy - yz * xy) / det, (yz * xx - xz * xy) / det]
+    const steep = Math.hypot(a, b)
+    if (steep > 1) { a /= steep; b /= steep } // no máximo 45°
+    const l = Math.hypot(a, b, 1)
+    const n: V3 = [-a / l, -b / l, 1 / l]
+    const parts = rim.map((p) => {
+      const d = [p[0] - o[0], p[1] - o[1], p[2] - o[2]]
+      const up = d[0] * n[0] + d[1] * n[1] + d[2] * n[2]
+      return [up, Math.sqrt(Math.max(0, d[0] ** 2 + d[1] ** 2 + d[2] ** 2 - up * up))]
+    })
+    const reach = parts.map((q) => q[1]).sort((x, y) => x - y)[Math.floor(parts.length * 0.97)]
+    // Teto: os dois globos não podem se atravessar.
+    eye.radius = Math.min(Math.max(eye.radius, 1.4 * reach), 0.52 * Math.abs(eyes[0].center[0] - eyes[1].center[0]))
+    const R = eye.radius * LID_LIFT
+    const back = parts.map(([up, r]) => Math.sqrt(Math.max(0, R * R - r * r)) - up).sort((x, y) => x - y)[Math.floor(parts.length * 0.75)]
+    eye.center = [0, 1, 2].map((k) => o[k] - n[k] * back) as V3
+  }
+
+  /** Até onde ir na direção (dx, dy) a partir do centro para tocar o contorno convexo. */
+  function reachOutline(poly: [number, number][], c: [number, number], dx: number, dy: number): number {
+    let far = 0
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [ax, ay] = [poly[j][0] - c[0], poly[j][1] - c[1]]
+      const [ex, ey] = [poly[i][0] - poly[j][0], poly[i][1] - poly[j][1]]
+      const den = dx * ey - dy * ex
+      if (Math.abs(den) < 1e-12) continue
+      const [t, u] = [(ax * ey - ay * ex) / den, (ax * dy - ay * dx) / den]
+      if (t > far && u >= -1e-9 && u <= 1 + 1e-9) far = t
+    }
+    return far || 1
+  }
+
+  /** A linha de `findCrease` quando a boca já é aberta: o meio do vão. */
+  function gapLine(g: MouthGap, line: V3[]): V3[] {
+    return Array.from({ length: 65 }, (_, i): V3 => {
+      const x = line[0][0] + ((line[line.length - 1][0] - line[0][0]) * i) / 64
+      const y = along(line, x)[1]
+      const out = Math.max(0, g.x0 - x, x - g.x1)
+      return [x, y, ((g.lower(x) + g.upper(x)) / 2 - y) * (1 - smooth(out / (0.2 * g.width)))]
+    })
+  }
+
+  /**
+   * Movimento das paredes do vão: o assoalho segue o lábio de baixo, o céu segue o de cima, e no
+   * fundo (garganta) e nos cantos um passa no outro aos poucos. A pele estica em vez de rasgar.
+   */
+  function followGap(g: MouthGap): void {
+    const N = 32
+    const rimAt = (side: 1 | -1) => Array.from({ length: N + 1 }, (_, k) => {
+      const x = g.x0 + ((g.x1 - g.x0) * k) / N
+      const goal: V3 = [x, side > 0 ? g.upper(x) : g.lower(x), g.front(x)]
+      let [best, near] = [Infinity, -1]
+      for (const [v, s] of lip) {
+        const d = s === side ? dist([P[v * 3], P[v * 3 + 1], P[v * 3 + 2]], goal) : Infinity
+        if (d < best) { best = d; near = v }
+      }
+      return near
+    })
+    jaws = g.jaw(P, edit.tri, n0) // o recorte dos olhos criou vértices
+    const [top, low] = [rimAt(1), rimAt(-1)]
+    if (top.includes(-1) || low.includes(-1)) return
+    const wall: { v: number; at: number; jaw: number; k: number }[] = []
+    const zone: number[] = []
+    for (let v = 0; v < n0; v++) {
+      const [x, y, z] = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]
+      if (g.inside(x, y, z)) {
+        wall.push({ v, at: clamp01((x - g.x0) / (g.x1 - g.x0)) * N, jaw: jaws[v], k: smooth((g.front(x) - z) / (0.12 * g.width)) })
+        zone.push(v)
+      } else {
+        const end = x < (g.x0 + g.x1) / 2 ? g.x0 : g.x1
+        if (Math.hypot(x - end, y - g.middle(end, z), z - g.front(end)) < 0.22 * g.width) zone.push(v)
+      }
+    }
+    const around = ringOf(zone)
+    for (const d of moves.values()) {
+      const line = (ids: number[]) => {
+        let l = ids.map((v): V3 => [d[v * 3], d[v * 3 + 1], d[v * 3 + 2]])
+        for (let pass = 0; pass < 3; pass++) l = l.map((q, k) => mid(l[Math.max(0, k - 1)], q, q, l[Math.min(N, k + 1)]))
+        return (at: number, c: number) => { const k = Math.min(N - 1, Math.floor(at)); return l[k][c] + (l[k + 1][c] - l[k][c]) * (at - k) }
+      }
+      const [up, down] = [line(top), line(low)]
+      for (const { v, at, jaw, k } of wall) {
+        for (let c = 0; c < 3; c++) d[v * 3 + c] += (up(at, c) * (1 - jaw) + down(at, c) * jaw - d[v * 3 + c]) * k
+      }
+      for (let pass = 0; pass < 10; pass++) {
+        const old = d.slice()
+        for (const v of zone) {
+          const ring = around.get(v)
+          if (!ring) continue
+          for (let c = 0; c < 3; c++) d[v * 3 + c] = (old[v * 3 + c] + ring.reduce((s, i) => s + old[i * 3 + c], 0) / ring.length) / 2
+        }
+      }
+    }
+  }
+
+  /** Pele do olho grande, seguida pela malha a partir do que se vê de frente dentro do contorno. */
+  function facingSkin(eye: EyeFit): Set<number> {
+    const close = Array.from({ length: edit.count }, (_, v) => v).filter(aroundRim(eye, 0.3))
+    const out = new Set(close.filter((v) => P[v * 3 + 2] > depth.at(P[v * 3], P[v * 3 + 1]) - 0.15))
+    spread(out, ringOf(close))
+    return out
+  }
+
+  /** Ponto da boca já aberta (dente, céu, língua), e não da pele do rosto. */
+  function inMouth(v: number): boolean {
+    const [x, y, z] = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]
+    return !!gap && (gap.inside(x, y, z) || (x > gap.x0 && x < gap.x1 && y < gap.upper(x) && y > gap.lower(x)))
+  }
+
+  /** Teste "a menos de `reach` do contorno do olho"; a caixa em volta descarta quase todos sem conta. */
+  function aroundRim(eye: EyeFit, reach: number): (v: number) => boolean {
+    const [xs, ys] = [eye.rim.map((q) => q[0]), eye.rim.map((q) => q[1])]
+    const [x0, x1, y0, y1] = [Math.min(...xs) - reach, Math.max(...xs) + reach, Math.min(...ys) - reach, Math.max(...ys) + reach]
+    return (v) => {
+      const [x, y] = [P[v * 3], P[v * 3 + 1]]
+      return x > x0 && x < x1 && y > y0 && y < y1 && polygonDistance(eye.rim, x, y) < reach
+    }
+  }
+
+  /** Retalhos que o recorte do olho soltou do resto da malha saem. */
+  function dropIslands(rim: Set<number>): void {
+    const all = new Set(edit.tri)
+    const ring = ringOf([...all])
+    const left = new Set(all)
+    const pieces: Set<number>[] = []
+    for (const v of all) {
+      if (!left.has(v)) continue
+      const piece = new Set([v])
+      spread(piece, ring)
+      for (const o of piece) left.delete(o)
+      pieces.push(piece)
+    }
+    const biggest = Math.max(...pieces.map((q) => q.size))
+    for (const piece of pieces) {
+      if (piece.size < 0.02 * biggest && [...rim].some((v) => piece.has(v))) edit.removeTriangles((a) => piece.has(a))
+    }
+  }
+
+  function spotOf(v: number): string { return `${P[v * 3].toFixed(4)},${P[v * 3 + 1].toFixed(4)},${P[v * 3 + 2].toFixed(4)}` }
+  function twinsOf(verts: Iterable<number>): Map<string, number[]> {
+    const out = new Map<string, number[]>()
+    for (const v of verts) { const l = out.get(spotOf(v)); if (l) l.push(v); else out.set(spotOf(v), [v]) }
+    return out
+  }
+
+  /** Cresce o conjunto pelos vizinhos de malha que estejam em `ring`. */
+  function spread(out: Set<number>, ring: Map<number, number[]>): void {
+    const twins = twinsOf(ring.keys())
+    const queue = [...out]
+    for (let k = 0; k < queue.length; k++) {
+      for (const o of [...(ring.get(queue[k]) ?? []), ...(twins.get(spotOf(queue[k])) ?? [])]) {
+        if (!out.has(o) && ring.has(o)) { out.add(o); queue.push(o) }
+      }
+    }
+  }
+
+  /** Mão ou roupa encostada no queixo fica quieta: só se mexe o que a malha liga ao rosto. */
+  function keepToHead(weight: Float32Array): void {
+    const moving: number[] = []
+    for (let v = 0; v < weight.length; v++) if (weight[v]) moving.push(v)
+    const out = new Set(moving.filter((v) => lip.has(v)))
+    spread(out, ringOf(moving))
+    for (const v of moving) if (!out.has(v)) weight[v] = 0
+  }
+
+  /**
+   * Boca já aberta: a referência estica muito e vizinhos de malha podem cair em partes diferentes
+   * dela. Onde isso rasgaria a pele, o movimento é nivelado entre os vizinhos.
+   */
+  function easeTears(): void {
+    const all = Array.from({ length: n0 }, (_, v) => v)
+    const around = ringOf(all)
+    const twins = [...twinsOf(all).values()].filter((l) => l.length > 1)
+    const from: number[] = []
+    const to: number[] = []
+    for (const [v, ring] of around) for (const o of ring) if (v < o) { from.push(v); to.push(o) }
+    const limit = Float32Array.from(from, (v, e) => {
+      const o = to[e]
+      return (1.2 * Math.sqrt((P[v * 3] - P[o * 3]) ** 2 + (P[v * 3 + 1] - P[o * 3 + 1]) ** 2 + (P[v * 3 + 2] - P[o * 3 + 2]) ** 2) + 0.02) ** 2
+    })
+    for (const d of moves.values()) {
+      const zone = new Set<number>()
+      for (let e = 0; e < from.length; e++) {
+        const [v, o] = [from[e] * 3, to[e] * 3]
+        const [x, y, z] = [d[v] - d[o], d[v + 1] - d[o + 1], d[v + 2] - d[o + 2]]
+        if (x * x + y * y + z * z > limit[e]) zone.add(from[e]).add(to[e])
+      }
+      if (!zone.size) continue
+      for (let grow = 0; grow < 2; grow++) for (const v of [...zone]) for (const o of around.get(v) ?? []) zone.add(o)
+      // Costura de UV: os vértices do mesmo ponto andam juntos, senão ela abre.
+      for (const l of twins) if (l.some((v) => zone.has(v))) for (const v of l) zone.add(v)
+      for (let pass = 0; pass < 24; pass++) {
+        const next: [number, number, number, number][] = []
+        for (const v of zone) {
+          const ring = around.get(v)
+          if (!ring) continue
+          const m = [0, 0, 0]
+          for (const o of ring) for (let c = 0; c < 3; c++) m[c] += d[o * 3 + c] / ring.length
+          next.push([v, m[0], m[1], m[2]])
+        }
+        for (const [v, x, y, z] of next) { d[v * 3] = x; d[v * 3 + 1] = y; d[v * 3 + 2] = z }
+      }
+    }
+  }
+
   function fitEye(e: 0 | 1): EyeFit {
     const size = opts.eyeOptions?.size ?? 1
     let rim = tpl.eyes[e].map((i) => place(tp(i)))
@@ -882,7 +1277,6 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const cell = 0.6
     const key = (x: number, y: number, z: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`
     const grid = new Map<string, number[]>()
-    const side = new Map([...tpl.upperLip.map((i): [number, number] => [i, 1]), ...tpl.lowerLip.map((i): [number, number] => [i, -1])])
     const tris = new Map<number, number[]>()
     // Caixa da pele do modelo de referência já ajustada, com a folga da busca (4 células). Fora
     // dela não há o que procurar: poupa a nuca inteira e acompanha bocas mais largas que a humana.
@@ -941,12 +1335,38 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
 
   /** Faz as duas bordas se encontrarem exatamente e passarem por fora do globo. */
   function closeLid(eye: EyeFit): void {
+    settleLid(eye)
+    // Costura de UV cortada pelo recorte: os dois lados andam juntos.
+    if (eye.drawn) weldMoves((v) => polygonDistance(eye.rim, P[v * 3], P[v * 3 + 1]) < 0.5 * eye.radius && P[v * 3 + 2] > eye.center[2] - eye.radius)
+  }
+
+  /** Mesmo movimento para vértices no mesmo lugar. */
+  function weldMoves(among: (v: number) => boolean): void {
+    const same = new Map<string, number[]>()
+    for (let v = 0; v < n0; v++) {
+      if (!among(v)) continue
+      const k = [0, 1, 2].map((c) => Math.round(P[v * 3 + c] * 1e4)).join()
+      const l = same.get(k)
+      if (l) l.push(v); else same.set(k, [v])
+    }
+    for (const l of same.values()) {
+      if (l.length < 2) continue
+      for (const d of moves.values()) for (let c = 0; c < 3; c++) {
+        const m = l.reduce((s, v) => s + d[v * 3 + c], 0) / l.length
+        for (const v of l) d[v * 3 + c] = m
+      }
+    }
+  }
+
+  function settleLid(eye: EyeFit): void {
     const d = moves.get(`eyeBlink${eye.side}`)!
     const mine = lidRim.filter((x) => x.eye === eye).map((x) => x.v).sort((a, b) => P[a * 3] - P[b * 3])
     if (mine.length < 4) return
+    // Olho grande: quem fecha é a pálpebra fabricada. Esticar a pele até lá arrastaria cílio e sobrancelha.
+    if (eye.drawn) for (let v = 0; v < d.length; v++) d[v] *= 0.12
     const [lower, upper] = [lidLine(eye.rim, false), lidLine(eye.rim, true)]
     const isUpper = (x: number, y: number) => y > (along(lower, x)[1] + along(upper, x)[1]) / 2
-    for (const up of [true, false]) {
+    for (const up of eye.drawn ? [] : [true, false]) {
       const rim = mine.filter((v) => isUpper(P[v * 3], P[v * 3 + 1]) === up)
       if (rim.length < 2) continue
       // Erro da borda em x: onde devia chegar menos onde a referência a leva.
@@ -969,10 +1389,19 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const Rm = eye.radius * 1.015
     const near: number[] = []
     for (let v = 0; v < n0; v++) {
+      // Dente e céu da boca passam por trás do olho grande: empurrados para a frente, furariam o lábio.
+      if (eye.drawn && (inMouth(v) || P[v * 3 + 2] < depth.at(P[v * 3], P[v * 3 + 1]) - 0.35)) continue
       if (P[v * 3 + 2] > eye.center[2] - 0.2 * R && Math.hypot(P[v * 3] - eye.center[0], P[v * 3 + 1] - eye.center[1]) < 2.6 * eye.radius) near.push(v)
     }
     const around = ringOf(near)
     const rim = new Set(mine)
+    const held: [v: number, k: number][] = []
+    const holds = aroundRim(eye, 0.35 * eye.radius)
+    if (eye.drawn) for (let v = 0; v < n0; v++) {
+      if (!holds(v)) continue
+      const k = smooth(polygonDistance(eye.rim, P[v * 3], P[v * 3 + 1]) / (0.35 * eye.radius))
+      if (k < 1) held.push([v, k])
+    }
     for (const name of moves.keys()) {
       if (/(Left|Right)$/.exec(name)?.[1] === (eye.side === 'Left' ? 'Right' : 'Left')) continue
       const m = moves.get(name)!
@@ -998,6 +1427,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
           const hh = Math.hypot(half[0], half[1])
           if (hh < Rm) m[v * 3 + 2] += 2 * Math.max(0, Math.sqrt(Rm * Rm - hh * hh) - half[2])
         }
+      }
+      // Olho grande chega perto da boca: abrir a mandíbula não pode puxar a borda dele e mostrar o vazio.
+      if (eye.drawn && !EXACT.has(name) && !/^(eye|brow)/.test(name)) {
+        for (const [v, k] of held) for (let c = 0; c < 3; c++) m[v * 3 + c] *= k
       }
       // Vale para qualquer expressão: um sorriso largo também empurra a bochecha contra o globo.
       lift()
@@ -1031,7 +1464,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   }
 
   function addPart(group: THREE.Group, name: string, pos: number[] | Float32Array, tri: ArrayLike<number>, mat: THREE.Material,
-    deltas: Map<string, Float32Array>, shade?: (v: number) => number): void {
+    deltas: Map<string, Float32Array>, shade?: (v: number) => number | V3): void {
     const geo = new THREE.BufferGeometry()
     const m = pos.length / 3
     const out = new Float32Array(pos.length)
@@ -1043,7 +1476,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     geo.computeVertexNormals()
     if (shade) {
       const c = new Float32Array(m * 3)
-      for (let i = 0; i < m; i++) c.fill(shade(i), i * 3, i * 3 + 3)
+      for (let i = 0; i < m; i++) { const q = shade(i); if (typeof q === 'number') c.fill(q, i * 3, i * 3 + 3); else c.set(q, i * 3) }
       geo.setAttribute('color', new THREE.BufferAttribute(c, 3))
     }
     if (deltas.size) {
@@ -1186,41 +1619,126 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     return group
   }
 
+  /**
+   * Pálpebras do olho grande pintado: duas folhas da cor da pele que saem da borda do recorte e se
+   * encontram perto da pálpebra de baixo. Um morph anda em reta e o globo é redondo: em vez de
+   * estufar a pálpebra, o globo recua o bastante (segundo valor) enquanto ela passa.
+   */
+  function lidShell(eye: EyeFit): [{ pos: number[]; tri: number[]; move: Float32Array; shade: (v: number) => number }, number] {
+    const [ROWS, COLS] = [8, 24]
+    const rim = eye.drawn?.lid ?? eye.rim
+    const R = eye.radius * LID_LIFT
+    const front = (x: number, y: number) => {
+      const h = Math.min(0.97 * R, Math.hypot(x - eye.center[0], y - eye.center[1]))
+      return eye.center[2] + Math.sqrt(R * R - h * h)
+    }
+    // Além do recorte há pele: a pálpebra passa rente por cima dela (mecha de cabelo na frente não conta).
+    const over = (x: number, y: number) => {
+      const up = depth.at(x, y) + 0.03 * R - front(x, y)
+      return up > 0 && up < 0.4 * R ? up : 0
+    }
+    const [lower, upper] = [lidLine(rim, false), lidLine(rim, true)]
+    const xs = rim.map((p) => p[0])
+    const [x0, x1] = [Math.min(...xs), Math.max(...xs)]
+    const pos: number[] = []
+    const move: number[] = []
+    const tri: number[] = []
+    for (const [line, far, dir] of [[upper, lower, 1], [lower, upper, -1]] as const) {
+      const base = pos.length / 3
+      const lift: number[] = []
+      for (let j = 0; j <= ROWS; j++) for (let k = 0; k <= COLS; k++) {
+        const x = x0 + ((x1 - x0) * (k * 1.04 - 0.02 * COLS)) / COLS
+        const [a, b] = [along(line, x)[1], along(far, x)[1]]
+        const from = a + dir * 0.03 * R
+        // A de baixo sobe 0,2 da abertura e a de cima a cobre com folga.
+        const to = a + (b - a) * (dir > 0 ? 0.86 : 0.2) - dir * 0.02 * R
+        const y = from + ((to - from) * j) / ROWS
+        const [z0, z1] = [front(x, from), front(x, y) + (dir > 0 ? 0.03 : 0.01) * R]
+        lift.push(over(x, y))
+        pos.push(x, from, z0)
+        move.push(0, y - from, z1 - z0)
+        if (j && k) {
+          const q = base + j * (COLS + 1) + k
+          const [p, l, d] = [q - COLS - 1, q - 1, q - COLS - 2]
+          if (dir > 0) tri.push(d, l, p, p, l, q); else tri.push(d, p, l, p, q, l)
+        }
+      }
+      // Lisa: envolve o relevo por fora e alisa, em vez de copiar cada dobra da pele.
+      const W = COLS + 1
+      const near = (g: number[], i: number) => [-1, 0, 1].flatMap((b) => [-1, 0, 1].flatMap((a) => {
+        const [j, k] = [Math.floor(i / W) + b, (i % W) + a]
+        return j < 0 || k < 0 || j > ROWS || k > COLS ? [] : [g[j * W + k]]
+      }))
+      let soft = lift.map((_, i) => Math.max(...near(lift, i)))
+      for (let pass = 0; pass < 4; pass++) { const g = soft; soft = g.map((_, i) => near(g, i).reduce((a, b) => a + b, 0) / near(g, i).length) }
+      soft.forEach((up, i) => {
+        const start = soft[i % W]
+        pos[(base + i) * 3 + 2] += start
+        move[(base + i) * 3 + 2] += up - start
+      })
+    }
+    let sink = 0
+    for (let i = 0; i < pos.length; i += 3) for (const t of [0.15, 0.3, 0.5, 0.7, 0.85]) {
+      const [y, z] = [pos[i + 1] + move[i + 1] * t, pos[i + 2] + move[i + 2] * t]
+      sink = Math.max(sink, (front(pos[i], y) + 0.01 * R - z) / t)
+    }
+    // Linha dos cílios na beira da pálpebra de cima.
+    const shade = (v: number) => (Math.floor(v / (COLS + 1)) === ROWS ? 0.25 : 1)
+    return [{ pos, tri, move: Float32Array.from(move), shade }, Math.min(sink, 0.9 * eye.radius)]
+  }
+
   function buildEyes(o: EyeOptions): THREE.Group {
     const group = new THREE.Group()
     group.name = EYE_ANATOMY_NAME
     // Película úmida (verniz): dá o ponto de luz no olho; sem ele o olhar fica morto.
     const wet = { clearcoat: 1, clearcoatRoughness: 0.06 }
     const white = new THREE.MeshPhysicalMaterial({ color: 0xf4f1ec, roughness: 0.25, metalness: 0, vertexColors: true, ...wet })
+    const paper = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, vertexColors: true, ...wet })
     const iris = new THREE.MeshPhysicalMaterial({ color: o.irisColor ?? 0x5b3a1e, roughness: 0.3, metalness: 0, vertexColors: true, ...wet })
     const pupil = new THREE.MeshPhysicalMaterial({ color: 0x050505, roughness: 0.15, metalness: 0, ...wet })
     const deg = Math.PI / 180
-    const seg = 48
+    // Se a espécie não muda o olho, o globo de desenho leva a pintura original: íris, brilho e tudo.
+    const own = opts.eyeOptions ?? {}
+    const keepsPaint = own.irisColor === undefined && own.irisFrac === undefined && own.size === undefined && !own.pupilShape?.startsWith('slit')
+    // Na íris a pintura fica dividida pela cor do material: o seletor de cor do painel continua valendo.
+    const tone = iris.color.toArray().map((c) => Math.max(c, 0.02)) as V3
+    if (keepsPaint && eyes.some((e) => e.drawn)) iris.color.setRGB(...tone)
     for (const eye of eyes) {
       const R = eye.radius
       const inward = eye.side === 'Left' ? 1 : -1 // direção do nariz
       // 0,34 do raio: o globo fabricado é maior que o real (0,62 da largura do olho, para cobrir a
       // abertura), e a íris humana tem uns 0,42 dessa largura de diâmetro.
-      const irisAt = Math.asin(o.irisFrac ?? 0.34)
+      // Olho de desenho: a íris ocupa quase o olho todo; vale o tamanho da que está pintada.
+      const drawn = eye.drawn?.iris ? Math.min(0.62, Math.max(0.34, eye.drawn.iris.radius / R)) : 0.34
+      const irisAt = Math.asin(o.irisFrac ?? drawn)
       const narrow = o.pupilNarrow ?? 0.28
       const [w0, w1] = o.pupilShape === 'slit-vertical' ? [narrow, 1.7] : o.pupilShape === 'slit-horizontal' ? [1.7, narrow] : [1, 1]
-      const size = Math.min(o.pupilFrac ?? 0.13, Math.sin(irisAt) * 0.55)
+      const size = Math.min(o.pupilFrac ?? (0.13 * drawn) / 0.34, Math.sin(irisAt) * 0.55)
       // Borda da pupila (elipse) em ângulo a partir do polo da frente, sempre dentro da íris.
       const pupilAt = (a: number) => Math.asin(Math.min((size * w0 * w1) / Math.hypot(w1 * Math.cos(a), w0 * Math.sin(a)), Math.sin(irisAt) * 0.93))
       /**
        * Pupila, íris e branco são faixas da MESMA esfera, coladas pelas bordas. Calotas soltas
        * por cima do globo afundavam nele a meio caminho do olhar, porque um morph anda em reta.
        */
-      const band = (name: string, from: (a: number) => number, to: (a: number) => number, rings: number, mat: THREE.Material, shade?: (t: number, j: number) => number) => {
+      // Olho pintado olha para onde a íris está desenhada, não reto para a frente.
+      const aim = new THREE.Quaternion()
+      const painted = keepsPaint ? eye.drawn?.paint : undefined
+      if (eye.drawn) {
+        const [x, y] = [eye.drawn.look[0] - eye.center[0], eye.drawn.look[1] - eye.center[1]]
+        const k = Math.min(1, (0.7 * R) / (Math.hypot(x, y) || 1))
+        aim.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(x * k, y * k, Math.sqrt(R * R - (x * x + y * y) * k * k)).normalize())
+      }
+      const [shell, sink] = eye.drawn ? lidShell(eye) : [null, 0]
+      const band = (name: string, from: (a: number) => number, to: (a: number) => number, rings: number, mat: THREE.Material, shade?: (t: number, j: number) => number, paint?: Paint, seg = 48, base: V3 = [1, 1, 1]) => {
         const pos: number[] = []
         const tri: number[] = []
-        const tone: number[] = []
+        const shades: number[] = []
         for (let i = 0; i <= rings; i++) {
           for (let j = 0; j < seg; j++) {
             const a = (j / seg) * Math.PI * 2
             const phi = from(a) + ((to(a) - from(a)) * i) / rings
             pos.push(R * Math.sin(phi) * Math.cos(a), R * Math.sin(phi) * Math.sin(a), R * Math.cos(phi))
-            tone.push(shade ? shade(i / rings, j) : 1)
+            shades.push(shade ? shade(i / rings, j) : 1)
             if (i < rings) {
               const [p, q] = [i * seg + j, i * seg + ((j + 1) % seg)]
               tri.push(p, p + seg, q, q, p + seg, q + seg)
@@ -1230,8 +1748,12 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         // Olhar: giro em torno do centro do globo, igual para as três faixas.
         const deltas = new Map<string, Float32Array>()
         const v = new THREE.Vector3()
+        if (eye.drawn) for (let k = 0; k < pos.length; k += 3) v.fromArray(pos, k).applyQuaternion(aim).toArray(pos, k)
         for (const [dir, yaw, pitch] of [['In', 30 * inward, 0], ['Out', -30 * inward, 0], ['Up', 0, -24], ['Down', 0, 26]] as const) {
-          const rot = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch * deg, yaw * deg, 0))
+          // Íris grande anda menos para o mesmo olhar; o giro inteiro a esconderia atrás da pálpebra.
+          // Boca aberta logo abaixo: o globo é aparado ali, e olhar todo para cima mostraria o corte.
+          const turnBy = !eye.drawn ? deg : gap && dir === 'Up' ? 0.3 * deg : 0.65 * deg
+          const rot = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch * turnBy, yaw * turnBy, 0))
           const d = new Float32Array(pos.length)
           for (let k = 0; k < pos.length; k += 3) {
             v.set(pos[k], pos[k + 1], pos[k + 2]).applyMatrix4(rot)
@@ -1239,14 +1761,53 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
           }
           deltas.set(`eyeLook${dir}${eye.side}`, d)
         }
-        addPart(group, `${eye.side}_${name}`, pos.map((x, i) => x + eye.center[i % 3]), tri, mat, deltas, shade && ((k) => tone[k]))
+        if (sink) deltas.set(`eyeBlink${eye.side}`, Float32Array.from(pos, (_, i) => (i % 3 === 2 ? -sink : 0)))
+        // Do globo de desenho, que é grande, fica só o que o olhar mais virado mostra: o resto apareceria na boca aberta.
+        const shown = !eye.drawn ? tri : tri.filter((_, i) => [0, 1, 2].some((k) => {
+          const q = tri[i - (i % 3) + k] * 3
+          const [x, y] = [pos[q] + eye.center[0], pos[q + 1] + eye.center[1]]
+          const out = polygonDistance(eye.rim, x, y)
+          return out < 0.05 || (out < 0.55 * R && !(gap && x > gap.x0 && x < gap.x1 && y < gap.upper(x) + 0.1 * gap.width))
+        }))
+        addPart(group, `${eye.side}_${name}`, pos.map((x, i) => x + eye.center[i % 3]), shown, mat, deltas, paint ? (k) => {
+          const c = new THREE.Color().setRGB(...(paint(pos[k * 3] + eye.center[0], pos[k * 3 + 1] + eye.center[1]).map((q) => q / 255) as V3), THREE.SRGBColorSpace)
+          return [c.r / base[0], c.g / base[1], c.b / base[2]]
+        } : shade && ((k) => shades[k]))
       }
+      if (painted) {
+        const first = group.children.length
+        const edge = eye.drawn?.iris ? Math.asin(Math.min(0.9, (1.08 * eye.drawn.iris.radius) / R)) : 0
+        if (edge) band('iris', () => 0, () => edge, 32, iris, undefined, painted, 144, tone)
+        band('painted', () => edge, () => 2, 56, paper, undefined, painted, 144)
+        // A pintura já traz a própria sombra: luz quase igual à da pele em volta, para a beira não aparecer.
+        const o = mid(...eye.rim)
+        const flat = new THREE.Vector3(...turn(o[0] - eye.center[0], o[1] - eye.center[1], o[2] - eye.center[2])).normalize()
+        for (const part of group.children.slice(first)) {
+          const normal = (part as THREE.Mesh).geometry.getAttribute('normal')
+          const n = new THREE.Vector3()
+          for (let i = 0; i < normal.count; i++) { n.fromBufferAttribute(normal, i).lerp(flat, 0.75).normalize(); normal.setXYZ(i, n.x, n.y, n.z) }
+        }
+      } else {
       band('pupil', () => 0, pupilAt, 3, pupil)
       // Íris mais clara junto à pupila e escura na borda (anel limbal).
       // Fibras: tom alternado em volta, mais forte no meio da íris.
       band('iris', pupilAt, () => irisAt, 6, iris, (t, j) => (1.1 - 0.75 * t * t) * (1 + (j % 2 ? -0.1 : 0.06) * Math.sin(Math.PI * t)))
       // O branco escurece para longe da íris, como a sombra das pálpebras: liso ele parece de boneco.
-      band('eyeball', () => irisAt, () => Math.PI, 22, white, (t) => 0.7 - 0.35 * Math.min(1, t / 0.2))
+      band('eyeball', () => irisAt, () => (eye.drawn ? 2 : Math.PI), 22, white, (t) => (eye.drawn ? 0.95 : 0.7) - 0.35 * Math.min(1, t / 0.2))
+      }
+      if (shell) {
+        const [r, g, b] = eye.drawn!.skin
+        const skin = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace), roughness: 0.8, metalness: 0, vertexColors: true, side: THREE.DoubleSide })
+        addPart(group, `${eye.side}_lids`, shell.pos, shell.tri, skin, new Map([[`eyeBlink${eye.side}`, shell.move]]), shell.shade)
+        const lid = group.children[group.children.length - 1] as THREE.Mesh
+        // Aberta a pálpebra não tem área: a normal é a de quando está fechada.
+        const normal = lid.geometry.getAttribute('normal')
+        for (let i = 0; i < normal.count; i++) {
+          const at = [0, 1, 2].map((c) => shell.pos[i * 3 + c] + shell.move[i * 3 + c] - eye.center[c])
+          const n = new THREE.Vector3(...turn(at[0], at[1], at[2])).normalize()
+          normal.setXYZ(i, n.x, n.y, n.z)
+        }
+      }
     }
     return group
   }

@@ -1,0 +1,220 @@
+/**
+ * Mede o olho PINTADO na textura do personagem: o contorno do que é branco do olho e íris, e o
+ * tamanho e a cor da íris. O rig usa isso quando o olho pintado é maior que o humano encaixado
+ * (desenho, anime): sem medir, o globo fabricado cobria um pedaço e a íris pintada seguia à vista
+ * de olho fechado.
+ */
+export interface PaintedEye {
+  /** Contorno convexo, em ordem anti-horária. */
+  outline: [number, number][]
+  width: number
+  height: number
+  center: [number, number]
+  /** Cor da pele em volta (sRGB 0–255). */
+  skin: [number, number, number]
+  /** Cor do branco do olho (sRGB 0–255); pode ser colorido, como num monstro. */
+  white: [number, number, number]
+  /** Raio da íris e cor dela (sRGB 0–255), quando dá para separar do branco. */
+  iris?: { radius: number; color: [number, number, number] }
+  /** Centro da íris. */
+  look: [number, number]
+}
+
+type Rgb = [number, number, number]
+
+/** sRGB 0–255 → CIE Lab (D65). */
+function lab([r, g, b]: Rgb): Rgb {
+  const lin = (x: number) => { x /= 255; return x > 0.04045 ? ((x + 0.055) / 1.055) ** 2.4 : x / 12.92 }
+  const [R, G, B] = [lin(r), lin(g), lin(b)]
+  const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116)
+  const x = f((0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047)
+  const y = f(0.2126 * R + 0.7152 * G + 0.0722 * B)
+  const z = f((0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883)
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)]
+}
+const gapOf = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1]
+const medianRgb = (a: Rgb[]): Rgb => [0, 1, 2].map((k) => median(a.map((c) => c[k]))) as Rgb
+
+/** Casca convexa (cadeia monótona de Andrew). */
+function hull(pts: [number, number][]): [number, number][] {
+  const s = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  const half = (list: [number, number][]) => {
+    const out: [number, number][] = []
+    for (const q of list) {
+      while (out.length > 1) {
+        const [a, b] = [out[out.length - 2], out[out.length - 1]]
+        if ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) > 0) break
+        out.pop()
+      }
+      out.push(q)
+    }
+    return out.slice(0, -1)
+  }
+  return [...half(s), ...half(s.reverse())]
+}
+
+/**
+ * `at` = cor da superfície da frente em (x, y), `c` = ponto marcado no olho, `human` = largura do
+ * olho humano encaixado. Devolve `null` quando não há olho pintado que se destaque da pele.
+ */
+export function paintedEye(at: (x: number, y: number) => Rgb | null, c: [number, number], human: number): PaintedEye | null {
+  const H = 42 // células do centro à beira da janela
+  const N = 2 * H + 1
+  const step = (1.45 * human) / H
+  const cells: (Rgb | null)[] = []
+  for (let j = -H; j <= H; j++) for (let i = -H; i <= H; i++) cells.push(at(c[0] + i * step, c[1] + j * step))
+  const tone = cells.map((q) => q && lab(q))
+  const each = (f: (k: number, i: number, j: number) => void) => { for (let k = 0; k < N * N; k++) f(k, (k % N) - H, Math.floor(k / N) - H) }
+
+  // Pele: a cor mais comum num arco por baixo e pelos lados do olho (mediana misturava cabelo e nariz).
+  const ring: Rgb[] = []
+  each((k, i, j) => { const r = Math.hypot(i, j) * step / human; if (tone[k] && j < 0.3 * H && r > 1 && r < 1.4) ring.push(tone[k]!) })
+  if (ring.length < 40) return null
+  // ponytail: amostra de 200 para o voto; O(n²) no anel inteiro custaria à toa.
+  const some = ring.filter((_, k) => k % Math.ceil(ring.length / 200) === 0)
+  const alike = (q: Rgb) => ring.filter((r) => gapOf(q, r) < 9)
+  const skins = some.map(alike).reduce((m, l) => (l.length > m.length ? l : m))
+  const skin = medianRgb(skins)
+  const skinRgb: Rgb[] = []
+  each((k, i, j) => { if (tone[k] && gapOf(tone[k]!, skin) < 9 && Math.hypot(i, j) * step < 1.4 * human) skinRgb.push(cells[k]!) })
+  const spread = median(ring.map((q) => gapOf(q, skin)).filter((q) => q < 18))
+
+  // Branco do olho: o mais claro e menos saturado perto do ponto. Parecido demais com a pele
+  // (rosto pintado de branco, estátua) não serve de referência: aí só a íris conta.
+  const near: Rgb[] = []
+  each((k, i, j) => { if (tone[k] && Math.hypot(i, j) * step < 0.8 * human) near.push(tone[k]!) })
+  const pale = (q: Rgb) => q[0] - 1.5 * Math.hypot(q[1], q[2])
+  const white = medianRgb(near.sort((q, r) => pale(r) - pale(q)).slice(0, Math.max(1, Math.ceil(0.12 * near.length))))
+  const hasWhite = white[0] > 45 && gapOf(white, skin) > 12
+
+  type Mask = Uint8Array
+  const mask = (f: (k: number) => boolean): Mask => { const m = new Uint8Array(N * N); each((k) => { if (f(k)) m[k] = 1 }); return m }
+  /** Distância de cada célula acesa até a apagada mais próxima (varredura 3-4 em duas passadas). */
+  const depthOf = (m: Mask): Float32Array => {
+    const d = Float32Array.from(m, (x) => (x ? 1e6 : 0))
+    const sweep = (k: number, i: number, j: number, s: 1 | -1) => {
+      if (!d[k]) return
+      if (Math.abs(i) === H || Math.abs(j) === H) { d[k] = 1; return }
+      d[k] = Math.min(d[k], d[k - s] + 1, d[k - s * N] + 1, d[k - s * (N + 1)] + 1.4, d[k - s * (N - 1)] + 1.4)
+    }
+    each((k, i, j) => sweep(k, i, j, 1))
+    for (let k = N * N - 1; k >= 0; k--) sweep(k, (k % N) - H, Math.floor(k / N) - H, -1)
+    return d
+  }
+  /** Tudo o que um disco de raio r alcança sem sair da máscara (abertura): solta cílio e cabelo encostado. */
+  const open = (m: Mask, r: number): Mask => {
+    const d = depthOf(m)
+    const out = new Uint8Array(N * N)
+    const q = Math.floor(r)
+    each((k, i, j) => {
+      if (d[k] < r) return
+      for (let b = -q; b <= q; b++) for (let e = -q; e <= q; e++) {
+        if (e * e + b * b < r * r && Math.abs(i + e) <= H && Math.abs(j + b) <= H && m[k + b * N + e]) out[k + b * N + e] = 1
+      }
+    })
+    return out
+  }
+  const pieces = (m: Mask): number[][] => {
+    const seen = new Uint8Array(N * N)
+    const out: number[][] = []
+    each((s) => {
+      if (!m[s] || seen[s]) return
+      seen[s] = 1
+      const list = [s]
+      for (let q = 0; q < list.length; q++) {
+        const k = list[q]
+        const [i, j] = [(k % N) - H, Math.floor(k / N) - H]
+        for (const [d, okay] of [[-1, i > -H], [1, i < H], [-N, j > -H], [N, j < H]] as const) {
+          if (okay && m[k + d] && !seen[k + d]) { seen[k + d] = 1; list.push(k + d) }
+        }
+      }
+      out.push(list)
+    })
+    return out
+  }
+
+  const isWhite = mask((k) => hasWhite && !!tone[k] && gapOf(tone[k]!, white) < Math.min(30, gapOf(tone[k]!, skin)))
+  const far = Math.max(16, Math.min(22, 3 * spread))
+  // Pele na sombra (dobra da pálpebra): mesma matiz, saturação parecida, só mais escura.
+  const [tint0, full] = [Math.atan2(skin[2], skin[1]), Math.hypot(skin[1], skin[2])]
+  const shaded = (q: Rgb) => {
+    const turn = Math.abs(Math.atan2(q[2], q[1]) - tint0)
+    return full > 8 && q[0] > 0.45 * skin[0] && Math.min(turn, 2 * Math.PI - turn) < 0.5 && Math.hypot(q[1], q[2]) < 1.5 * full
+  }
+  const isDark = mask((k) => {
+    const q = tone[k]
+    if (!q || isWhite[k] || shaded(q)) return false
+    // Sem branco para comparar, sombra não basta: a íris tem de ter outra cor ou ser quase preta.
+    return gapOf(q, skin) > far && (hasWhite || Math.hypot(q[1] - skin[1], q[2] - skin[2]) > 12 || q[0] < 0.4 * skin[0])
+  })
+  // Brilho pintado (claro ou cor de pele): mancha pequena cercada de íris faz parte dela.
+  for (const m of [isWhite, mask((k) => !isDark[k])]) {
+    for (const list of pieces(m)) if (list.length * step * step < 0.035 * human * human) for (const k of list) { isWhite[k] = 0; isDark[k] = 1 }
+  }
+
+  // ── Íris: o maior disco que cabe no escuro perto do ponto marcado ──
+  const widest = (): [number, Float32Array] => {
+    const room = depthOf(isDark)
+    let core = -1
+    each((k, i, j) => { if (Math.hypot(i, j) * step < 0.45 * human && room[k] > (core < 0 ? 0 : room[core])) core = k })
+    return [core, room]
+  }
+  let [core, room] = widest()
+  if (core >= 0) {
+    // Íris castanha em pele morena também parece pele na sombra: da altura da íris para baixo não há dobra, então conta.
+    const cut = Math.floor(core / N) - H + 0.6 * room[core]
+    each((k, _i, j) => { if (j < cut && cells[k] && !isWhite[k] && shaded(tone[k]!) && gapOf(tone[k]!, skin) > far) isDark[k] = 1 });
+    [core, room] = widest()
+  }
+  // Íris de gente tem uns 0,2 da largura do olho; só interessa a de desenho, bem maior, e com o
+  // branco em volta para confirmar (sombra de órbita e cílio também dão discos escuros).
+  if (!hasWhite || core < 0 || room[core] * step < 0.27 * human) return null
+  const r0 = room[core]
+  if (r0 * step > 0.6 * human) return null // íris emendada no cabelo
+  const [ci, cj] = [(core % N) - H, Math.floor(core / N) - H]
+  // Íris de desenho é mais alta que larga: soma os discos quase do mesmo tamanho logo acima e abaixo.
+  const blob = open(isDark, 0.72 * r0)
+  const iris = mask((k) => {
+    const [i, j] = [(k % N) - H - ci, Math.floor(k / N) - H - cj]
+    // Para cima só o que é quase preto: a sombra da sobrancelha também destoa da pele.
+    return !!blob[k] && Math.hypot(i / 1.15, j / 1.7) < r0 && (j < 1.05 * r0 || (j < 1.4 * r0 && tone[k]![0] < 0.45 * skin[0]))
+  })
+  let foot = N
+  each((k, _i, j) => { if (iris[k]) foot = Math.min(foot, j) })
+  const inner: number[] = []
+  each((k, i, j) => { if (Math.hypot(i - ci, j - cj) < 0.8 * r0) inner.push(tone[k]![0]) })
+  inner.sort((q, r) => q - r)
+  // Toda íris desenhada tem pupila ou contorno quase preto. Sombra de órbita (estátua) não tem.
+  if (inner[Math.floor(inner.length / 10)] > 0.15 * skin[0]) return null
+  // ── Branco: só as manchas encostadas na íris ──
+  const sclera = new Uint8Array(N * N)
+  for (const list of pieces(open(isWhite, 1.5))) {
+    const touches = list.filter((k) => Math.hypot((k % N) - H - ci, Math.floor(k / N) - H - cj) < 1.35 * r0 + 2).length
+    if (touches > 0.04 * list.length + 3) for (const k of list) {
+      const j = Math.floor(k / N) - H
+      // Acima da íris só um branco que não se confunde com pele clara iluminada.
+      if (j > foot - 0.35 * r0 && (j < cj + 1.05 * r0 || gapOf(tone[k]!, white) < 0.4 * gapOf(tone[k]!, skin)) && Math.hypot((k % N) - H - ci, j - cj) < 3 * r0) sclera[k] = 1
+    }
+  }
+  if (!sclera.some((x) => x)) return null
+  const pts: [number, number][] = []
+  each((k, i, j) => { if (sclera[k] || iris[k]) pts.push([c[0] + i * step, c[1] + j * step]) })
+  const outline = hull(pts)
+  const [xs, ys] = [0, 1].map((k) => outline.map((q) => q[k]))
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+  // Encostou na beira da janela: não é um olho, é a cor da pele que foi mal lida (cabelo, óculos).
+  if (Math.max(c[0] - x0, x1 - c[0], c[1] - y0, y1 - c[1]) > (H - 1.5) * step) return null
+
+  // Cor: metade de baixo da íris, longe da pupila, do brilho e da sombra da pálpebra.
+  const tint: Rgb[] = []
+  each((k, i, j) => { const d = Math.hypot(i - ci, j - cj); if (iris[k] && j < cj - 0.2 * r0 && d > 0.5 * r0 && gapOf(tone[k]!, white) > 20) tint.push(cells[k]!) })
+  // A mais viva das cores dali: a mediana de todas caía no preto da pupila grande.
+  const vivid = (q: Rgb) => { const t = lab(q); return Math.hypot(t[1], t[2]) + 0.3 * t[0] }
+  tint.sort((q, r) => vivid(r) - vivid(q))
+  const clear = cells.filter((q, k): q is Rgb => !!q && !!isWhite[k] && gapOf(tone[k]!, white) < 30)
+  return {
+    white: clear.length ? medianRgb(clear) : [235, 232, 228], skin: medianRgb(skinRgb), look: [c[0] + ci * step, c[1] + cj * step], outline, width: x1 - x0, height: y1 - y0, center: [(x0 + x1) / 2, (y0 + y1) / 2],
+    iris: tint.length > 8 ? { radius: r0 * step, color: medianRgb(tint.slice(0, Math.ceil(0.4 * tint.length))) } : undefined,
+  }
+}
