@@ -8,7 +8,7 @@
 import * as THREE from 'three'
 import { createImageLandmarker } from './face-tracking'
 import type { FaceLandmarks, LandmarkKey, V3 } from './face-frame'
-import { paintedFace } from './painted-face'
+import { mouthEnd, paintedFace } from './painted-face'
 import { readEyes, type EyeCorners } from './eye-color'
 
 /** Pontos do MediaPipe na ordem iBUG 68 (índice 0 = lado esquerdo da imagem). */
@@ -231,11 +231,12 @@ export async function detectFaceLandmarks(
       if (relief < 0.2 || relief > 0.7 || span < 0.06 * Math.max(size.x, size.y, size.z)) return null
     }
     if (!steady(points, frame, look, hit)) return null
+    const paint = painted ? painting(camera) : () => null
+    if (painted) widenMouth(face, points, paint, hit)
     // De volta à malha; 6 algarismos bastam e a receita também viaja em link.
     const pts = points.map((p) => new THREE.Vector3(...(p ?? nose)).applyMatrix4(back).toArray().map((x) => Number(x.toPrecision(6)))) as V3[]
     const avg = (...ids: number[]): V3 => [0, 1, 2].map((k) => ids.reduce((s, i) => s + pts[i][k], 0) / ids.length) as V3
     if (!points[8]) pts[7] = pts[8] = pts[9] = avg(57)
-    const paint = painted ? painting(camera) : () => null
     Object.assign(seen, readEyes([[33, 133, 159, 145], [362, 263, 386, 374]].map((ids) => ids.map((i) => face![i]) as EyeCorners),
       (p) => paint(Math.floor(p.x * SIZE), Math.floor(p.y * SIZE))))
     return {
@@ -274,4 +275,26 @@ export async function detectFaceLandmarks(
     renderer.dispose()
     renderer.forceContextLoss()
   }
+}
+
+/** Leva os cantos da boca até o fim da linha pintada; os pontos entre eles acompanham. */
+function widenMouth(
+  face: { x: number; y: number }[], points: (V3 | null)[], paint: (x: number, y: number) => V3 | null,
+  hit: (p: { x: number; y: number }) => V3 | null,
+): void {
+  const px = (...ids: number[]) => [0, 1].map((k) => (SIZE * ids.reduce((s, i) => s + (k ? face[IBUG68[i]].y : face[IBUG68[i]].x), 0)) / ids.length) as [number, number]
+  const [a, b] = [px(36, 39), px(42, 45)]
+  const eye = Math.hypot(b[0] - a[0], b[1] - a[1])
+  const along: [number, number] = [(b[0] - a[0]) / eye, (b[1] - a[1]) / eye]
+  const corners = [px(48), px(54)]
+  const ends = corners.map((c, i) => mouthEnd(paint, c, corners[1 - i], along, eye))
+  const half = Math.hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]) / 2
+  const moved = Array.from({ length: 20 }, (_, k): V3 | null => {
+    const p = px(48 + k)
+    const t = Math.max(-1, Math.min(1, ((p[0] - (corners[0][0] + corners[1][0]) / 2) * along[0] + (p[1] - (corners[0][1] + corners[1][1]) / 2) * along[1]) / half))
+    const s = t < 0 ? 0 : 1
+    const [x, y] = [0, 1].map((c) => (p[c] + t * t * (ends[s][c] - corners[s][c])) / SIZE)
+    return hit({ x, y })
+  })
+  if (moved.every(Boolean)) moved.forEach((p, k) => { points[48 + k] = p })
 }

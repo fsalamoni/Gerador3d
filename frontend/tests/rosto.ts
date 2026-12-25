@@ -11,7 +11,7 @@ import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recip
 import { restBoxes } from '../src/lib/face-frame'
 import { readEyes, type EyeCorners } from '../src/lib/eye-color'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
-import { paintedFace } from '../src/lib/painted-face'
+import { mouthEnd, paintedFace } from '../src/lib/painted-face'
 
 let failed = 0
 const ok = (name: string, good: boolean, seen?: unknown) => { console.log(good ? 'PASS' : 'FAIL', name, good ? '' : seen); if (!good) failed++ }
@@ -54,6 +54,12 @@ const bearded = (x: number, y: number): Rgb | null => {
 const santa = paintedFace(bearded, S)?.mouth
 ok('boca escura emendada na sombra do bigode', !!santa && near(santa.left[0], 230, 5) && near(santa.right[0], 282, 5) && near(santa.left[1], santa.right[1], 1) && near(santa.upper[1], 326, 5), santa)
 ok('pele lisa não tem rosto', paintedFace((x, y) => (Math.hypot(x - 256, y - 256) > 200 ? null : SKIN), S) === null)
+
+// ── Canto da boca: segue a linha pintada que sobe; reta (sombra) ou que desce (barba), não ──
+const smile = (rise: number) => (x: number, y: number): Rgb => (Math.abs(y - (300 - rise * Math.max(0, Math.abs(x - 256) - 40))) < 3 && Math.abs(x - 256) < 80 ? [70, 40, 35] : SKIN)
+const ends = (rise: number) => mouthEnd(smile(rise), [296, 300], [216, 300], [1, 0], 120)
+ok('boca larga: o canto vai até o fim do sorriso', near(ends(0.6)[0], 335, 5) && near(ends(0.6)[1], 277, 5), ends(0.6))
+ok('linha reta ou que desce não puxa o canto', ends(0)[0] === 296 && ends(-0.6)[0] === 296, [ends(0), ends(-0.6)])
 
 // ── Cor da íris ────────────────────────────────────────────────────────────
 const lids: EyeCorners[] = [[{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: -25 }, { x: 50, y: 25 }]]
@@ -145,12 +151,14 @@ const marks = (points: boolean): FaceLandmarks => ({
   ...(points && { points: Array.from({ length: 68 }, (_, i) => onHead(ref(i))) }),
 }) as FaceLandmarks
 
-function rig(paint: (x: number, y: number) => Rgb, points = false) {
+/** `brow` = altura de um osso da sobrancelha logo acima dos olhos. */
+function rig(paint: (x: number, y: number) => Rgb, points = false, brow = 0) {
   const lm = marks(points)
   const geo = new THREE.SphereGeometry(1, 180, 180).rotateY(Math.PI / 2).scale(RX, RY, RZ).translate(heart[0], heart[1], 0)
   const pos = geo.getAttribute('position')
   const tone = new Float32Array(pos.count * 3)
   const c = new THREE.Color()
+  for (let v = 0; v < pos.count; v++) if (pos.getZ(v) > 0) pos.setZ(v, pos.getZ(v) + brow * Math.exp(-(((pos.getY(v) - lm.eyeLeft[1] - 1.9) / 0.35) ** 2)))
   for (let v = 0; v < pos.count; v++) {
     const e = pos.getX(v) < heart[0] ? lm.eyeLeft : lm.eyeRight
     const [r, g, b] = pos.getZ(v) > 0 ? paint(pos.getX(v) - e[0], pos.getY(v) - e[1]) : SKIN
@@ -165,13 +173,13 @@ function rig(paint: (x: number, y: number) => Rgb, points = false) {
   return { mesh, names, parts }
 }
 
-/** Maior avanço da peça em (x, y) com `morph` = 1; −∞ onde ela não passa. */
-function front(part: THREE.Mesh, morph: string): (x: number, y: number) => number {
+/** Maior avanço da peça em (x, y) com `morph` = `w`; −∞ onde ela não passa. */
+function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) => number {
   const g = part.geometry
   const at = g.getAttribute('position')
   const k = part.morphTargetDictionary?.[morph]
   const d = k === undefined ? undefined : g.morphAttributes.position[k]
-  const q = Array.from({ length: at.count }, (_, v): V3 => [at.getX(v) + (d?.getX(v) ?? 0), at.getY(v) + (d?.getY(v) ?? 0), at.getZ(v) + (d?.getZ(v) ?? 0)])
+  const q = Array.from({ length: at.count }, (_, v): V3 => [at.getX(v) + w * (d?.getX(v) ?? 0), at.getY(v) + w * (d?.getY(v) ?? 0), at.getZ(v) + w * (d?.getZ(v) ?? 0)])
   const ids = g.index ? [...g.index.array] : q.map((_, i) => i)
   return (x, y) => {
     let best = -Infinity
@@ -180,8 +188,8 @@ function front(part: THREE.Mesh, morph: string): (x: number, y: number) => numbe
       const den = (b[1] - e[1]) * (a[0] - e[0]) + (e[0] - b[0]) * (a[1] - e[1])
       if (Math.abs(den) < 1e-12) continue
       const u = ((b[1] - e[1]) * (x - e[0]) + (e[0] - b[0]) * (y - e[1])) / den
-      const w = ((e[1] - a[1]) * (x - e[0]) + (a[0] - e[0]) * (y - e[1])) / den
-      if (u >= -1e-6 && w >= -1e-6 && u + w <= 1 + 1e-6) best = Math.max(best, u * a[2] + w * b[2] + (1 - u - w) * e[2])
+      const s = ((e[1] - a[1]) * (x - e[0]) + (a[0] - e[0]) * (y - e[1])) / den
+      if (u >= -1e-6 && s >= -1e-6 && u + s <= 1 + 1e-6) best = Math.max(best, u * a[2] + s * b[2] + (1 - u - s) * e[2])
     }
     return best
   }
@@ -227,6 +235,22 @@ for (const points of [false, true]) {
     }
     ok(`desenho: olho ${s} fechado cobre a íris${tag}`, ball.length === 2 && lid.length === 1 && seen === 0, `${seen}/${all}`)
   }
+}
+
+// A meio caminho a pálpebra não pode entrar na pele: a beira do recorte aparecia como dentinhos.
+const ridge = rig(eyeAt(4.2, 3.6, 1.2), true, 0.5)
+for (const s of ['Left', 'Right']) for (const w of [0.3, 0.5, 0.7]) {
+  const e = marks(false)[s === 'Left' ? 'eyeLeft' : 'eyeRight']
+  const [skin, sheet] = [ridge.mesh, ridge.parts.find((m) => m.name.includes(`_${s}_lids`))!].map((m) => front(m, `eyeBlink${s}`, w))
+  let [under, on] = [0, 0]
+  for (let i = -8; i <= 8; i++) for (let j = 0; j <= 16; j++) {
+    const [x, y] = [e[0] + i * 0.2, e[1] + j * 0.15]
+    const z = sheet(x, y)
+    if (z === -Infinity) continue
+    on++
+    if (z < skin(x, y)) under++
+  }
+  ok(`desenho: pálpebra ${s} em ${w} não entra na pele`, on > 20 && under <= 0.05 * on, `${under}/${on}`)
 }
 
 if (failed) process.exit(1)

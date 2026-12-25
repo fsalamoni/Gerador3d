@@ -2,6 +2,27 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.16 — 2026-12-25 (boca larga com os cantos no lugar; pálpebra a meio caminho não entra na pele)
+
+- **Boca larga** (macaco, palhaço). Os cantos vão até o fim da linha pintada (`mouthEnd`). O corte
+  mudou só para boca com mais de 1,3 vez a largura humana encaixada: nada é apagado nos 10% de
+  cada ponta (era o rasgo), o corte segue o vinco com pele à frente dos dois lados e os dentes de
+  cima descem um pouco. Macaco: interior à mostra em repouso de 29 pontos para 0. O lábio de baixo
+  desce mais (em distância entre os olhos): macaco de 0,465 para 0,565; palhaço de 0,628 para 0,665.
+- **Pálpebra a meio caminho.** A folha parte da beira do olho, não da pele. Parte dela escondida
+  na pele (os dentinhos), em 5 desenhos de frente, em 0,3 / 0,5 / 0,7 de piscada: de 29 a 42% /
+  16 a 25% / 8 a 18% para até 3,5 / 5 / 6,4%. De olho aberto a imagem é idêntica.
+- Humano, policial, estátua e viajante saem idênticos. 11 de 13 bustos montam sozinhos e saem
+  iguais no Studio e no `/obs`; nos 51 modelos, nenhum rosto falso novo.
+- **Limites:** com a boca do macaco toda aberta, de frente, aparecem menos dentes que na 0.7.15
+  (549 pontos contra 1.287) e o fundo fica mais escuro; a meia abertura aparecem mais (1.832
+  contra 1.555). O corte da boca larga não tem teste automático próprio (conferido só no macaco).
+  No anime ainda se vê um contorno leve sob o olho; fechado e de lado, uma pontinha do olho
+  aparece em alguns personagens. Onça: um olho foi pintado como manchas, não há par. Águia: os
+  olhos são achados, mas a boca cai no peito e, com pontos à mão, a pálpebra sai cinza e o pescoço
+  estica; segue com o aviso. A página da mesa não foi aberta.
+- Testes: `rosto.ts` passa de 42 para 50 casos.
+
 ## 0.7.15 — 2026-12-25 (borda da pálpebra some na pele; Noel reconhecido; casco e manchas não passam mais por rosto)
 
 - **Borda da pálpebra fabricada.** Ela passa um pouco do recorte e some aos poucos sobre a pele
