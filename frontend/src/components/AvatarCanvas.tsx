@@ -32,10 +32,12 @@ import { computeFaceFrame, lipsFromCorners, restBoxes, type FaceLandmarks } from
 import {
   applyRecipe,
   loadRecipe,
+  DEFAULT_VIEW,
   modelMeshes,
   standardMaterials,
   tintRecipe,
   type AvatarRecipe,
+  type AvatarView,
 } from '../lib/avatar-recipe'
 import { estimateFaceLandmarks } from '../lib/face-landmark-estimate'
 import { detectFaceLandmarks } from '../lib/face-landmark-detect'
@@ -77,6 +79,8 @@ export interface AvatarCanvasHandle {
   buildFaceRig: (recipe: AvatarRecipe) => Promise<string[]>
   /** Apply only the recipe's colours (cheap, for live editing). */
   tintFaceRig: (recipe: AvatarRecipe) => void
+  /** Enquadramento (aproximar e deslocar), na hora; quem chama guarda na receita. */
+  setView: (view: AvatarView) => void
   /** Index of the current face mesh, to store in the recipe. */
   getFaceMeshIndex: () => number | undefined
   /** Whether a riggable mesh (with vertices) is loaded. */
@@ -166,6 +170,8 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
   const recipeRef = useRef(recipe)
   recipeRef.current = recipe
   const onReadyRef = useRef(onReady)
+  const viewRef = useRef(DEFAULT_VIEW)
+  const refitRef = useRef<(() => void) | null>(null)
   onReadyRef.current = onReady
 
   // Shared three state (assigned in the effect, read by the handle methods).
@@ -290,6 +296,10 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
     },
     tintFaceRig: (r) => {
       if (faceMeshRef.current) tintRecipe(faceMeshRef.current, r)
+    },
+    setView: (v) => {
+      viewRef.current = v
+      refitRef.current?.()
     },
     getFaceMeshIndex: () => {
       const root = rootRef.current
@@ -456,22 +466,26 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       ? 'none'
       : (modelKind ?? (modelUrl.toLowerCase().endsWith('.vrm') ? 'vrm' : 'glb'))
 
-    function setHeadCam(y: number, dist: number) {
-      camera.position.set(0, y, dist)
-      camera.lookAt(0, y, 0)
+    function setHeadCam(y: number, dist: number, x = 0) {
+      camera.position.set(x, y, dist)
+      camera.lookAt(x, y, 0)
       if (controls) {
-        controls.target.set(0, y, 0)
+        controls.target.set(x, y, 0)
         controls.update()
       }
     }
 
-    /** Quanto o quadro precisa mostrar (só com `onReady`); a distância depende do formato da tela. */
+    /** Quanto o quadro precisa mostrar; a distância depende do formato da tela e do enquadramento escolhido. */
     let fit: { y: number; halfH: number; halfW: number } | null = null
+    viewRef.current = DEFAULT_VIEW
     function applyFit() {
       if (!fit) return
       const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
-      setHeadCam(fit.y, Math.max(fit.halfH, fit.halfW / camera.aspect) / tan)
+      const v = viewRef.current
+      const half = Math.max(fit.halfH, fit.halfW / camera.aspect) / v.zoom // meia altura do que aparece
+      setHeadCam(fit.y - v.y * half, half / tan, -v.x * half * camera.aspect)
     }
+    refitRef.current = applyFit
 
     function enableControls(focusY: number) {
       if (!interactive || controls) return
@@ -490,6 +504,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       if (onReadyRef.current) root.visible = false
       void (given ? Promise.resolve(given) : loadRecipe(modelUrl ?? '')).then(async (saved) => {
         if (!saved) return
+        if (saved.view) viewRef.current = saved.view
         const mesh = modelMeshes(root)[saved.meshIndex ?? -1] ?? faceMeshRef.current
         if (!mesh) return
         try {
@@ -509,14 +524,15 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
           console.error('Não foi possível reconstruir o rosto salvo.', e)
         }
       }).then(async () => {
-        if (disposed || !onReadyRef.current) return
-        await renderer.compileAsync(scene, camera).catch(() => {})
+        if (disposed) return
+        if (onReadyRef.current) await renderer.compileAsync(scene, camera).catch(() => {})
         if (disposed) return
         const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
         const head = vrm?.humanoid?.getRawBoneNode('head')
         const ours = !head || Boolean(root.getObjectByName(EXPORTED_MESH_NAME))
         fit = headFit(root, ours ? camera.position.y - camera.position.z * tan : head.getWorldPosition(new THREE.Vector3()).y - 0.2)
         applyFit()
+        if (!onReadyRef.current) return
         root.visible = true
         renderer.render(scene, camera) // já desenhado quando quem espera o puser na tela
         onReadyRef.current?.(true)
@@ -692,7 +708,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       const h = container.clientHeight
       camera.aspect = w / h
       camera.updateProjectionMatrix()
-      applyFit()
+      if (!controls) applyFit() // com os controles de girar, quem manda na câmera é a pessoa
       renderer.setSize(w, h)
       renderer.render(scene, camera) // mudar o tamanho apaga o desenho: sem isto, um quadro vazio
     })
@@ -702,6 +718,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       disposed = true
       cancelAnimationFrame(raf)
       resizeObserver.disconnect()
+      refitRef.current = null
       renderer.domElement.removeEventListener('pointerdown', onPointerDown)
       renderer.domElement.removeEventListener('pointerup', onPointerUp)
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost)

@@ -2,6 +2,19 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.22 — 2026-12-25 (olho fecha todo; enquadramento ajustável)
+
+- **O olho não fechava todo** (relato do dono com a câmera). O MediaPipe lê só 0,64 a 0,73 em
+  `eyeBlink` com o olho fechado (medido em renders do rosto modelo). `lidShut` leva essa faixa a
+  0–1 antes de descontar o olhar para baixo; vale para GLB, VRM e a cabeça de demonstração.
+  Olho fechado: 100%. Cabeça 25° erguida olhando a câmera: 51% (43% de verdade). Sorriso: 8%.
+- **Limite:** com a cabeça 25° erguida o olho fechado fecha cerca de 75%.
+- **Enquadramento.** Studio e `/obs` mostram a cabeça inteira por padrão (o quadro da mesa). O
+  Studio tem "Enquadramento": aproximar, esquerda/direita, baixo/cima e "Centralizar". Fica na
+  receita (`view`), então o OBS e a mesa mostram igual, e vale para qualquer personagem.
+- `frontend/tests/olhar.ts`: 16 casos com as leituras medidas.
+- **Não medido:** uma pessoa de verdade na câmera.
+
 ## 0.7.21 — 2026-12-25 (olhos não fecham mais ao levantar a cabeça)
 
 - **Olhos que fechavam sozinhos com a cabeça erguida** (relato do dono com a câmera). Olhando a

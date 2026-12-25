@@ -20,7 +20,7 @@ import FaceRigPanel from '../components/FaceRigPanel'
 import ModelHeadPanel, { CreatureTint } from '../components/ModelHeadPanel'
 import { useFaceTracking } from '../hooks/useFaceTracking'
 import { subscribeJobs } from '../lib/jobs-store'
-import { obsPath } from '../lib/avatar-recipe'
+import { DEFAULT_RECIPE, DEFAULT_VIEW, loadRecipe, obsPath, saveView, type AvatarView } from '../lib/avatar-recipe'
 import { upload3DModel } from '../lib/upload-service'
 import { IS_LOCAL } from '../lib/runtime'
 import type { GenerationJob } from '../lib/firestore-types'
@@ -112,6 +112,21 @@ export default function StudioPage() {
   const obsUrl = useMemo(() => obsPath(source.kind === 'none' ? null : source), [source, rigMode, edits])
 
   const running = status === 'running'
+
+  // Enquadramento: vale na hora no Studio e vai na receita, para o OBS mostrar igual.
+  const modelUrl = source.kind === 'none' ? '' : source.url
+  const [view, setView] = useState<AvatarView>(DEFAULT_VIEW)
+  useEffect(() => {
+    let stale = false
+    setView(DEFAULT_VIEW)
+    void loadRecipe(modelUrl).then((r) => { if (!stale && r?.view) setView(r.view) })
+    return () => { stale = true }
+  }, [modelUrl])
+  const frame = (next: AvatarView, keep = false) => {
+    setView(next)
+    avatarRef.current?.setView(next)
+    if (keep) void saveView(modelUrl, next, { ...DEFAULT_RECIPE, hair: modelUrl === MODEL_HEAD }).then(() => setEdits((n) => n + 1))
+  }
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -244,6 +259,29 @@ export default function StudioPage() {
               {running ? t('studio.calibrateHint') : t('studio.permissionHint')}
             </p>
           </div>
+
+          {modelUrl && (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Enquadramento</p>
+                <button type="button" onClick={() => frame(DEFAULT_VIEW, true)} className="text-xs text-slate-400 hover:text-white">
+                  Centralizar
+                </button>
+              </div>
+              {([['zoom', 'Aproximar', 0.4, 2.5], ['x', 'Esquerda / direita', -1, 1], ['y', 'Baixo / cima', -1, 1]] as const).map(([key, label, min, max]) => (
+                <label key={key} className="mt-1 block text-xs text-slate-300">
+                  {label}
+                  <input
+                    type="range" min={min} max={max} step={0.01} value={view[key]} className="w-full"
+                    onChange={(e) => frame({ ...view, [key]: Number(e.target.value) })}
+                    onPointerUp={() => frame(view, true)}
+                    onKeyUp={() => frame(view, true)}
+                  />
+                </label>
+              ))}
+              <p className="mt-1 text-[11px] text-slate-500">O OBS mostra o mesmo enquadramento.</p>
+            </div>
+          )}
 
           {/* Avatar source */}
           <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">

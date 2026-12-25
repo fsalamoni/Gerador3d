@@ -93,6 +93,20 @@ muda a piscada com a inclinação da cabeça em si (foto de olhos abertos encurt
 40°: de 0,04 para 0,07). **Não medido:** os valores com uma pessoa de verdade na câmera; a
 confirmação é o teste do dono.
 
+**Olho que não fechava todo e enquadramento** (relato do dono com a câmera, 2026-12-25; 0.7.22).
+Medido com o MediaPipe sobre renders do rosto modelo (não é uma pessoa): `eyeBlink` lê 0,15 com o
+olho aberto e só 0,64 a 0,73 com ele fechado (0,54 com a cabeça 25° erguida), e `eyeLookDown` sobe
+junto com a piscada (0,86 de olho fechado). Por isso a correção da 0.7.21, sozinha, deixava a
+piscada em 69%. Agora `lidShut` (`avatar-mapping.ts`) leva 0,10–0,66 a 0–1 antes de descontar o
+olhar, em GLB, VRM e na cabeça de demonstração. Nos mesmos renders: olho fechado fecha 100%
+(calibrado ou não, de frente e 15° para baixo); cabeça 25° erguida olhando a câmera fecha 51%
+(a pálpebra cobre 43% de verdade); sorriso largo 8%. **Limite conhecido:** com a cabeça 25° erguida
+o olho fechado lê 0,54 e o personagem fecha cerca de 75%: ali a leitura de aberto-olhando-para-baixo
+(0,44) e a de fechado quase se encostam. **Não medido:** uma pessoa de verdade.
+Enquadramento: o Studio e o `/obs` passam a usar o mesmo quadro da mesa (cabeça inteira com folga,
+`headFit`), e o Studio ganhou "Enquadramento" (aproximar, esquerda/direita, baixo/cima). O valor
+vai na receita (`view`), então chega ao OBS; conferido por imagem no rosto modelo e no lobo.
+
 **Lacunas de expressão:** o rig cobre os 52 nomes ARKit, incluindo os 8 `eyeLook*` (os olhos
 criados acompanham o olhar). O MediaPipe emite 51 sinais úteis: o morph `tongueOut` existe,
 mas pôr a língua para fora exige outra detecção. Em VRM
