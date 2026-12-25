@@ -39,6 +39,8 @@ export async function localGenerate(input: {
   prompt?: string
   imageDataUrl?: string
   imageDataUrls?: string[]
+  /** Side of each extra image ("back" | "left" | "right"), parallel to imageDataUrls. */
+  imageSides?: string[]
   mcResolution?: number
   seed?: number
   backend?: string
@@ -53,6 +55,7 @@ export async function localGenerate(input: {
       prompt: input.prompt ?? '',
       imageDataUrl: input.imageDataUrl ?? '',
       imageDataUrls: input.imageDataUrls ?? [],
+      imageSides: input.imageSides ?? [],
       mcResolution: input.mcResolution ?? 0,
       seed: input.seed ?? -1,
       backend: input.backend ?? '',

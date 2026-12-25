@@ -209,6 +209,7 @@ def run_generate(store: Store, job):
     prompt = job["params"].get("prompt", "")
     img = job["params"].pop("_imageDataUrl", "")
     extra_imgs = job["params"].pop("_imageDataUrls", []) or []
+    extra_sides = job["params"].pop("_imageSides", []) or []
     gen_params = job["params"].pop("_genParams", {}) or {}
     explicit = job["params"].pop("_backend", "")  # escolha explícita do pedido (ou "")
     backend = explicit or current_backend(store.dir)
@@ -230,10 +231,12 @@ def run_generate(store: Store, job):
         # Imagens extras (ângulos) para backends multi-view. A 1ª (frontal) é a
         # principal usada pelos backends de imagem única (TripoSR/Hunyuan-mini).
         image_paths = [str(image_path)] if have_img else []
+        image_sides = ["front"]  # paralelo a image_paths; só vale com a frontal
         for i, durl in enumerate(extra_imgs):
             p = job_dir / f"input_{i + 1}.png"
             if _decode_data_url(durl, p):
                 image_paths.append(str(p))
+                image_sides.append(extra_sides[i] if i < len(extra_sides) else "")
         if task == "image_to_3d" and not have_img:
             raise ValueError("image_to_3d requer uma imagem.")
         if task == "text_to_3d" and not prompt.strip():
@@ -241,6 +244,8 @@ def run_generate(store: Store, job):
         prog = lambda p, _m="": store.update(jid, progress=max(5, min(95, int(p))))
         if len(image_paths) > 1:
             gen_params = {**gen_params, "imagePaths": image_paths}  # multi-view
+            if have_img and any(extra_sides):  # foto das costas por cima da pintura
+                gen_params["imageSides"] = image_sides
         gen_kwargs = dict(
             task=task, prompt=prompt,
             image_path=str(image_path) if have_img else "", out_path=str(out),
@@ -1033,6 +1038,7 @@ class GenBody(BaseModel):
     prompt: str = ""
     imageDataUrl: str = ""
     imageDataUrls: list[str] = []  # ângulos extras (multi-view); a 1ª é a frontal
+    imageSides: list[str] = []  # lado de cada extra ("back", "left", "right"), na mesma ordem
     backend: str = ""          # vazio = backend padrão (config/env)
     mcResolution: int = 0      # 0 = padrão; qualidade da malha (256/384/512)
     foregroundRatio: float = 0.0
@@ -1167,6 +1173,7 @@ def create_app(data_dir: Path) -> FastAPI:
             params["texture"] = True
         job["params"]["_imageDataUrl"] = body.imageDataUrl  # transiente
         job["params"]["_imageDataUrls"] = body.imageDataUrls or []  # ângulos extras
+        job["params"]["_imageSides"] = body.imageSides or []
         job["params"]["_genParams"] = params
         # Guarda a escolha BRUTA: "" = sem escolha explícita (resolve no run_generate,
         # que pode promover TripoSR->Hunyuan). Não pré-resolver aqui.

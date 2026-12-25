@@ -65,6 +65,7 @@ export async function startGeneration(input: StartGenerationInput): Promise<stri
       prompt: input.prompt,
       imageDataUrl: input.imageDataUrl,
       imageDataUrls: input.imageDataUrls,
+      imageSides: Array.isArray(extra.imageSides) ? (extra.imageSides as string[]) : undefined,
       mcResolution: typeof extra.mcResolution === 'number' ? extra.mcResolution : undefined,
       seed: typeof extra.seed === 'number' ? extra.seed : undefined,
       backend: typeof extra.backend === 'string' ? extra.backend : undefined,
