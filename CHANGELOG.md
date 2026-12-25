@@ -2,6 +2,19 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.11 — 2026-12-25 (gerar sem acesso ao huggingface.co; pintar modelo carregado sem rachar)
+
+- **A geração caía no TripoSR ou falhava quando o huggingface.co não respondia**, mesmo com o
+  modelo inteiro no disco: a biblioteca consulta o site a cada carga. Visto no PC do dono, onde o
+  antivírus passou a trocar o certificado do site (SSLError); vale igual para PC sem internet.
+  Agora, se a consulta falha e o modelo pedido está no disco, ele é usado e o registro avisa. Se o
+  modelo nunca foi baixado, o erro da rede continua aparecendo. Provado com a recusa real: antes
+  3 de 3 falhavam, depois 3 de 3 abrem. Teste novo: `tests/test_disco.py`.
+- **Pintar um modelo carregado com textura abria a malha nas costuras** (18 mil e 7 mil arestas
+  soltas em dois modelos do dono; zero depois): os pontos das costuras vinham repetidos e a redução
+  rachava ali. Agora solda antes de reduzir. Em 28 formas geradas pelo app nada muda.
+- Não rodado: `test_gen.py`; PC realmente sem internet (só a recusa de certificado).
+
 ## 0.7.10 — 2026-12-25 (pálpebras e lábios sem rugas da redução da malha)
 
 - **A redução da malha antes de pintar tinha pressa demais.** O `fast_simplification` reduzia para
