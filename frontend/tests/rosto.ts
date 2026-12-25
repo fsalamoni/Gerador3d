@@ -326,6 +326,22 @@ for (const points of [false, true]) {
   }
 }
 
+// Olho todo vermelho num rosto azul, mais baixo que o contorno humano: nada do vermelho pode sobrar na pele, que a piscada não cobre.
+{
+  const red = (x: number, y: number) => (x / 1.6) ** 2 + ((y + 0.35) / 0.8) ** 2 < 1
+  const alien = rig((x, y) => (red(x, y) ? [170, 15, 15] : [30, 90, 160]), true)
+  const [q, tone] = ['position', 'color'].map((k) => alien.mesh.geometry.getAttribute(k))
+  const id = alien.mesh.geometry.index!.array
+  // Área vermelha da pele vista de frente (a aba da borda, de lado, não conta).
+  let left = 0
+  for (let t = 0; t < id.length; t += 3) {
+    const [a, b, c] = [id[t], id[t + 1], id[t + 2]]
+    if ([a, b, c].every((v) => q.getZ(v) > 0 && tone.getX(v) > 0.3)) left += Math.max(0, (q.getX(b) - q.getX(a)) * (q.getY(c) - q.getY(a)) - (q.getX(c) - q.getX(a)) * (q.getY(b) - q.getY(a))) / 2
+  }
+  ok('olho de cor única: o contorno vai até onde a cor acaba', left < 0.3, left)
+  ok('olho de cor única: o globo leva a pintura', alien.parts.some((m) => /Left_painted/.test(m.name)) && !alien.parts.some((m) => /Left_eyeball/.test(m.name)), alien.parts.map((m) => m.name))
+}
+
 // A meio caminho a pálpebra não pode entrar na pele: a beira do recorte aparecia como dentinhos.
 const ridge = rig(eyeAt(4.2, 3.6, 1.2), true, 0.5)
 for (const s of ['Left', 'Right']) for (const w of [0.3, 0.5, 0.7]) {

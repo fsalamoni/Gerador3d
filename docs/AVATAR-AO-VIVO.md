@@ -759,6 +759,11 @@ Medido na mesma noite, ainda sem correção:
     rosto falso novo.
   - *Gola e corpo sob o queixo* (`keepToChin`): a mandíbula perde força pela distância andada na malha a mais que a reta, como
     no bico. O corte da boca segue a linha pintada quando não há vinco (`findCrease`).
+    A folga antes de perder força é maior quando a boca vem fechada: o fundo do queixo já dá uma volta de 2, ficava parado e
+    furava o queixo que descia (homem barbudo importado). Com a boca aberta no modelo o corte segue apertado, senão o corpo estica.
+  - *Olho de cor única, bem diferente da pele* (`followPaint`, cabeça azul de olho vermelho): o contorno encaixado cobria só a
+    metade de cima, e a piscada deixava uma faixa vermelha. Agora ele vai até onde a cor acaba e o globo leva a pintura. Só
+    quando a cor do olho e a da pele diferem 40 ou mais em Lab (a, b), nos dois olhos: nos 20 bustos de prova nada mudou.
   - *Dentes da boca larga*: de baixo é o dente que anda com a mandíbula. Pela altura, canino e molar de baixo ficavam metade em
     cada arcada e apareciam esticados (porco, macaco).
   - *Rasgo na bochecha* (`easeTears`): vale para todos os rostos, menos na beira da boca e das pálpebras.
