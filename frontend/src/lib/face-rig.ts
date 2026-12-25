@@ -19,7 +19,7 @@ import { EditMesh } from './face-mesh-cut'
 import { reduceGeometry } from './mesh-reduce'
 import { buildMuzzleRig, muzzleFrame, readTexels, skinColor } from './muzzle-rig'
 import { findMouthGap, type MouthGap } from './mouth-gap'
-import { gapOf, lab, paintedEye, type PaintedEye } from './painted-eye'
+import { gapOf, goggleEye, lab, ownIrises, paintedEye, type OwnIris, type PaintedEye } from './painted-eye'
 import { computeFaceFrame, faceForward, meshCentroid, type FaceLandmarks } from './face-frame'
 
 export const MOUTH_INTERIOR_NAME = 'GR3D_MouthInterior'
@@ -206,6 +206,8 @@ interface EyeFit {
   radius: number
   /** Quanto o contorno foi alargado e aberto. */
   stretch: [number, number]
+  /** Olho pintado num rosto realista: recorte e pálpebra humanos, íris e branco do próprio rosto. */
+  own?: { iris: NonNullable<PaintedEye['iris']>; look: [number, number]; paint: Paint }
   /** Olho grande pintado: íris (raio e cor) e cor da pele em volta. A pálpebra é fabricada. */
   drawn?: { iris?: PaintedEye['iris']; skin: V3; human: EyeFit; look: [number, number]; paint: Paint; lid: V3[]; around: V3[]; lash: V3 }
 }
@@ -432,6 +434,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     if (!done || edit.count > MAX_RIG_VERTICES * 1.2) break
   }
 
+  /** O quanto os lábios avançam em x, sem contar o nariz logo acima deles. */
+  const lipFront = (x: number) => Math.max(...[-0.4, -0.2, 0, 0.2, 0.4].map((d) => depth.at(x, along(seam, x)[1] + d)))
+
   /** +1 lábio de cima, −1 de baixo, 0 fora da boca. */
   const lip = new Map<number, number>()
   const lipRim: { v: number; upper: boolean }[] = []
@@ -460,8 +465,24 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const x = vs.reduce((sum, v) => sum + P[v * 3], 0) / vs.length
       return broad && Math.min(x - xL, xR - x) < 0.1 * (xR - xL)
     }
+    // Sob o nariz a pele some atrás dele para quem olha de frente, mas é rosto, não dobra do lábio:
+    // ou está à frente dos lábios, ou quem olha de baixo a vê.
+    const TILT = 0.5
+    const low = (x: number, y: number, z: number): V3 => [x, y * Math.cos(TILT) + z * Math.sin(TILT), z * Math.cos(TILT) - y * Math.sin(TILT)]
+    const lowP = new Float32Array(edit.count * 3)
+    for (let v = 0; v < edit.count; v++) lowP.set(low(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]), v * 3)
+    const lowMid = low(0, ...(seam[seam.length >> 1].slice(1) as [number, number]))[1]
+    const fromBelow = new DepthMap(lowP, edit.tri, -5, lowMid - 5, 101, 101, 0.1)
+    const underNose = (a: number, b: number, c: number) => {
+      const [x, y, z] = [0, 1, 2].map((k) => (P[a * 3 + k] + P[b * 3 + k] + P[c * 3 + k]) / 3)
+      const s = along(seam, x)
+      if (y - s[1] < 0.6) return false
+      if (z > lipFront(x) - 0.3) return true
+      const q = low(x, y, z)
+      return q[2] > fromBelow.at(q[0], q[1]) - 0.25
+    }
     edit.removeTriangles((a, b, c) => {
-      if (atCorner(a, b, c)) return false
+      if (atCorner(a, b, c) || underNose(a, b, c)) return false
       if (buried(a) && buried(b) && buried(c)) return true
       // Lábio que dobra para dentro: fica a parte da frente, sai a que entra na boca.
       const [x, y, z] = [0, 1, 2].map((k) => (P[a * 3 + k] + P[b * 3 + k] + P[c * 3 + k]) / 3)
@@ -497,7 +518,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const front = new DepthMap(P, edit.tri, xL - 0.5, Math.min(...seamY) - 1.2, 240,
       Math.min(2000, Math.ceil((Math.max(...seamY) - Math.min(...seamY) + 2.4) / cell) + 1), cell)
     edit.removeTriangles((a, b, c) => {
-      if (atCorner(a, b, c)) return false
+      if (atCorner(a, b, c) || underNose(a, b, c)) return false
       const [x, y, z] = [0, 1, 2].map((k) => (P[a * 3 + k] + P[b * 3 + k] + P[c * 3 + k]) / 3)
       if (!(x > xL && x < xR && Math.abs(y - along(seam, x)[1]) < 0.9 && z > along(seam, x)[2] - 2)) return false
       // A parede do vinco é íngreme: dentro de uma célula do mapa ela já fica "atrás" de si
@@ -685,7 +706,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const link = linkToTemplate()
   const n0 = edit.count
   if (gap) keepToHead(link.weight)
-  else keepToChin(link.weight)
+  keepToChin(link.weight)
   const moves = new Map<string, Float32Array>()
   for (const [name, s] of tpl.shapes) {
     const full = new Float32Array(T.length)
@@ -913,10 +934,24 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
 
   /** Cor da íris pintada, medida junto com o tamanho do olho (sem precisar dos 68 pontos). */
   function drawnIris(): number | undefined {
-    const seen = eyes.flatMap((e) => (e.drawn?.iris ? [e.drawn.iris.color] : []))
+    const seen = eyes.flatMap((e) => (e.drawn ?? e.own)?.iris?.color ? [(e.drawn ?? e.own)!.iris!.color] : [])
     if (!seen.length) return undefined
     const [r, g, b] = [0, 1, 2].map((k) => Math.round(seen.reduce((s, c) => s + c[k], 0) / seen.length))
     return (r << 16) | (g << 8) | b
+  }
+
+  /** Rosto realista com os olhos pintados: guarda a íris e o branco da foto em vez de trocá-los por um globo de fábrica. */
+  function keepOwn(fits: EyeFit[]): EyeFit[] {
+    if (!lm.points || !paintOn) return fits
+    for (const k of [36, 42]) {
+      const pt = (i: number) => here(lm.points![k + i])
+      if (pt(1)[1] + pt(2)[1] - pt(4)[1] - pt(5)[1] < 0.4 * dist(pt(0), pt(3))) return fits // olho fechado
+    }
+    const rims = fits.map((e) => e.rim.map(([x, y]): [number, number] => [x, y]))
+    const wide = rims.map((r) => Math.max(...r.map((p) => p[0])) - Math.min(...r.map((p) => p[0])))
+    const see = fits.map((e, k) => { const [x, y] = mid(...e.rim); return paintOn(new DepthMap(P, edit.tri, x - 0.9 * wide[k], y - 0.9 * wide[k], 217, 217, wide[k] / 120)) })
+    const found = ownIrises(see, rims)
+    return found ? fits.map((e, k) => ({ ...e, own: { iris: found[k], look: found[k].look, paint: ownPaint(see[k], rims[k], found[k]) } })) : fits
   }
 
   /** Leitor da cor pintada (sRGB, 0–255) em (x, y) vista por um mapa de frente. Só antes dos cortes. */
@@ -968,7 +1003,15 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       paints[k] = keepPaint(looks[k], drawn)
       return drawn
     })
-    if (!seen[0] && !seen[1]) return fits
+    if (!seen[0] && !seen[1]) {
+      // Olhão em que a janela da medida cabe inteira no branco. Vem em par de tamanho parecido; um só é engano.
+      const wide = marks.map(([mx, my]) => paintOn(new DepthMap(P, edit.tri, mx - 3.2 * human, my - 3.2 * human, 257, 257, human / 40)))
+      const [one, two] = marks.map(([mx, my], k) => goggleEye(wide[k], [mx, my], human))
+      if (!one || !two || Math.max(one.width, two.width) > 1.6 * Math.min(one.width, two.width)) return keepOwn(fits)
+      // Franja por cima de um deles: a pálpebra dos dois fica com a cor mais clara, a da pele.
+      one.skin = two.skin = lab(one.skin)[0] > lab(two.skin)[0] ? one.skin : two.skin
+      for (const [k, eye] of [one, two].entries()) [seen[k], looks[k], paints[k]] = [eye, wide[k], keepPaint(wide[k], eye)]
+    }
     // Um lado encoberto (franja, sombra): espelha o outro em volta do ponto marcado. Um lado medido bem mais
     // estreito perdeu um pedaço do branco: espelha o outro em volta da íris, e a pintura segue a dele.
     const pair = seen.map((s, k): PaintedEye => {
@@ -983,11 +1026,13 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       looks[k] = (x, y) => looks[1 - k](...flipBack([x, y]))
       return same
     })
+    // Olhão com a pupila fora do centro: a folga é entre os brancos.
+    const room = Math.max(apart, Math.hypot(pair[1].center[0] - pair[0].center[0], pair[1].center[1] - pair[0].center[1]))
     const radii = pair.flatMap((s) => (s.iris ? [s.iris.radius] : []))
     return fits.map((e, k) => {
       const s = pair[k]
       // Teto: os dois globos não podem se encostar no meio do nariz.
-      const cap = Math.min(1, (0.85 * apart) / s.width, (0.95 * apart) / s.height)
+      const cap = Math.min(1, (0.85 * room) / s.width, (0.95 * room) / s.height)
       const [sw, sh] = [s.width * cap, s.height * cap]
       const old = mid(...e.rim)
       const ring = (slack: number) => Array.from({ length: 48 }, (_, i): V3 => {
@@ -1029,6 +1074,33 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       .sort((a, b) => lab(a)[0] - lab(b)[0])
     const line = dark[Math.floor(0.2 * dark.length)]
     return { around, lash: line && lab(line)[0] < base[0] - 25 ? line : eye.skin.map((c) => c * 0.35) as V3 }
+  }
+
+  /**
+   * Pintura do olho realista para o globo inteiro. O que a pálpebra esconde: a íris se completa com o lado
+   * oposto dela mesma, e o resto é o branco do próprio olho.
+   */
+  function ownPaint(see: (x: number, y: number) => V3 | null, rim: [number, number][], eye: OwnIris): Paint {
+    const o = mid(...rim.map(([x, y]): V3 => [x, y, 0]))
+    /** Quanto um ponto está dentro do contorno, em raios da íris. */
+    const inner = (x: number, y: number) => -polygonDistance(rim.map(([a, b]): V3 => [a, b, 0]), x, y) / eye.radius
+    return (x, y) => {
+      const [dx, dy] = [x - eye.look[0], y - eye.look[1]]
+      const d = Math.hypot(dx, dy) / eye.radius
+      const own = smooth((inner(x, y) - 0.08) / 0.27)
+      const mine = own > 0 ? see(x, y) : null
+      if (mine && own >= 1) return mine
+      // Do lado de fora: a íris pelo ponto oposto (ou pelo espelhado na altura); o branco escurece para o fundo.
+      const far = Math.hypot(x - o[0], y - o[1]) / eye.radius
+      const white = eye.white.map((q) => q * (1 - 0.25 * smooth((far - 2) / 2))) as V3
+      const twin = ([[-dx, -dy], [dx, -dy]] as const).map(([a, b]): [number, number] => [eye.look[0] + a, eye.look[1] + b]).find((q) => inner(...q) > 0.1)
+      const seen = twin && see(...twin)
+      // O brilho pintado não se repete do lado oposto.
+      const iris = seen && lab(seen)[0] < lab(eye.color)[0] + 15 ? seen : eye.color
+      const t = smooth((d - 0.95) / 0.2)
+      const hidden = iris.map((q, i) => q + (white[i] - q) * t) as V3
+      return mine ? hidden.map((q, i) => q + (mine[i] - q) * own) as V3 : hidden
+    }
   }
 
   /**
@@ -1250,7 +1322,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
    * a linha reta apaga o movimento, e só abaixo da boca.
    */
   function keepToChin(weight: Float32Array): void {
-    const low = lipRim.filter((r) => !r.upper).map((r) => r.v)
+    // Com o vão do modelo, `lip` é uma faixa larga que num busto baixo pega até o peito,
+    // e o ar entre a bochecha e uma mão erguida passa por vão: vale só o meio da beira de baixo.
+    const edge = (v: number) => { const x = P[v * 3]; return Math.abs(x - (xL + xR) / 2) < (xR - xL) / 4 && dist([x, P[v * 3 + 1], P[v * 3 + 2]], [x, gap!.lower(x), gap!.front(x)]) < 0.06 * gap!.width }
+    const low = gap ? [...lip].filter(([v, side]) => side < 0 && edge(v)).map(([v]) => v) : lipRim.filter((r) => !r.upper).map((r) => r.v)
     const verts: number[] = []
     for (let v = 0; v < weight.length; v++) if (weight[v]) verts.push(v)
     const ring = ringOf(verts)
@@ -1259,6 +1334,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const walked = new Map<number, number>()
     const from = new Map<number, number>()
     let queue = low.filter((v) => ring.has(v))
+    if (!queue.length) return
     for (const v of queue) { walked.set(v, 0); from.set(v, v) }
     while (queue.length) {
       const next = new Set<number>()
@@ -1622,12 +1698,15 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         const p = spots.get(i)!
         p[0] = (xL + xR) / 2 + 0.8 * (p[0] - (xL + xR) / 2)
       }
-      // De baixo é o que anda com a mandíbula: pela altura, canino e molar de baixo contavam metade em cada arcada.
-      const jaw = tpl.shapes.get('jawOpen')!
-      const below = new Set<number>()
-      jaw.idx.forEach((i, k) => { if (Math.hypot(jaw.d[k * 3], jaw.d[k * 3 + 1], jaw.d[k * 3 + 2]) > 0.3) below.add(i) })
-      for (const i of new Set([...verts.get('teeth')!, ...verts.get('gums')!])) spots.get(i)![1] += below.has(i) ? 0.5 : -1
     }
+    // De baixo é o que anda com a mandíbula: pela altura, canino e molar de baixo contavam metade em cada arcada.
+    const jaw = tpl.shapes.get('jawOpen')!
+    const below = new Set<number>()
+    jaw.idx.forEach((i, k) => { if (Math.hypot(jaw.d[k * 3], jaw.d[k * 3 + 1], jaw.d[k * 3 + 2]) > 0.3) below.add(i) })
+    // Boca humana toda aberta mostra a ponta dos dentes de cima; na referência o lábio os cobria.
+    for (const i of new Set([...verts.get('teeth')!, ...verts.get('gums')!])) spots.get(i)![1] += below.has(i) ? (broad ? 0.5 : 0) : broad ? -1 : -0.35 * M[1]
+    // A língua descansa atrás dos dentes de baixo; no meio da boca ela enchia a abertura como um tapete.
+    for (const i of verts.get('tongue')!) spots.get(i)![1] -= 0.55 * M[1]
     if (o.fangs) {
       for (const c of tpl.canines) {
         const [ys, cx, cz] = [c.map((i) => spots.get(i)![1]), ...[0, 2].map((k) => mid(...c.map((i) => spots.get(i)!))[k])] as [number[], number, number]
@@ -1659,6 +1738,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       }
     }
     back = Math.min(back, 3)
+    // Com o lábio erguido, a pele sob o nariz sobe e recua: a raiz dos dentes de cima fica atrás dela também aí.
+    const raisedP = P.slice(0, n0 * 3)
+    for (const name of ['mouthUpperUpLeft', 'mouthUpperUpRight', 'noseSneerLeft', 'noseSneerRight']) moves.get(name)?.forEach((x, i) => { raisedP[i] += x })
+    const raised = new DepthMap(raisedP, skinTri, -5, -5, 101, 101, 0.1)
     const front = along(seam, (xL + xR) / 2)[2]
     // Cabeça fina ou focinho curto: o interior encolhe em profundidade até caber dentro dela.
     const behind = new DepthMap(Float32Array.from(P.slice(0, n0 * 3), (x, i) => (i % 3 === 2 ? -x : x)), skinTri, -5, -6, 101, 111, 0.1)
@@ -1681,6 +1764,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       for (const i of ids) {
         const p = spots.get(i)!
         let z = part === 'inner' ? squeeze(p[2]) : p[2]
+        // Acima da boca, nada do interior passa dos lábios: ali quem está na frente é o nariz.
+        const cover = p[1] > along(seam, p[0])[1] + 0.4 ? lipFront(p[0]) - 0.3 : Infinity
         if (part === 'inner') {
           // Vale o ponto mais fundo em volta: sob o nariz a pele recua de repente.
           for (const dx of [-0.4, 0, 0.4]) {
@@ -1689,7 +1774,20 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
               if (Number.isFinite(skinZ)) z = Math.min(z, skinZ - 0.2)
             }
           }
-        } else z = squeeze(z - back)
+          if (Number.isFinite(cover)) z = Math.min(z, cover)
+        } else {
+          z = squeeze(z - back)
+          const root = below.has(i) || part === 'tongue' ? 0 : clamp01((p[1] - along(seam, p[0])[1] - 0.7) / 0.6)
+          if (root) {
+            let wall = Number.isFinite(cover) ? Math.min(z, cover) : z
+            for (const dx of [-0.3, 0, 0.3]) for (const dy of [-0.3, 0, 0.3, 0.6]) for (const map of [depth, raised]) {
+              const skinZ = map.at(p[0] + dx, p[1] + dy)
+              // Muito atrás já não é a pele sob o nariz, é o fundo visto pela boca aberta.
+              if (skinZ > z - 0.7) wall = Math.min(wall, skinZ - 0.3)
+            }
+            z += (wall - z) * root
+          }
+        }
         pos.push(p[0], p[1], z)
       }
       const deltas = new Map<string, Float32Array>()
@@ -1711,7 +1809,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         const d = new Float32Array(pos.length)
         for (let k = 0; k < ids.length; k++) {
           const t = clamp01((pos[k * 3 + 2] - lo) / (hi - lo))
-          d[k * 3 + 1] = (1.7 * smooth(t * 1.6) - 0.7 * t ** 6) * M[1]
+          d[k * 3 + 1] = (2.15 * smooth(t * 1.6) - 0.7 * t ** 6) * M[1]
           d[k * 3 + 2] = reach * t * t
         }
         deltas.set('tongueOut', d)
@@ -1727,6 +1825,11 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         // A parte alta da frente fica atrás do nariz e apareceria pelas narinas.
         const high = (k: number) => pos[k * 3 + 1] > along(seam, pos[k * 3])[1] + 1.2 && pos[k * 3 + 2] > front - 2.5
         tri = tri.filter((_, i) => { const t = i - (i % 3); return !(high(tri[t]) && high(tri[t + 1]) && high(tri[t + 2])) })
+      }
+      if (part === 'teeth') {
+        // A raiz dos dentes de cima fica dentro da gengiva; a ponta dela furava a pele com o lábio erguido.
+        const deepRoot = (k: number) => !below.has(ids[k]) && pos[k * 3 + 1] > along(seam, pos[k * 3])[1] + 1.3
+        tri = tri.filter((_, i) => { const t = i - (i % 3); return !(deepRoot(tri[t]) || deepRoot(tri[t + 1]) || deepRoot(tri[t + 2])) })
       }
       addPart(group, part, pos, tri, mat, deltas, dark)
     }
@@ -1896,13 +1999,14 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const keepsPaint = own.irisColor === undefined && own.irisFrac === undefined && own.size === undefined && !own.pupilShape?.startsWith('slit')
     // Na íris a pintura fica dividida pela cor do material: o seletor de cor do painel continua valendo.
     const tone = iris.color.toArray().map((c) => Math.max(c, 0.02)) as V3
-    if (keepsPaint && eyes.some((e) => e.drawn)) iris.color.setRGB(...tone)
+    if (keepsPaint && eyes.some((e) => e.drawn ?? e.own)) iris.color.setRGB(...tone)
     for (const eye of eyes) {
       const R = eye.radius
       const inward = eye.side === 'Left' ? 1 : -1 // direção do nariz
       // 0,34 do raio: o globo fabricado é maior que o real (0,62 da largura do olho, para cobrir a
       // abertura), e a íris humana tem uns 0,42 dessa largura de diâmetro.
       // Olho de desenho: a íris ocupa quase o olho todo; vale o tamanho da que está pintada.
+      const seen = eye.drawn ?? (keepsPaint ? eye.own : undefined)
       const drawn = eye.drawn?.iris ? Math.min(0.62, Math.max(0.34, eye.drawn.iris.radius / R)) : 0.34
       const irisAt = Math.asin(o.irisFrac ?? drawn)
       const narrow = o.pupilNarrow ?? 0.28
@@ -1916,9 +2020,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
        */
       // Olho pintado olha para onde a íris está desenhada, não reto para a frente.
       const aim = new THREE.Quaternion()
-      const painted = keepsPaint ? eye.drawn?.paint : undefined
-      if (eye.drawn) {
-        const [x, y] = [eye.drawn.look[0] - eye.center[0], eye.drawn.look[1] - eye.center[1]]
+      const painted = keepsPaint ? seen?.paint : undefined
+      if (seen) {
+        const [x, y] = [seen.look[0] - eye.center[0], seen.look[1] - eye.center[1]]
         const k = Math.min(1, (0.7 * R) / (Math.hypot(x, y) || 1))
         aim.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(x * k, y * k, Math.sqrt(R * R - (x * x + y * y) * k * k)).normalize())
       }
@@ -1942,11 +2046,11 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         // Olhar: giro em torno do centro do globo, igual para as três faixas.
         const deltas = new Map<string, Float32Array>()
         const v = new THREE.Vector3()
-        if (eye.drawn) for (let k = 0; k < pos.length; k += 3) v.fromArray(pos, k).applyQuaternion(aim).toArray(pos, k)
+        if (seen) for (let k = 0; k < pos.length; k += 3) v.fromArray(pos, k).applyQuaternion(aim).toArray(pos, k)
         for (const [dir, yaw, pitch] of [['In', 30 * inward, 0], ['Out', -30 * inward, 0], ['Up', 0, -24], ['Down', 0, 26]] as const) {
           // Íris grande anda menos para o mesmo olhar; o giro inteiro a esconderia atrás da pálpebra.
           // Boca aberta logo abaixo: o globo é aparado ali, e olhar todo para cima mostraria o corte.
-          const turnBy = !eye.drawn ? deg : gap && dir === 'Up' ? 0.3 * deg : 0.65 * deg
+          const turnBy = !eye.drawn ? (seen ? 0.8 : 1) * deg : gap && dir === 'Up' ? 0.3 * deg : 0.65 * deg
           const rot = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch * turnBy, yaw * turnBy, 0))
           const d = new Float32Array(pos.length)
           for (let k = 0; k < pos.length; k += 3) {
@@ -1970,7 +2074,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       }
       if (painted) {
         const first = group.children.length
-        const edge = eye.drawn?.iris ? Math.asin(Math.min(0.9, (1.08 * eye.drawn.iris.radius) / R)) : 0
+        const edge = seen?.iris ? Math.asin(Math.min(0.9, (1.08 * seen.iris.radius) / R)) : 0
         if (edge) band('iris', () => 0, () => edge, 32, iris, undefined, painted, 144, tone)
         band('painted', () => edge, () => 2, 56, paper, undefined, painted, 144)
         // A pintura já traz a própria sombra: luz quase igual à da pele em volta, para a beira não aparecer.
@@ -1979,7 +2083,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         for (const part of group.children.slice(first)) {
           const normal = (part as THREE.Mesh).geometry.getAttribute('normal')
           const n = new THREE.Vector3()
-          for (let i = 0; i < normal.count; i++) { n.fromBufferAttribute(normal, i).lerp(flat, 0.75).normalize(); normal.setXYZ(i, n.x, n.y, n.z) }
+          for (let i = 0; i < normal.count; i++) { n.fromBufferAttribute(normal, i).lerp(flat, eye.drawn ? 0.75 : 0.1).normalize(); normal.setXYZ(i, n.x, n.y, n.z) }
         }
       } else {
       band('pupil', () => 0, pupilAt, 3, pupil)

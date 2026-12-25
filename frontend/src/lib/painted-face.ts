@@ -13,40 +13,47 @@ export interface PaintedFace {
 /** Cor da superfície em (x, y), em pixels de uma vista S×S com y para baixo; `null` = fundo. */
 export type View = (x: number, y: number) => Rgb | null
 
+/** Cada beirada vota no centro do disco escuro de raio R a que pertenceria: íris somam muitos votos. [x, y, votos]. */
+function darkDiscs(light: Float32Array, S: number, R: number, edge: number, q: number, most: number, least: number): [number, number, number][] {
+  const votes = new Float32Array(S * S)
+  for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
+    const i = y * S + x
+    const [gx, gy] = [light[i + 1] - light[i - 1], light[i + S] - light[i - S]]
+    const steep = Math.hypot(gx, gy)
+    if (!(steep > edge)) continue
+    const [cx, cy] = [Math.round(x - (gx / steep) * R), Math.round(y - (gy / steep) * R)]
+    if (cx > 1 && cy > 1 && cx < S - 2 && cy < S - 2) votes[cy * S + cx] += 1 / R
+  }
+  const sum = new Float32Array(S * S)
+  for (let y = q; y < S - q; y++) for (let x = q; x < S - q; x++) {
+    for (let b = -q; b <= q; b++) for (let a = -q; a <= q; a++) sum[y * S + x] += votes[(y + b) * S + x + a]
+  }
+  const out: [number, number, number][] = []
+  for (let n = 0; n < most; n++) {
+    let top = 0
+    for (let i = 1; i < sum.length; i++) if (sum[i] > sum[top]) top = i
+    if (sum[top] < least) break
+    const [x0, y0] = [top % S, Math.floor(top / S)]
+    out.push([x0, y0, sum[top]])
+    for (let y = Math.max(0, Math.floor(y0 - R)); y < Math.min(S, y0 + R); y++) {
+      for (let x = Math.max(0, Math.floor(x0 - R)); x < Math.min(S, x0 + R); x++) sum[y * S + x] = 0
+    }
+  }
+  return out
+}
+
 export function paintedFace(view: View, S: number): PaintedFace | null {
   const light = new Float32Array(S * S)
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const c = view(x, y)
     light[y * S + x] = c ? 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2] : NaN
   }
-  // Cada beirada vota no centro do disco escuro de raio R a que pertenceria: íris somam muitos votos.
   const seen: { eye: PaintedEye; votes: number }[] = []
   for (const R of [8, 12, 17, 24, 34].map((r) => (r * S) / 512)) {
-    const votes = new Float32Array(S * S)
-    for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
-      const i = y * S + x
-      const [gx, gy] = [light[i + 1] - light[i - 1], light[i + S] - light[i - S]]
-      const steep = Math.hypot(gx, gy)
-      if (!(steep > 24)) continue
-      const [cx, cy] = [Math.round(x - (gx / steep) * R), Math.round(y - (gy / steep) * R)]
-      if (cx > 1 && cy > 1 && cx < S - 2 && cy < S - 2) votes[cy * S + cx] += 1 / R
-    }
-    const q = Math.max(2, Math.round(R / 5))
-    const sum = new Float32Array(S * S)
-    for (let y = q; y < S - q; y++) for (let x = q; x < S - q; x++) {
-      for (let b = -q; b <= q; b++) for (let a = -q; a <= q; a++) sum[y * S + x] += votes[(y + b) * S + x + a]
-    }
-    for (let n = 0; n < 10; n++) {
-      let top = 0
-      for (let i = 1; i < sum.length; i++) if (sum[i] > sum[top]) top = i
-      if (sum[top] < 1.5) break
-      const [x0, y0] = [top % S, Math.floor(top / S)]
+    for (const [x0, y0, votes] of darkDiscs(light, S, R, 24, Math.max(2, Math.round(R / 5)), 10, 1.5)) {
       // `paintedEye` mede com y para cima.
       const eye = paintedEye((x, y) => view(Math.round(x), Math.round(-y)), [x0, -y0], R / 0.38)
-      if (eye?.iris) seen.push({ eye, votes: sum[top] })
-      for (let y = Math.max(0, Math.floor(y0 - R)); y < Math.min(S, y0 + R); y++) {
-        for (let x = Math.max(0, Math.floor(x0 - R)); x < Math.min(S, x0 + R); x++) sum[y * S + x] = 0
-      }
+      if (eye?.iris) seen.push({ eye, votes })
     }
   }
   // O par: mesmo tamanho, nivelado, a uma distância de rosto, com a mesma pele em volta e um espelho
@@ -127,6 +134,114 @@ export function openBeak(depth: (x: number, y: number) => number, eyes: PaintedF
   // Bigode e barba também fazem degrau, mas ele não termina num canto (Noel: segue até o fim da busca).
   if (Math.min(wl, wr) < 0.12 * N || Math.max(wl, wr) > Math.min(0.7 * N, 2 * Math.min(wl, wr)) || Math.abs(l[1] - r[1]) > 0.15 * N) return null
   return { left: at(l[0], l[1] - 1), right: at(r[0], r[1] - 1), upper: at(tip[0], top - 1), lower: at(tip[0], low) }
+}
+
+export interface BeastFace { eyes: [P2, P2]; mouth: NonNullable<PaintedFace['mouth']> }
+
+/**
+ * Bicho de frente (vaca, burro, onça): pupila pequena e escura em volta clara, que `paintedFace` não
+ * procura. Mancha de onça, narina, botão e janela também dão discos assim; quem separa é a FORMA: entre
+ * os olhos o focinho avança, e para fora deles a cabeça recua. `rows` = primeira e última linha do modelo.
+ * Medido em 62 modelos: vaca (2) e burro certos, nenhum engano nos outros.
+ */
+export function beastFace(view: View, depth: (x: number, y: number) => number, S: number, rows: [number, number]): BeastFace | null {
+  const light = new Float32Array(S * S)
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const c = view(x, y); light[y * S + x] = c ? lab(c)[0] : NaN }
+  const at = ([x, y]: P2) => { const [i, j] = [Math.round(x), Math.round(y)]; return i < 0 || j < 0 || i >= S || j >= S ? NaN : light[j * S + i] }
+  const eyes: { p: P2; R: number; votes: number; ring: number }[] = []
+  for (const R of [4, 5.5, 7.5, 10, 13].map((r) => (r * S) / 512)) {
+    for (const [x, y, votes] of darkDiscs(light, S, R, 10, Math.max(1, Math.round(R / 4)), 60, 3)) {
+      const round = (r: number, none: number) => Array.from({ length: 24 }, (_, k) => at([x + r * Math.cos((k * Math.PI) / 12), y + r * Math.sin((k * Math.PI) / 12)]))
+        .map((q) => (Number.isNaN(q) ? none : q)).sort((p, q) => p - q)
+      const [dark, ring] = [round(0.5 * R, 100)[12], round(1.6 * R, 0)]
+      if (dark < 35 && ring[8] > dark + 25 && ring[12] > 50) eyes.push({ p: [x, y], R, votes, ring: ring[12] })
+    }
+  }
+  /** Ponto do rosto em distâncias entre os olhos: u para a direita, v para baixo, do meio deles. */
+  const on = (a: P2, b: P2, u: number, v: number): P2 => [(a[0] + b[0]) / 2 + u * (b[0] - a[0]) - v * (b[1] - a[1]), (a[1] + b[1]) / 2 + u * (b[1] - a[1]) + v * (b[0] - a[0])]
+  let best: { a: P2; b: P2; votes: number } | null = null
+  for (const a of eyes) for (const b of eyes) {
+    const [dx, apart, votes] = [b.p[0] - a.p[0], Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]), a.votes + b.votes]
+    const [small, big] = [Math.min(a.R, b.R), Math.max(a.R, b.R)]
+    if (votes < 24 || (best && votes <= best.votes) || dx < 0.95 * apart || apart < 4 * big || apart > 28 * small || big > 1.5 * small || Math.abs(a.ring - b.ring) > 35) continue
+    if ((a.p[1] + b.p[1]) / 2 > (rows[0] + rows[1]) / 2) continue // olhos na metade de cima
+    const z = (u: number, v: number) => depth(...on(a.p, b.p, u, v)) / apart
+    const [l, r] = [z(-0.5, 0), z(0.5, 0)]
+    const nose = Math.max(...Array.from({ length: 23 }, (_, k) => z(0, 0.2 + 0.05 * k))) - (l + r) / 2
+    const side = Math.max(z(-1, 0) - l, z(1, 0) - r)
+    if (!(nose > 0.15 && nose < 1.8 && Math.abs(l - r) < 0.45 && side < -0.08 && side > -Infinity)) continue
+    if (likeness(at, (u, v) => on(a.p, b.p, u, v)) > 0.2) best = { a: a.p, b: b.p, votes }
+  }
+  if (!best) return null
+  const mouth = beastMouth(at, depth, (u, v) => on(best!.a, best!.b, u, v), (depth(...best.a) + depth(...best.b)) / 2, Math.hypot(best.b[0] - best.a[0], best.b[1] - best.a[1]))
+  // Onça gerada sem mandíbula: o focinho acaba no ar e o "queixo" é tinta no pescoço. Não há boca para abrir.
+  if (!mouth || depth(...mouth.upper) - depth(...mouth.lower) > 0.5 * Math.hypot(best.b[0] - best.a[0], best.b[1] - best.a[1])) return null
+  return { eyes: [best.a, best.b], mouth }
+}
+
+/** Quanto uma metade do rosto repete a outra (correlação do claro-escuro). */
+function likeness(at: (p: P2) => number, on: (u: number, v: number) => P2): number {
+  let top = -1
+  for (const shift of [-0.06, -0.03, 0, 0.03, 0.06]) {
+    const pairs: P2[] = []
+    let all = 0
+    for (let v = -0.4; v <= 1.2; v += 0.05) for (let u = 0.05; u <= 1; u += 0.05) {
+      const [p, q] = [at(on(shift + u, v)), at(on(shift - u, v))]
+      all++
+      if (p >= 0 && q >= 0) pairs.push([p, q])
+    }
+    if (pairs.length < 0.65 * all) continue
+    const [mp, mq] = [0, 1].map((k) => pairs.reduce((s, x) => s + x[k], 0) / pairs.length)
+    let [pq, pp, qq] = [0, 0, 0]
+    for (const [p, q] of pairs) { pq += (p - mp) * (q - mq); pp += (p - mp) ** 2; qq += (q - mq) ** 2 }
+    top = Math.max(top, pq / Math.sqrt(pp * qq))
+  }
+  return top
+}
+
+/** Boca de focinho: a marca escura larga no meio, acima de onde o queixo recua; com o nariz logo em cima, a de baixo. */
+function beastMouth(at: (p: P2) => number, depth: (x: number, y: number) => number, face: (u: number, v: number) => P2, eye: number, apart: number): PaintedFace['mouth'] {
+  const K = 40 // células por distância entre os olhos
+  const on = (i: number, j: number) => face(i / K, j / K)
+  let chin = 0
+  for (let j = 0; j <= 3.6 * K; j++) if (depth(...on(0, j)) > eye - 0.15 * apart) { if (j - chin > 1.3 * K) break; chin = j }
+  const U = Math.round(1.6 * K)
+  const [W, H, R] = [2 * U + 1, chin + 1, Math.round(0.5 * K)]
+  const tone = Array.from({ length: W * H }, (_, k) => at(on((k % W) - U, Math.floor(k / W))))
+  const mark = tone.map((q, k) => {
+    if (!(q >= 0)) return false
+    const near: number[] = []
+    for (let y = -R; y <= R; y += 4) for (let x = -R; x <= R; x += 4) {
+      const [i, j] = [(k % W) + x, Math.floor(k / W) + y]
+      if (i >= 0 && j >= 0 && i < W && j < H && tone[j * W + i] >= 0) near.push(tone[j * W + i])
+    }
+    return near.length > 20 && q < near.sort((p, r) => p - r)[Math.floor(0.6 * near.length)] - 22
+  })
+  const found: { u: P2; v: P2 }[] = []
+  for (let s = 0; s < W * H; s++) {
+    if (!mark[s]) continue
+    mark[s] = false
+    const list = [s]
+    let [u0, u1, v0, v1] = [U, -U, H, 0]
+    for (let q = 0; q < list.length; q++) {
+      const [i, j] = [list[q] % W, Math.floor(list[q] / W)]
+      ;[u0, u1, v0, v1] = [Math.min(u0, i - U), Math.max(u1, i - U), Math.min(v0, j), Math.max(v1, j)]
+      for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
+        const k = (j + y) * W + i + x
+        if (i + x >= 0 && i + x < W && j + y >= 0 && j + y < H && mark[k]) { mark[k] = false; list.push(k) }
+      }
+    }
+    if (u1 - u0 >= 0.2 * K && Math.abs(u0 + u1) / 2 <= 0.3 * K && v0 >= 0.35 * K) found.push({ u: [u0, u1], v: [v0, v1] })
+  }
+  const wide = (f: { u: P2 }) => f.u[1] - f.u[0]
+  let m = found.reduce<(typeof found)[0] | null>((a, f) => (!a || wide(f) > wide(a) ? f : a), null)
+  if (!m) return null
+  for (const f of found.sort((p, q) => p.v[0] - q.v[0])) if (f !== m && f.v[0] > m.v[1] - 0.05 * K && f.v[0] < m.v[1] + 0.3 * K && wide(f) > 0.4 * wide(m)) m = f
+  // O recuo do queixo cortou a linha de um lado: vale o lado inteiro, espelhado.
+  const half = Math.max(-m.u[0], m.u[1])
+  const [u0, u1] = m.v[1] > chin - 0.05 * K ? [-half, half] : m.u
+  const [u, v] = [(u0 + u1) / 2, (m.v[0] + m.v[1]) / 2]
+  return { left: on(u0, v), right: on(u1, v), upper: on(u, m.v[0] - 1), lower: on(u, m.v[1] + 1) }
 }
 
 /** Correlação do claro-escuro de um olho com o outro espelhado, no melhor encaixe. */

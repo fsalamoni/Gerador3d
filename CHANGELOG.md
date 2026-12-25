@@ -2,6 +2,20 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.23 — 2026-12-25 (nada da boca aparece sob o nariz; olho do próprio rosto)
+
+- **Manchas vermelhas e dente sob o nariz** (homem ruivo e policial, vistos pelo dono com a câmera).
+  A limpeza atrás dos lábios abria um buraco na pele sob o nariz, e gengiva, raiz dos dentes e fundo
+  da boca ficavam atrás do nariz em vez de atrás dos lábios. Em 24 rostos, de frente e de baixo:
+  pontos do interior acima do lábio de 2.934 para 35 (todos no porco).
+- Rosto realista com os 68 pontos guarda a íris e o branco do próprio rosto (`ownIrises`).
+- Dentes de cima aparecem no sorriso; língua atrás dos dentes de baixo; boca já aberta não puxa
+  mãos e corpo.
+- Vaca e burrinho de frente reconhecidos sozinhos (`beastFace`).
+- **Limites:** onça sem mandíbula no 3D gerado; queixo da vaca entra no avental; riscos sob a boca
+  do porco; gengiva demais com o lábio muito erguido.
+- `tests/rosto.ts`: 98 casos.
+
 ## 0.7.22 — 2026-12-25 (olho fecha todo; enquadramento ajustável)
 
 - **O olho não fechava todo** (relato do dono com a câmera). O MediaPipe lê só 0,64 a 0,73 em
