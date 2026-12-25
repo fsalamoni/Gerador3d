@@ -38,8 +38,8 @@ export function applyFaceToVrm(vrm: VRM, frame: FaceFrame, lerp = 0.5): void {
     set('ih', avg(bs['mouthStretchLeft'], bs['mouthStretchRight']))
 
     // Eyes (blink)
-    set('blinkLeft', bs['eyeBlinkLeft'] ?? 0)
-    set('blinkRight', bs['eyeBlinkRight'] ?? 0)
+    set('blinkLeft', lidShut(bs['eyeBlinkLeft'] ?? 0))
+    set('blinkRight', lidShut(bs['eyeBlinkRight'] ?? 0))
 
     // Emotions (approximate)
     set('happy', avg(bs['mouthSmileLeft'], bs['mouthSmileRight']))
@@ -102,8 +102,19 @@ const BLINK_SHUTS = 0.95
  * piscada inteira, fechava o olho sozinha. A piscada fica só com o que o olhar não fechou.
  */
 export function blinkBesidesGaze(blink: number, lookDown: number): number {
-  return Math.max(0, blink - GAZE_SHUTS * clamp01(lookDown)) / BLINK_SHUTS
+  return Math.max(0, lidShut(blink) - GAZE_SHUTS * clamp01(lookDown)) / BLINK_SHUTS
 }
+
+/**
+ * O quanto o olho fechou (0 a 1), a partir do `eyeBlink` da câmera. O MediaPipe não chega a 1 com o olho
+ * fechado: medido no rosto modelo, lê 0,15 aberto e 0,64 a 0,73 fechado (0,78 depois da calibragem), e
+ * só 0,54 com a cabeça 25° erguida. Sem isto o personagem nunca fechava o olho todo.
+ */
+export function lidShut(blink: number): number {
+  return clamp01((blink - LID_OPEN) / (LID_SHUT - LID_OPEN))
+}
+const LID_OPEN = 0.1
+const LID_SHUT = 0.66
 
 /**
  * Drive a GLB's ARKit-named morph targets directly from the tracking frame.
@@ -135,7 +146,7 @@ export function applyFaceToGlbMorphs(
       const down = LID_FROM_GAZE[name]
       const target = clamp01(
         name === 'mouthClose' ? Math.min(bs[name], bs.jawOpen ?? 0)
-          : down && down in dict ? blinkBesidesGaze(bs[name], bs[down] ?? 0)
+          : down ? blinkBesidesGaze(bs[name], down in dict ? bs[down] ?? 0 : 0)
             : bs[name],
       )
       const cur = inf[idx] ?? 0
@@ -178,11 +189,11 @@ export function applyFaceToProcedural(
     jaw.position.y += (-0.18 - open * 0.18 - jaw.position.y) * lerp
   }
   if (eyeL) {
-    const blink = 1 - clamp01(bs['eyeBlinkLeft'] ?? 0)
+    const blink = 1 - lidShut(bs['eyeBlinkLeft'] ?? 0)
     eyeL.scale.y += (blink - eyeL.scale.y) * lerp
   }
   if (eyeR) {
-    const blink = 1 - clamp01(bs['eyeBlinkRight'] ?? 0)
+    const blink = 1 - lidShut(bs['eyeBlinkRight'] ?? 0)
     eyeR.scale.y += (blink - eyeR.scale.y) * lerp
   }
 

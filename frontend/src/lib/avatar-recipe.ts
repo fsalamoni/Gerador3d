@@ -43,9 +43,15 @@ export interface AvatarRecipe {
   scleraColor?: string
   /** Formato do rosto: pesos dos morphs "id0", "id1"… (só o rosto humano modelo os tem). */
   shape?: number[]
+  /** Enquadramento escolhido no Studio; o /obs e a mesa mostram o mesmo. */
+  view?: AvatarView
   /** Date.now() da edição: decide entre a cópia local e a do motor. */
   savedAt: number
 }
+
+/** `zoom` 1 = cabeça inteira com folga; `x`/`y` deslocam o personagem em meias-telas (direita e cima positivos). */
+export interface AvatarView { zoom: number; x: number; y: number }
+export const DEFAULT_VIEW: AvatarView = { zoom: 1, x: 0, y: 0 }
 
 export const DEFAULT_RECIPE: AvatarRecipe = {
   gain: 1, mouth: true, eyes: true, hair: false, presetId: 'human', savedAt: 0,
@@ -170,8 +176,15 @@ export function parseRecipe(raw: unknown): AvatarRecipe | null {
     irisSeen: o.irisSeen === true || undefined,
     scleraColor: hex(o.scleraColor),
     shape: Array.isArray(o.shape) ? o.shape.slice(0, 32).map((w) => num(w, -3, 3) ?? 0) : undefined,
+    view: parseView(o.view),
     savedAt: num(o.savedAt, 0, Number.MAX_SAFE_INTEGER) ?? 0,
   }
+}
+
+function parseView(raw: unknown): AvatarView | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const v = raw as Record<string, unknown>
+  return { zoom: num(v.zoom, 0.3, 3) ?? 1, x: num(v.x, -1.5, 1.5) ?? 0, y: num(v.y, -1.5, 1.5) ?? 0 }
 }
 
 // ── Guardar / carregar ────────────────────────────────────────────────────────
@@ -202,6 +215,9 @@ const pending = new Map<string, ReturnType<typeof setTimeout>>()
 /** Guarda já no navegador; no motor local, agrupa edições seguidas (arrastar cor). */
 export function saveRecipe(url: string, recipe: AvatarRecipe, onError?: (e: unknown) => void): void {
   if (!url) return
+  // Os painéis de cor e de rosto guardam a cópia que abriram: o enquadramento mais novo vai junto.
+  const view = views.get(rigKey(url))
+  if (view) recipe = { ...recipe, view }
   try {
     localStorage.setItem(STORE_PREFIX + rigKey(url), JSON.stringify(recipe))
   } catch { /* cheio: o motor local ainda guarda */ }
@@ -214,6 +230,15 @@ export function saveRecipe(url: string, recipe: AvatarRecipe, onError?: (e: unkn
   }, 250))
 }
 
+const views = new Map<string, AvatarView>()
+
+/** Guarda o enquadramento na receita do modelo; sem receita, cria uma a partir de `fresh`. */
+export async function saveView(url: string, view: AvatarView, fresh = DEFAULT_RECIPE): Promise<void> {
+  if (!url) return
+  views.set(rigKey(url), view)
+  saveRecipe(url, { ...((await loadRecipe(url)) ?? fresh), savedAt: Date.now() })
+}
+
 /** A receita mais recente entre o navegador e o motor local; null = modelo cru. */
 export async function loadRecipe(url: string): Promise<AvatarRecipe | null> {
   if (!url) return null
@@ -224,7 +249,7 @@ export async function loadRecipe(url: string): Promise<AvatarRecipe | null> {
   // deles montaria a boca no lugar errado depois de uma atualização do modelo.
   if (!job && url.startsWith('/models/')) {
     const factory = await fetch(url.replace(/\.glb$/, '.rig.json')).then((r) => r.json()).then(parseRecipe).catch(() => null)
-    return factory ? { ...factory, material: mine?.material ?? factory.material, savedAt: mine?.savedAt ?? 0 } : mine
+    return factory ? { ...factory, material: mine?.material ?? factory.material, view: mine?.view ?? factory.view, savedAt: mine?.savedAt ?? 0 } : mine
   }
   if (!job) return mine
   const stored = await localGetRecipe(job).then(parseRecipe).catch(() => null)

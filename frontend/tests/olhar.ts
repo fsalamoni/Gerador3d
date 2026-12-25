@@ -40,9 +40,20 @@ function closes(blink: number, down: number, names = ['eyeBlinkLeft', 'eyeLookDo
   const [b, d] = [mesh.morphTargetInfluences[0], mesh.morphTargetInfluences[1] ?? 0]
   return Math.min(1, blinks * b + gaze * d)
 }
-// Cabeça erguida, olhos na tela: olhar para baixo alto e pálpebra a meio caminho. Antes fechava 86%.
-ok('cabeça erguida: o olho fecha só o que a câmera viu', Math.abs(closes(0.45, 0.8) - 0.45) < 0.03, closes(0.45, 0.8))
-ok('piscada de verdade ainda fecha', closes(0.9, 0.7) > 0.88 && closes(1, 0.6) > 0.98, [closes(0.9, 0.7), closes(1, 0.6)])
-ok('olhando em frente a piscada passa como veio', Math.abs(closes(0.6, 0) - 0.6) < 0.01, closes(0.6, 0))
-ok('personagem sem a forma de olhar para baixo recebe a piscada inteira', Math.abs(closes(0.45, 0.8, ['eyeBlinkLeft']) - 0.45 * blinks) < 0.01)
+// Leituras do MediaPipe no rosto modelo (renders, olho esquerdo): [eyeBlink, eyeLookDown].
+// Calibrado = como sai do FaceStabilizer depois de "Calibrar" com o rosto em repouso (0,15 e 0,29), ganho 1,15.
+const cal = (raw: number, base: number) => Math.min(1, Math.max(0, ((raw - base) / (1 - base)) * 1.15))
+const seen = (b: number, d: number, calibrated: boolean) => calibrated ? closes(cal(b, 0.149), cal(d, 0.294)) : closes(b, d)
+for (const c of [true, false]) {
+  const tag = c ? ' (calibrado)' : ' (sem calibrar)'
+  ok('olho fechado fecha todo' + tag, seen(0.726, 0.859, c) > 0.99, seen(0.726, 0.859, c))
+  ok('olho fechado olhando para baixo 15° fecha todo' + tag, seen(0.68, 0.829, c) > 0.99, seen(0.68, 0.829, c))
+  ok('olho aberto em repouso fica aberto' + tag, seen(0.149, 0.294, c) < 0.2, seen(0.149, 0.294, c))
+  // Cabeça 25° erguida olhando a câmera: a pálpebra cobre 43% do olho de verdade.
+  ok('cabeça erguida olhando a tela: olho aberto' + tag, seen(0.435, 0.562, c) < 0.65, seen(0.435, 0.562, c))
+  ok('cabeça erguida 15°: olho aberto' + tag, seen(0.247, 0.431, c) < 0.3, seen(0.247, 0.431, c))
+  ok('meia piscada fica no meio' + tag, seen(0.374, 0.458, c) > 0.25 && seen(0.374, 0.458, c) < 0.6, seen(0.374, 0.458, c))
+  ok('sorriso largo não fecha o olho' + tag, seen(0.224, 0.381, c) < 0.3, seen(0.224, 0.381, c))
+}
+ok('personagem sem a forma de olhar para baixo também fecha todo', closes(0.726, 0.859, ['eyeBlinkLeft']) > 0.94)
 process.exit(failed ? 1 : 0)
