@@ -535,7 +535,7 @@ def _tirar_hastes(mesh):
     """Tira os poucos triângulos gigantes que às vezes ligam pontos distantes (hastes finas da
     mão ao pé; 8 de 16 formas no PC do dono, conforme a semente). No marching cubes nenhuma
     aresta passa da diagonal de um voxel; as defeituosas passaram de 3 vezes o percentil 99.
-    Deixa furos pequenos no lugar."""
+    Deixa furos no lugar, que _tapar_furos fecha."""
     import numpy as np
     tri = mesh.triangles
     aresta = np.linalg.norm(tri - np.roll(tri, 1, axis=1), axis=2).max(axis=1)
@@ -553,6 +553,54 @@ def _tirar_soltos(mesh, minimo=.01):
         coo_matrix((np.ones(len(e), "int8"), (e[:, 0], e[:, 1])), (n, n)), directed=False)
     da_face = rotulo[mesh.faces[:, 0]]
     mesh.update_faces((np.bincount(da_face) >= minimo * len(da_face))[da_face])
+
+
+def _tapar_furos(mesh):
+    """Fecha os furos que a limpeza deixa (3 de 30 formas saíam abertas, e o busto do Papai Noel com 130
+    arestas soltas): cada contorno solto ganha um leque de triângulos até o seu centro."""
+    import numpy as np
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    verts, faces = np.asarray(mesh.vertices), np.asarray(mesh.faces)
+    lados = faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+    _, qual, vezes = np.unique(np.sort(lados, 1), axis=0, return_inverse=True, return_counts=True)
+    solta = lados[vezes[qual.reshape(-1)] == 1]
+    if not len(solta) or len(solta) > .02 * len(faces):  # muita aresta solta: não é furo, é malha sem solda
+        return
+    pontos, onde = np.unique(solta, return_inverse=True)
+    a, b = onde.reshape(-1, 2).T
+    quantos, furo = connected_components(coo_matrix((np.ones(len(a)), (a, b)), (len(pontos),) * 2), directed=False)
+    centro = np.stack([np.bincount(furo, verts[pontos, i]) for i in range(3)], 1) / np.bincount(furo)[:, None]
+    leque = np.stack([solta[:, 1], solta[:, 0], len(verts) + furo[a]], 1)
+    mesh.vertices, mesh.faces = np.vstack([verts, centro]), np.vstack([faces, leque])
+
+
+def _sem_dobras(verts, faces):
+    """A redução deixa faces dobradas uma sobre a outra (os mesmos três pontos) e arestas com quatro
+    faces, onde duas superfícies se tocam. Tira as dobras aos pares e junta num ponto só as pontas dessas
+    arestas: o número de faces por aresta continua par, então malha fechada continua fechada."""
+    import numpy as np
+    verts, faces = np.array(verts), np.asarray(faces, "int64")
+    for _ in range(20):
+        faces = faces[(faces != np.roll(faces, 1, axis=1)).all(1)]
+        _, qual, vezes = np.unique(np.sort(faces, 1), axis=0, return_inverse=True, return_counts=True)
+        qual = qual.reshape(-1)
+        ordem = np.argsort(qual, kind="stable")
+        inicio = np.concatenate([[0], np.cumsum(vezes)[:-1]])
+        posto = np.empty(len(faces), "int64")
+        posto[ordem] = np.arange(len(faces)) - inicio[qual[ordem]]
+        faces = faces[posto < vezes[qual] % 2]
+        arestas, vezes = np.unique(np.sort(faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), 1), axis=0, return_counts=True)
+        ruins = arestas[vezes > 2]
+        if not len(ruins):
+            break
+        novo, usados = np.arange(len(verts)), set()
+        for a, b in ruins.tolist():
+            if a not in usados and b not in usados:
+                verts[a], novo[b] = (verts[a] + verts[b]) / 2, a
+                usados |= {a, b}
+        faces = novo[faces]
+    return verts, faces
 
 
 def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
@@ -615,6 +663,7 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
         mesh.update_faces(mesh.nondegenerate_faces())
         _tirar_hastes(mesh)
         _tirar_soltos(mesh)
+        _tapar_furos(mesh)
         mesh.remove_unreferenced_vertices()
     except Exception as exc:  # noqa: BLE001
         print(f"[backends] limpeza da malha pulada ({exc}).", flush=True)
@@ -1173,14 +1222,25 @@ def _escolher_camera(foto, textura, render):
     nenhuma faz, de frente. A silhueta sozinha engana: girava 22 graus uma vaca que estava de frente
     (acordo 0,25 contra 0,77) e um tigre para o lado contrário (-0,01 contra 0,83; ganhou um segundo
     rosto no pescoço). Em 36 fotos, o ângulo errado chegou a 0,24 e o certo ficou de 0,57 para cima,
-    menos uma galinha (0,40): nota baixa só vale se também ganha com folga do acordo de frente."""
+    menos uma galinha (0,40): nota baixa só vale se também ganha com folga do acordo de frente. None = nenhum
+    ângulo convence, nem o de frente: melhor sem foto do que com traço duplicado."""
     acordo = _acordo(foto, textura, render)
     achadas = [(acordo(c), iou, c) for c, iou in _achar_camera(foto[..., 3], render)]
+    frente = acordo((0, 0, 0))
     if achadas:
-        (nota, _, camera), frente = max(achadas, key=lambda a: a[0] + a[1]), acordo((0, 0, 0))
+        nota, _, camera = max(achadas, key=lambda a: a[0] + a[1])
         if nota + .05 >= frente and (nota >= .4 or nota >= .32 and nota - frente >= .2):
             return camera
-    return 0, 0, 0
+    if frente >= .4:
+        return 0, 0, 0
+    # De frente o desenho também não concorda: um busto tem quase a mesma silhueta girado, e a foto de
+    # lado caía de frente (a águia ficou com dois bicos). Um giro pequeno que o desenho confirme ainda
+    # serve (a policial, 15 graus); num grande, sem a silhueta a favor, o bico continuava torto: None.
+    notas = {(g, 0, 0): acordo((g, 0, 0)) for g in (-15, 0, 15)}
+    g = max(notas, key=notas.get)[0]
+    notas.update({c: acordo(c) for c in ((g + dg, e, 0) for dg in (-7.5, 0, 7.5) for e in (-7.5, 0, 7.5)) if c not in notas})
+    camera = max(notas, key=notas.get)
+    return camera if notas[camera] >= .5 and notas[camera] - frente >= .2 else None
 
 
 def _encaixar_foto(alfa, malha):
@@ -1450,7 +1510,7 @@ def paint_texture(mesh, image_path, params=None, progress=None, cache_key="paint
     faces = int(params.get("textureFaces") or os.environ.get("HUNYUAN_PAINT_FACES", "40000"))
     if len(getattr(mesh, "faces", ())) > faces:
         # O trimesh do app (4.0.5) só reduz pelo open3d, que não vem; o fast-simplification vem
-        # com as bibliotecas de cor. A malha reduzida pode deixar de ser estanque.
+        # com as bibliotecas de cor.
         import fast_simplification
         import trimesh
         # Solda antes: modelo carregado com textura traz os pontos das costuras repetidos, e a redução
@@ -1459,7 +1519,7 @@ def paint_texture(mesh, image_path, params=None, progress=None, cache_key="paint
         # agg=3: o padrão (7) tem pressa e enruga pálpebras e lábios. Em 107 formas o erro das normais
         # cai de 3,5 para 2,0 graus com as mesmas faces e o mesmo tempo; abaixo de 3 a meta não é atingida.
         verts, tris = fast_simplification.simplify(mesh.vertices, mesh.faces, target_count=faces, agg=3)
-        mesh = trimesh.Trimesh(verts, tris)
+        mesh = trimesh.Trimesh(*_sem_dobras(verts, tris))
     pipe.fotos_extras = params.get("fotosExtras") or ()
     return pipe(mesh, image=image_path)
 

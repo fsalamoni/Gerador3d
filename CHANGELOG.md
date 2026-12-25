@@ -2,6 +2,28 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.12 — 2026-12-25 (foto fora do lugar não duplica mais traços; malhas saem fechadas)
+
+- **A foto podia ser colada fora do lugar e duplicar um traço** (uma águia saiu com dois bicos). O
+  desenho da foto só era conferido contra o modelo quando a foto era girada; de frente, bastava a
+  silhueta (0,91 na águia, com o desenho batendo 0,01). Agora, de frente também se confere; se não
+  bate, tenta-se um giro pequeno e, sem convencer, a foto fica de fora e vale a pintura. Em 73
+  pinturas da bancada só duas mudaram (uma melhorou, outra equivalente) e nenhuma perdeu a foto.
+  Custa uns 3 s a mais nos casos de dúvida. Limite: o corte entre giro pequeno e grande vem de
+  poucos exemplos; no erro, a tendência é ficar sem a foto.
+- **As formas saem fechadas.** A limpeza tirava triângulos ruins e deixava o furo (`_tapar_furos`
+  fecha): 47 de 55 formas fechadas antes, 55 de 55 depois. A redução para 40 mil faces deixava
+  faces coladas e arestas com quatro faces (`_sem_dobras`): bustos pintados fechados e sem aresta
+  defeituosa, 0 de 3 antes, 5 de 5 depois. O corte de lábios e pálpebras do rig sobre essas malhas
+  ainda não foi testado.
+- **Medido e não adotado:** Hunyuan3D-2 (dit-v2-0) e 2.1 como gerador de forma, em 30 cabeças cada
+  contra dois originais (humano e dragão). O 2.0 é pior (olhos 45,9° contra 24,7°). O 2.1 empata no
+  humano (rosto 16,3° contra 16,2°), ganha no dragão (boca 26,6° contra 32,6°), leva 60 s contra
+  5 s e cria uma chapa plana na base em parte dos bustos; arredondar o corte ou dar margem não
+  resolve todos. Escolher a melhor de 3 sementes renderia no máximo 10% no humano e 3% no dragão.
+  Pintar com vistas de 768: ganho invisível, 15 s a mais.
+- Não rodado: `test_gen.py`.
+
 ## 0.7.11 — 2026-12-25 (gerar sem acesso ao huggingface.co; pintar modelo carregado sem rachar)
 
 - **A geração caía no TripoSR ou falhava quando o huggingface.co não respondia**, mesmo com o
