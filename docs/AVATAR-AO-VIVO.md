@@ -719,8 +719,9 @@ Medido na mesma noite, ainda sem correção:
     aberto entre eles (avança, tem um degrau para dentro embaixo, e o degrau termina num canto de cada lado). Em 51
     modelos só a águia (busto) mudou. Bigode saliente (Noel) também faz degrau, mas ele não termina num canto.
   - *Linha sob o olho no meio da piscada*: a pálpebra de baixo agora parte de trás do globo e só chega à pele no fim. Pixels
-    dela à mostra em 0,3 / 0,5 / 0,7, no anime: 1.326 / 2.072 / 2.448; ficou 0 / 0 / 17. Em cinco desenhos o pior caso é 447
-    (era 3.583). O olho fechado não muda.
+    dela à mostra em 0,3 / 0,5 / 0,7, no anime: 1.326 / 2.072 / 2.448; ficou 0 / 0 / 17. Em cinco desenhos o pior caso era 447
+    (antes, 3.583). O olho fechado não muda. Esses 447 eram a folha de baixo saindo pela pele perto da boca (Azul de orelhas
+    grandes); ela agora parte mais de trás e mais de baixo, e ficou 0 / 0 / 0.
   - *Cinco fotos novas, da foto ao `/obs`* (policial, menino de óculos, touro, onça e gorro): na 0.7.18 uma saía boa, duas
     montavam com erro e duas ficavam sem rosto, com aviso. Corrigido nas duas que erravam:
     - O canto da boca seguia a linha escura até a armação dos óculos (ou o bigode). Agora, se a linha avança, o canto não
@@ -729,9 +730,23 @@ Medido na mesma noite, ainda sem correção:
       acontece num dos olhos, os dois são medidos sem o que está bem à frente deles. Os 12 bustos de antes não mudaram.
   - *Bico que cobre a boca* (`behindBeak`, águia de corpo inteiro): a pintura escura embaixo dele é o pescoço (0,76 da
     distância entre os olhos atrás da ponta; nos rostos certos, até 0,52). Agora avisa em vez de montar ali.
-  - Limites: ave de bico fechado pede os pontos à mão. A onça também: gerada da foto original ela sai com os dois olhos
-    certos (os olhos em mancha vinham de uma imagem de entrada que já era render de um 3D ruim), mas a cabeça fica fora do
-    centro do busto e o detector não a acha. Olho de desenho sem branco (gorro) também pede.
+  - *Olho de desenho sem branco, ou com branco quase da cor da pele* (gorro, menina): íris chapada e escura, de outra cor que a
+    pele, conta como olho mesmo sem pupila preta; sombra em degradê não. Em 62 modelos só o gorro passou a ser achado, sem
+    rosto falso novo.
+  - *Gola e corpo sob o queixo* (`keepToChin`): a mandíbula perde força pela distância andada na malha a mais que a reta, como
+    no bico. O corte da boca segue a linha pintada quando não há vinco (`findCrease`).
+  - *Dentes da boca larga*: de baixo é o dente que anda com a mandíbula. Pela altura, canino e molar de baixo ficavam metade em
+    cada arcada e apareciam esticados (porco, macaco).
+  - *Rasgo na bochecha* (`easeTears`): vale para todos os rostos, menos na beira da boca e das pálpebras.
+  - *Mais cinco fotos novas, da foto ao `/obs`* (menino de camiseta, menina, porco, monge e vaca): uma saía quase boa, três com
+    erro e uma sem rosto, com aviso. Corrigido:
+    - Menina: o detector de gente punha os lábios no queixo. Se a boca pintada é alta e a linha entre os lábios lidos cai fora
+      dela, vale a pintura (`missesMouth`).
+    - Monge: olho fechado na foto era lido como aberto, acima do cílio. Só pele entre as pálpebras e um traço de cílio logo abaixo
+      (`closedLash`) levam os pontos para o cílio, e a cor da íris fica a de fábrica.
+    - Um olho medido com menos de 0,88 da largura do outro é espelhado do outro.
+  - Limites: ave de bico fechado pede os pontos à mão. Onça e vaca também: o detector não as acha, e na onça nem os pontos à
+    mão deram um rosto bom. No porco a pálpebra fica irregular. Na menina sobra uma dobra pequena na bochecha ao sorrir.
   - *Página da mesa*, com quatro bustos (humano, águia, anime e menino): personagem escolhido na biblioteca, arquivo
     enviado por WebRTC e montado em `/mesa/tela`. Peças, cores e morphs idênticos aos do Studio; boca, pálpebra e sorriso
     mandados a 0,8 chegam a 0,8, e sem pacotes o rosto volta ao repouso. Foi na mesma máquina, com o relé simulado e

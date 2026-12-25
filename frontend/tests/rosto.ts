@@ -9,7 +9,8 @@ import { findMouthGap } from '../src/lib/mouth-gap'
 import { paintedEye } from '../src/lib/painted-eye'
 import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
 import { restBoxes } from '../src/lib/face-frame'
-import { readEyes, type EyeCorners } from '../src/lib/eye-color'
+import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
+import { missesMouth } from '../src/lib/face-landmark-detect'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
 import { behindBeak, mouthEnd, openBeak, paintedFace } from '../src/lib/painted-face'
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
@@ -35,6 +36,14 @@ ok('marca fora do centro acha a mesma íris', near(paintedEye((x, y) => eyeAt(4,
 const bare = paintedEye((x, y) => (x > 1 && Math.hypot(x, y) > 1.1 ? (near(x, 1.75, 0.15) && Math.abs(y) < 0.8 ? [40, 30, 30] : SKIN) : eyeAt(4, 3.4, 1.1)(x, y)), [0, 0], 3)
 ok('olho sem branco de um lado é medido até o risco da beira', !!bare && bare.center[0] + bare.width / 2 > 1.7 && bare.blank.join() === '1' && big!.blank.length === 0, bare && [bare.center, bare.width, bare.blank])
 ok('olho humano não conta como grande', paintedEye(eyeAt(3, 1.2, 0.58), [0, 0], 3) === null)
+// Íris escura chapada, sem pupila nem traço preto, é olho de desenho; degradê escuro (sombra, axila) não é.
+const plainEye = (x: number, y: number): Rgb => (Math.hypot(x, y) < 1.3 ? [14, 52, 38] : eyeAt(4, 3.4, 0)(x, y))
+const shade = (x: number, y: number): Rgb => { const k = Math.min(1, 0.15 + Math.hypot(x, y) / 1.9); return Math.hypot(x, y) < 1.3 ? [70 * k, 130 * k, 90 * k] : eyeAt(4, 3.4, 0)(x, y) }
+ok('íris escura chapada, sem pupila, é olho', near(paintedEye(plainEye, [0, 0], 3)?.iris?.radius ?? 9, 1.3, 0.25))
+ok('sombra em degradê não é íris', paintedEye(shade, [0, 0], 3) === null)
+// Pele quase branca e íris roxa: o branco do olho mal se separa da pele.
+const pale = (x: number, y: number): Rgb => (Math.hypot(x, y) < 1.3 ? [62, 56, 110] : (x / 2) ** 2 + (y / 1.7) ** 2 < 1 ? [250, 246, 250] : [236, 214, 210])
+ok('íris roxa em pele quase branca é olho', near(paintedEye(pale, [0, 0], 3)?.iris?.radius ?? 9, 1.3, 0.25))
 ok('estátua (sem íris) não conta', paintedEye(() => [200, 198, 192], [0, 0], 3) === null)
 
 // ── Rosto pintado inteiro, visto de frente (desenho que o detector humano não reconhece) ──
@@ -98,6 +107,17 @@ ok('olho todo vermelho fica vermelho', channels(readEyes(lids, human([200, 20, 2
 const socket = readEyes(lids, ({ x }) => (x < 22 ? [60, 45, 30] : [165, 160, 150]))
 ok('sombra no canto (estátua) não é íris', channels(socket.iris).every((c) => c > 90), socket)
 ok('olho fechado não dá cor', readEyes([[{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: -3 }, { x: 50, y: 3 }]], human([90, 120, 140], [225, 215, 215])).iris === undefined)
+
+// ── Olho pintado fechado: só pele entre as pálpebras lidas e o traço do cílio logo abaixo ──
+const asleep = ({ x, y }: { x: number; y: number }): Rgb => (Math.abs(y - 40 - 0.1 * (x - 50)) < 4 ? [50, 30, 25] : SKIN)
+const drop = closedLash(lids[0], asleep)
+ok('olho pintado fechado: a pálpebra desce até o cílio', !!drop && near(drop(0), 11, 2) && near(drop(0.4) - drop(-0.4), 8, 1.5), drop && [drop(-0.4), drop(0), drop(0.4)])
+ok('olho aberto ou pele sem cílio não conta como fechado', closedLash(lids[0], human([90, 120, 140], [225, 215, 215])) === null && closedLash(lids[0], () => SKIN) === null)
+
+// ── Boca de desenho: vale a pintura quando os lábios lidos caem fora dela ──
+const lips = (upper: number, lower: number) => ({ eyeLeft: [-1, 2, 0], eyeRight: [1, 2, 0], upperLip: [0, upper, 0], lowerLip: [0, lower, 0] }) as unknown as FaceLandmarks
+ok('lábios lidos no queixo: vale a boca pintada', missesMouth(lips(-0.1, -0.5), lips(0.4, 0)))
+ok('lábios lidos dentro da boca, ou boca pintada fechada: vale a leitura', !missesMouth(lips(0.35, 0.05), lips(0.4, 0)) && !missesMouth(lips(-0.1, -0.5), lips(0.1, 0)))
 
 // ── Material sem valor de metal; íris pintada não recebe a cor lida ─────────
 const mats = [{ pbrMetallicRoughness: { roughnessFactor: 0.9 } }, { pbrMetallicRoughness: { metallicFactor: 1 } }, { pbrMetallicRoughness: { metallicRoughnessTexture: { index: 0 } } }]
@@ -175,14 +195,15 @@ const marks = (points: boolean): FaceLandmarks => ({
   ...(points && { points: Array.from({ length: 68 }, (_, i) => onHead(ref(i))) }),
 }) as FaceLandmarks
 
-/** `brow` = altura de um osso da sobrancelha logo acima dos olhos. */
-function rig(paint: (x: number, y: number) => Rgb, points = false, brow = 0) {
+/** `brow` = altura de um osso da sobrancelha logo acima dos olhos; `dent` = quanto a pele afunda na altura y. */
+function rig(paint: (x: number, y: number) => Rgb, points = false, brow = 0, dent?: (y: number) => number) {
   const lm = marks(points)
   const geo = new THREE.SphereGeometry(1, 180, 180).rotateY(Math.PI / 2).scale(RX, RY, RZ).translate(heart[0], heart[1], 0)
   const pos = geo.getAttribute('position')
   const tone = new Float32Array(pos.count * 3)
   const c = new THREE.Color()
   for (let v = 0; v < pos.count; v++) if (pos.getZ(v) > 0) pos.setZ(v, pos.getZ(v) + brow * Math.exp(-(((pos.getY(v) - lm.eyeLeft[1] - 1.9) / 0.35) ** 2)))
+  if (dent) for (let v = 0; v < pos.count; v++) if (pos.getZ(v) > 0) pos.setZ(v, pos.getZ(v) - dent(pos.getY(v)))
   for (let v = 0; v < pos.count; v++) {
     const e = pos.getX(v) < heart[0] ? lm.eyeLeft : lm.eyeRight
     const [r, g, b] = pos.getZ(v) > 0 ? paint(pos.getX(v) - e[0], pos.getY(v) - e[1]) : SKIN
@@ -327,6 +348,34 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   ok(`desenho: olho fechado não aparece de lado (${yaw})`, bare === 0, bare)
 }
 
+// Boca de desenho sem vinco: o corte sai na linha pintada, não na marca do detector (0,8 acima dela).
+{
+  const drawn = ref(62)[1] - 0.8
+  const eyeY = mid(ref(36), ref(39))[1]
+  const { mesh } = rig((x, y) => (Math.abs(y + eyeY - drawn) < 0.12 ? [40, 24, 20] : eyeAt(4.2, 3.6, 1.2)(x, y)))
+  const [q, d] = [mesh.geometry.getAttribute('position'), mesh.geometry.morphAttributes.position[mesh.morphTargetDictionary!.jawOpen]]
+  // Maior salto do movimento entre alturas vizinhas, no meio da boca.
+  const rows = Array.from({ length: q.count }, (_, v) => v).filter((v) => q.getZ(v) > 5 && near(q.getX(v), heart[0], 0.4) && near(q.getY(v), drawn, 1.2)).sort((a, b) => q.getY(b) - q.getY(a))
+  const still = rows.filter((v) => d.getY(v) > -0.3).map((v) => q.getY(v))
+  const cut = Math.min(...still)
+  ok('boca de desenho: o corte segue a linha pintada', cut < drawn && cut > drawn - 0.35, { cut, drawn })
+}
+
+// Gola logo abaixo do queixo, separada dele por um sulco fundo: fica parada com a boca aberta.
+{
+  const chin = ref(8)[1]
+  const { mesh } = rig(eyeAt(4.2, 3.6, 1.2), false, 0, (y) => 3 * Math.exp(-(((y - chin + 0.4) / 0.35) ** 2)))
+  const [q, d] = [mesh.geometry.getAttribute('position'), mesh.geometry.morphAttributes.position[mesh.morphTargetDictionary!.jawOpen]]
+  let [jaw, collar] = [0, 0]
+  for (let v = 0; v < q.count; v++) {
+    const go = Math.hypot(d.getX(v), d.getY(v), d.getZ(v))
+    if (Math.abs(q.getX(v) - heart[0]) > 2 || q.getZ(v) < 0) continue
+    if (near(q.getY(v), chin + 0.8, 0.3)) jaw = Math.max(jaw, go)
+    if (q.getY(v) < chin - 1.1) collar = Math.max(collar, go)
+  }
+  ok('gola sob o queixo fica parada com a boca aberta', jaw > 0.8 && collar < 0.05 * jaw, { jaw, collar })
+}
+
 // ── Ave de bico aberto: a mandíbula não leva junto o peito que fica embaixo dela ──
 {
   // Perfil (z, y): bico de cima, boca, bico de baixo, garganta, e o peito que avança sob o bico.
@@ -399,5 +448,16 @@ const [closed, gape] = [look(0), look(1)]
 ok('boca larga: fechada não mostra rasgo', closed.inside === 0 && closed.hole === 0, closed)
 ok('boca larga: abre quase de canto a canto', gape.wide >= 0.7 * 46, gape)
 ok('boca larga: aberta mostra os dentes', gape.teeth > 0.08 * gape.inside, gape)
+// Um dente que ficasse metade em cada arcada teria uma aresta esticada entre as duas.
+{
+  const g = within.get('teeth')!.geometry
+  const [q, ix] = [g.getAttribute('position'), g.index!]
+  let long = 0
+  for (let t = 0; t < ix.count; t++) {
+    const [a, b] = [ix.getX(t), ix.getX(t % 3 === 2 ? t - 2 : t + 1)]
+    long = Math.max(long, Math.abs(q.getY(a) - q.getY(b)))
+  }
+  ok('boca larga: nenhum dente fica partido entre as duas arcadas', long < 1, long)
+}
 
 if (failed) process.exit(1)

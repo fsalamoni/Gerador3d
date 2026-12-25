@@ -10,7 +10,7 @@ import { createImageLandmarker } from './face-tracking'
 import type { FaceLandmarks, LandmarkKey, V3 } from './face-frame'
 import { behindBeak, mouthEnd, openBeak, paintedFace } from './painted-face'
 import { DepthMap } from './face-rig'
-import { readEyes, type EyeCorners } from './eye-color'
+import { closedLash, readEyes, type EyeCorners } from './eye-color'
 
 /** Pontos do MediaPipe na ordem iBUG 68 (índice 0 = lado esquerdo da imagem). */
 const IBUG68 = [
@@ -244,13 +244,25 @@ export async function detectFaceLandmarks(
     }
     if (!steady(points, frame, look, hit)) return null
     const paint = painted ? painting(camera) : () => null
+    const texel = (p: { x: number; y: number }) => paint(Math.floor(p.x * SIZE), Math.floor(p.y * SIZE))
+    const corners = [[33, 133, 159, 145], [362, 263, 386, 374]].map((ids) => ids.map((i) => face![i]) as EyeCorners)
+    const shut = painted ? corners.map((eye) => closedLash(eye, texel)) : []
     if (painted) widenMouth(face, points, paint, hit)
+    if (shut[0] && shut[1]) corners.forEach(([a, b], e) => {
+      const wide = Math.hypot(b.x - a.x, b.y - a.y)
+      const [ux, uy] = [(b.x - a.x) / wide, (b.y - a.y) / wide]
+      for (let i = 36 + 6 * e; i < 42 + 6 * e; i++) {
+        const p = face![IBUG68[i]]
+        const d = shut[e]!(((p.x - (a.x + b.x) / 2) * ux + (p.y - (a.y + b.y) / 2) * uy) / wide)
+        points[i] = hit({ x: p.x - d * uy, y: p.y + d * ux }) ?? points[i]
+      }
+    })
     // De volta à malha; 6 algarismos bastam e a receita também viaja em link.
     const pts = points.map((p) => new THREE.Vector3(...(p ?? nose)).applyMatrix4(back).toArray().map((x) => Number(x.toPrecision(6)))) as V3[]
     const avg = (...ids: number[]): V3 => [0, 1, 2].map((k) => ids.reduce((s, i) => s + pts[i][k], 0) / ids.length) as V3
     if (!points[8]) pts[7] = pts[8] = pts[9] = avg(57)
-    Object.assign(seen, readEyes([[33, 133, 159, 145], [362, 263, 386, 374]].map((ids) => ids.map((i) => face![i]) as EyeCorners),
-      (p) => paint(Math.floor(p.x * SIZE), Math.floor(p.y * SIZE))))
+    // Olho fechado não tem cor de íris para ler: fica a de fábrica, e não a da pele.
+    if (!(shut[0] && shut[1])) Object.assign(seen, readEyes(corners, texel))
     return {
       eyeLeft: avg(36, 37, 38, 39, 40, 41),
       eyeRight: avg(42, 43, 44, 45, 46, 47),
@@ -268,8 +280,10 @@ export async function detectFaceLandmarks(
     // para +X): sem rosto na posição dada, tenta as outras 23 posições de um cubo, com menos
     // enquadramentos em cada uma. Os pontos voltam sempre no espaço da malha.
     const first = attempt(given, [1, 0.65, 0.4, 0.25, 0.16])
-    if (first || !rotations) return first
-    const cartoon = drawn()
+    if (!rotations) return first
+    // Em boca de desenho o detector de gente às vezes põe os lábios no queixo: aí vale a pintura.
+    const cartoon = painted || !first ? drawn() : null
+    if (first && !(cartoon && missesMouth(first, cartoon))) return first
     if (cartoon) return cartoon
     const tips = [[0, 0, 0], [0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [2, 0, 0]]
     for (const [x, , z] of tips) {
@@ -287,6 +301,19 @@ export async function detectFaceLandmarks(
     renderer.dispose()
     renderer.forceContextLoss()
   }
+}
+
+/**
+ * A boca pintada é alta (aberta) e a linha entre os lábios da outra leitura cai fora dela. Na altura da boca,
+ * de baixo (0) para cima (1), as leituras certas dão 0,50 a 0,72; o erro visto, −0,35 e −0,18.
+ */
+export function missesMouth(human: FaceLandmarks, paint: FaceLandmarks): boolean {
+  const v = (p: number[]) => new THREE.Vector3(p[0], p[1], p[2])
+  const low = v(paint.lowerLip as V3)
+  const up = v(paint.upperLip as V3).sub(low)
+  if (up.length() < 0.12 * v(paint.eyeLeft as V3).distanceTo(v(paint.eyeRight as V3))) return false
+  const seam = v(human.upperLip as V3).add(v(human.lowerLip as V3)).multiplyScalar(0.5).sub(low).dot(up) / up.lengthSq()
+  return seam < 0 || seam > 1
 }
 
 /** Leva os cantos da boca até o fim da linha pintada; os pontos entre eles acompanham. */

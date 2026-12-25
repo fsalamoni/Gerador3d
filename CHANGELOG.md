@@ -2,6 +2,28 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.20 — 2026-12-25 (olho de desenho sem branco; gola parada sob o queixo; mais cinco fotos da foto ao OBS)
+
+- **Olho de desenho sem branco** (menino de gorro, menina): íris chapada e escura, de outra cor que
+  a pele, conta como olho mesmo sem pupila preta; sombra em degradê não. Em 62 modelos só o gorro
+  passou a ser achado, sem rosto falso novo.
+- **Gola e corpo sob o queixo** (`keepToChin`): a mandíbula perde força pela volta que a malha dá
+  por baixo do queixo. Pixels que se mexem com a boca bem aberta no menino de óculos: de 16.109
+  para 1.759; no touro, a metade.
+- **Boca de desenho sem vinco:** o corte segue a linha pintada. Se o detector de gente põe os lábios
+  fora da boca pintada, vale a pintura (`missesMouth`).
+- **Olho fechado na foto** (`closedLash`): os pontos vão para o cílio e a íris fica com a cor de
+  fábrica, em vez de flutuar acima dele com cor de pele.
+- **Dentes da boca larga:** de baixo é o dente que anda com a mandíbula; canino e molar não ficam
+  mais partidos entre as arcadas (porco, macaco). O alívio de rasgo (`easeTears`) vale para todos
+  os rostos, menos na beira da boca e das pálpebras.
+- Pálpebra de baixo do azul de orelhas grandes no meio da piscada: de 447 pixels para 0.
+- **Medido:** 23 bustos da foto ao `/obs`: 20 montam sozinhos e iguais ao Studio; 3 dão o aviso.
+- **Limites:** onça e vaca não são reconhecidas, e na onça nem os pontos à mão dão um rosto bom;
+  no porco a pálpebra fica irregular; na menina sobra uma dobra na bochecha ao sorrir; o azul de
+  orelhas grandes (boca já aberta) puxa mãos e corpo ao abrir toda a mandíbula.
+- Testes: `rosto.ts` passa de 75 para 85 casos.
+
 ## 0.7.19 — 2026-12-25 (linha sob o olho na piscada; óculos e bigode; da foto ao OBS em cinco fotos novas)
 
 - **Linha sob o olho no meio da piscada.** A pálpebra de baixo fabricada parte de trás do globo e só
