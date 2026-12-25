@@ -2,6 +2,31 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.7 — 2026-12-25 (corrige o ângulo errado da 0.7.6 e os traços repetidos)
+
+- **Defeito da 0.7.6: ângulo da foto escolhido só pelo contorno.** De lado, um bicho a 40 e a -40
+  graus tem a mesma silhueta. Um tigre foi girado para o lado contrário e ganhou um segundo rosto no
+  pescoço; uma vaca de frente foi girada 22 graus e ficou com olhos e narinas dobrados; um baú
+  recebeu um pedaço da foto do lado errado. Agora `_achar_camera` devolve o melhor ângulo de cada
+  lado e `_escolher_camera` fica com o que faz o desenho da pintura concordar com o da foto; se
+  nenhum concorda (ou a frente concorda mais), a foto entra de frente. Com acordo baixo (0,32 a
+  0,40) só gira se também ganhar da frente por 0,2.
+- **Traço repetido** (as quatro narinas do crocodilo): onde a pintura já mostra um traço escuro que
+  a foto não cobre e a foto traz outro ali perto, fica só o da pintura (`_traco_dobrado`).
+- **Manchas na grade do trem**: vinham de lascas finas de foto entre ripas; o escuro novo que elas
+  trazem é barrado.
+- Medido na placa do dono, erro de cor contra a foto (menor é melhor), 0.7.6 e agora: tigre 14,07 e
+  7,82; vaca 19,05 e 8,91; baú 23,58 e 12,91; crocodilo 8,70 e 8,90; trem 9,58 e 9,77; galinha 7,65
+  e 7,67. Nas outras imagens já medidas, no máximo 0,32 a mais e até 8% menos nitidez (a casa). A
+  etapa da foto leva uns 3 s a mais (de 9 para 12).
+- **Não passou em tudo.** Foram quatro rodadas de 5 imagens inéditas; duas reprovaram (vaca, tigre)
+  e levaram às correções acima. Na última, o ângulo saiu certo nas 5, mas o barco perde 14% de
+  nitidez no ângulo da foto (o limite era 10%; a 0.7.6 tem a mesma perda). Papai Noel e jacaré
+  ficam de frente, com mais erro do que no ângulo que a 0.7.6 escolhia (8,33 contra 5,75 e 12,74
+  contra 11,13): a regra que os soltaria dá ao jacaré uma segunda fileira de dentes. A vaca mantém
+  contornos fantasmas que já vêm da pintura. O cavalo marrom fica sem a foto (forma não bate).
+  `test_gen` e `desktop/tests/test_engine.py` continuam sem rodar (nem aqui, nem no CI).
+
 ## 0.7.6 — 2026-12-25 (foto por cima também quando a foto é de lado)
 
 - **A foto era recusada inteira em metade dos casos.** O Hunyuan endireita a forma, mas a foto
