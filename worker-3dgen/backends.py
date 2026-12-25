@@ -742,7 +742,7 @@ def _projetar_foto(render, textura, foto, minimo=.85):
     if foto is None or foto.mode != "RGBA":
         return textura, "foto sem recorte: não projetada"
     foto = np.asarray(foto).astype("float32") / 255
-    camera = _achar_camera(foto[..., 3], render)
+    camera = _escolher_camera(foto, textura, render)
     pos, tri, n = _olhar(render.vtx_pos, *camera), render.pos_idx.long(), 2048
     clip = torch.stack([-pos[:, 0] / .6, pos[:, 2] / .6, -pos[:, 1] / 2, torch.ones_like(pos[:, 0])], 1)
     faces, bari = tr.rasterize_image(clip, render.pos_idx, None, n, n)
@@ -814,6 +814,9 @@ def _projetar_foto(render, textura, foto, minimo=.85):
         base = _igualar_cor(base, nova, peso, p, pos.device)
         tex[tem] = base
         peso = peso * (1 - _amostrar(_foto_de_outra_peca(tex, uv, cor, fluxo, prof, malha), u0, v0)[:, 0])
+        onde = np.zeros((lado, lado), "float32")
+        onde[tem] = peso
+        peso = peso * (1 - _amostrar(_traco_dobrado(tex, onde, uv, cor, fluxo, malha), u0, v0)[:, 0])
     tex[tem] = base + peso[:, None] * (nova - base)
     # Fora das ilhas do atlas: cor do ponto válido mais próximo, para o mipmap não puxar cor errada.
     from scipy.ndimage import distance_transform_edt
@@ -851,6 +854,49 @@ def _foto_de_outra_peca(tex, uv, cor, fluxo, prof, malha):
     return cv2.resize(cv2.GaussianBlur(fora, (0, 0), 1), (n, n))
 
 
+def _traco_dobrado(tex, onde, uv, cor, fluxo, malha):
+    """Onde a foto repetiria um traço escuro da pintura (narina, olho, vão de grade), de 0 a 1. Se um
+    traço da pintura continua à vista porque a foto não o cobre, e a foto traz outro ali perto que a
+    pintura não tem, os dois são o mesmo traço em lugares diferentes: fica só o da pintura."""
+    import cv2
+    import numpy as np
+    n, m = len(malha), fluxo.shape[0]
+    y, x = np.mgrid[:m, :m].astype("float32")
+    dentro = cv2.resize(malha.astype("float32"), (m, m), interpolation=cv2.INTER_AREA) > .99
+    ux, uy = uv[..., 0].astype("float32"), uv[..., 1].astype("float32")
+    pintura, w = (cv2.resize(cv2.remap(c, ux, uy, cv2.INTER_LINEAR), (m, m), interpolation=cv2.INTER_AREA) for c in (tex, onde))
+    foto = cv2.remap(cv2.resize(cor, (m, m), interpolation=cv2.INTER_AREA), x + fluxo[..., 0], y + fluxo[..., 1], cv2.INTER_LINEAR)
+    area = cv2.GaussianBlur(dentro.astype("float32"), (0, 0), 12) + 1e-3
+
+    def escuro(c):
+        luz = cv2.GaussianBlur(cv2.cvtColor(c.clip(0, 1), cv2.COLOR_RGB2LAB)[..., 0], (0, 0), 1)
+        return (cv2.GaussianBlur(luz * dentro, (0, 0), 12) / area - luz) * dentro
+
+    def perto(c, raio):
+        return cv2.dilate(c.astype("uint8"), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * raio + 1,) * 2)) > 0
+
+    p, f = escuro(pintura), escuro(foto)
+    sobra = (p > 16) & (w < .5) & ~perto((f > 16) & (w > .5), 3)
+    novo = (f > 16) & (w > .2) & ~perto(p > 8, 3)
+    sobra, novo = (cv2.morphologyEx(c.astype("uint8"), cv2.MORPH_OPEN, np.ones((3, 3), "uint8")) for c in (sobra, novo))
+    partes = cv2.connectedComponents(novo)[1]
+    toca = np.unique(partes[perto(sobra, 10)])
+    # Barrar não pode descobrir um traço da pintura que a foto escondia (a boca do viajante).
+    lab = cv2.GaussianBlur(cv2.cvtColor(pintura.clip(0, 1), cv2.COLOR_RGB2LAB), (0, 0), 1)
+    media = cv2.GaussianBlur(lab * dentro[..., None], (0, 0), 12) / area[..., None]
+    oculto = (np.linalg.norm(lab - media, axis=2) > 14) & (w > .5) & dentro
+    fora = np.zeros((m, m), bool)
+    for i in toca[toca > 0]:
+        parte = perto(partes == i, 5)
+        if oculto[parte].mean() < .15:
+            fora |= parte
+    # Lasca de foto solta entre degraus (as ripas do trem): ali todo escuro novo é mancha.
+    largo = cv2.morphologyEx(w, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    lasca = (w > .05) & (largo < .5 * w)
+    fora |= perto(lasca & (f > p + 8) & (f > 8), 2) & perto(lasca, 1)
+    return cv2.resize(cv2.GaussianBlur(fora.astype("float32"), (0, 0), 1.5), (n, n))
+
+
 def _olhar(pos, giro, elevacao, distancia):
     """A malha como a câmera a vê: girada (graus) e, com distância, já em perspectiva. Assim o resto
     da projeção continua valendo para uma câmera de frente e sem perspectiva."""
@@ -868,7 +914,8 @@ def _olhar(pos, giro, elevacao, distancia):
 
 
 def _achar_camera(alfa, render, ganho=.03):
-    """(giro, elevação, distância) em que a silhueta da malha mais bate com a da foto. O Hunyuan
+    """[((giro, elevação, distância), IoU)]: de cada lado, onde a silhueta da malha mais bate com a da
+    foto, o melhor primeiro; de lado, um bicho a 40 e a -40 graus tem o mesmo contorno. O Hunyuan
     endireita a forma: foto de lado sai de frente, e a foto caía fora do lugar ou era recusada
     (viajante: IoU 0,66 de frente, 0,90 girando 27 graus com perspectiva). Só sai da frente se a
     silhueta ganhar `ganho`: perto disso o giro é ruído. distância 0 = sem perspectiva."""
@@ -878,7 +925,7 @@ def _achar_camera(alfa, render, ganho=.03):
     f = 256 / max(alfa.shape)
     alfa = cv2.resize(alfa, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
     if not (alfa > .5).any():
-        return 0, 0, 0
+        return []
     distancias, notas = (0, 4, 2.5, 1.8), {}
 
     def nota(c):
@@ -891,20 +938,71 @@ def _achar_camera(alfa, render, ganho=.03):
 
     frente = nota((0, 0, 0))
     if frente > 1 - ganho:
-        return 0, 0, 0
+        return []
     for g in range(-60, 61, 10):
         for e in (-10, 0, 10, 20):
             for d in (0, 2.5):
                 nota((g, e, d))
-    for passo in (5, 2.5):
-        g, e, d = max(notas, key=notas.get)
-        i = distancias.index(d)
-        for outra in distancias[max(i - 1, 0):i + 2]:
-            for dg in (-passo, 0, passo):
-                for de in (-passo, 0, passo):
-                    nota((g + dg, e + de, outra))
-    melhor = max(notas, key=notas.get)
-    return melhor if notas[melhor] >= frente + ganho else (0, 0, 0)
+    achadas = {}
+    for lado in (-1, 1):
+        for passo in (5, 2.5, 0):
+            melhor = max((c for c in notas if c[0] * lado >= 0), key=notas.get)
+            g, e, d = melhor
+            i = distancias.index(d)
+            for outra in distancias[max(i - 1, 0):i + 2] if passo else ():
+                for dg in (-passo, 0, passo):
+                    for de in (-passo, 0, passo):
+                        nota((g + dg, e + de, outra))
+        if notas[melhor] >= frente + ganho:
+            achadas[melhor] = notas[melhor]
+    return sorted(achadas.items(), key=lambda c: -c[1])
+
+
+def _escolher_camera(foto, textura, render):
+    """Entre as câmeras de _achar_camera, a que faz o desenho da pintura concordar com a foto; se
+    nenhuma faz, de frente. A silhueta sozinha engana: girava 22 graus uma vaca que estava de frente
+    (acordo 0,25 contra 0,77) e um tigre para o lado contrário (-0,01 contra 0,83; ganhou um segundo
+    rosto no pescoço). Nas 22 fotos giradas para o lado certo, o acordo foi de 0,57 para cima."""
+    import cv2
+    import numpy as np
+    import torch_rasterizer as tr
+    torch, m = get_torch(), 512
+    tex = textura.cpu().numpy().astype("float32")
+    y, x = np.mgrid[:m, :m].astype("float32")
+
+    def acordo(c):
+        p = _olhar(render.vtx_pos, *c)
+        clip = torch.stack([-p[:, 0] / .6, p[:, 2] / .6, -p[:, 1] / 2, torch.ones_like(p[:, 0])], 1)
+        faces, bari = tr.rasterize_image(clip, render.pos_idx, None, m, m)
+        malha = (faces > 0).cpu().numpy()
+        uv = tr.interpolate(render.vtx_uv[None].contiguous(), faces, bari, render.uv_idx)[0].cpu().numpy()
+        uv = (uv * (np.float32(tex.shape[1::-1]) - 1)).astype("float32")
+        pintura = cv2.remap(tex, uv[..., 0], uv[..., 1], cv2.INTER_LINEAR)
+        quadro = np.dstack([foto[..., :3] * foto[..., 3:], foto[..., 3]])
+        quadro = cv2.warpAffine(quadro, _encaixar_foto(foto[..., 3], malha)[0], (m, m), flags=cv2.INTER_AREA)
+        dentro = malha & (quadro[..., 3] > .9)
+        cor = quadro[..., :3] / np.maximum(quadro[..., 3:], .05)
+        fluxo = _fluxo_foto(pintura, cor, dentro)
+        cor = cv2.remap(cor, x + fluxo[..., 0], y + fluxo[..., 1], cv2.INTER_LINEAR)
+        miolo = cv2.erode(dentro.astype("uint8"), np.ones((9, 9), "uint8")) > 0
+        if miolo.sum() < 500:
+            return 0.
+        tracos = []
+        for c in (pintura, cor):
+            cinza = cv2.GaussianBlur(cv2.cvtColor(np.where(dentro[..., None], c, .5).astype("float32"),
+                                                  cv2.COLOR_RGB2GRAY), (0, 0), 2)
+            tracos.append((cinza - cv2.GaussianBlur(cinza, (0, 0), 24))[miolo])
+        a, b = (t - t.mean() for t in tracos)
+        if a.std() < .002 or b.std() < .002:
+            return .5  # sem desenho para comparar, vale a silhueta
+        return float((a * b).mean() / (a.std() * b.std()))
+
+    achadas = [(acordo(c), iou, c) for c, iou in _achar_camera(foto[..., 3], render)]
+    if achadas:
+        nota, _, camera = max(achadas, key=lambda a: a[0] + a[1])
+        if nota >= .4 and nota + .05 >= acordo((0, 0, 0)):
+            return camera
+    return 0, 0, 0
 
 
 def _encaixar_foto(alfa, malha):
