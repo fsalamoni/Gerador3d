@@ -1,0 +1,289 @@
+/**
+ * Olhos e boca de uma criatura (réptil, felino, ave…), que o detector de gente não acha. Só no app do PC: quem
+ * reconhece as partes é a rede de visão do motor local (worker-3dgen/face_points.py). Aqui se desenham as vistas,
+ * acha-se para onde a cabeça olha (pode estar virada em relação ao corpo) e levam-se os pontos para a malha.
+ */
+import * as THREE from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import type { FaceLandmarks, V3 } from './face-frame'
+import { muzzleFrame } from './muzzle-rig'
+
+type Name = 'eyeLeft' | 'eyeRight' | 'mouthLeft' | 'mouthRight' | 'upperLip' | 'lowerLip'
+type Peak = [x: number, y: number, likeness: number]
+type Peaks = Record<string, Partial<Record<Name, Peak>>>
+/** Quadro de uma vista: centro (no modelo sem giro) e meio lado. */
+interface Frame { center: THREE.Vector3; half: number }
+
+const NAMES: Name[] = ['eyeLeft', 'eyeRight', 'mouthLeft', 'mouthRight', 'upperLip', 'lowerLip']
+const TURNS = [0, 30, -30, 60, -60]
+const SIDE = 518
+/** As criaturas de fábrica, com os pontos conhecidos. Mudou alguma? Troque a chave. */
+const KNOWN = ['dragao', 'lobo', 'onca', 'ave']
+const KEY = 'fabrica-1'
+const rad = THREE.MathUtils.degToRad
+
+/** Pontos vistos de cada lado: com o modelo girado para um lado, o outro olho some atrás do focinho. */
+const seenAt = (turn: number): Name[] => (turn > 0 ? ['eyeLeft', 'mouthLeft', 'upperLip', 'lowerLip'] : turn < 0 ? ['eyeRight', 'mouthRight', 'upperLip', 'lowerLip'] : NAMES)
+
+class Stage {
+  private renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+  private scene = new THREE.Scene()
+  private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 20)
+  private caster = new THREE.Raycaster()
+  mesh = new THREE.Mesh()
+  private base = new THREE.Matrix4()
+
+  constructor() {
+    this.renderer.setSize(SIDE, SIDE, false)
+    this.scene.background = new THREE.Color(0x808890)
+    const sun = new THREE.DirectionalLight(0xffffff, 1.2)
+    sun.position.set(0.3, 0.8, 1)
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x777788, 2.4), sun, this.mesh)
+    this.mesh.matrixAutoUpdate = false
+  }
+
+  /** Põe um modelo em cena com o maior lado valendo 1,6 e o centro na origem. */
+  show(geometry: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], given: THREE.Matrix4) {
+    this.mesh.geometry = geometry
+    this.mesh.material = (Array.isArray(material) ? material : [material]).map((m) => Object.assign(m.clone(), { metalness: 0, side: THREE.DoubleSide }))
+    if (!Array.isArray(material)) this.mesh.material = (this.mesh.material as THREE.Material[])[0]
+    const box = new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position') as THREE.BufferAttribute).applyMatrix4(given)
+    const size = box.getSize(new THREE.Vector3())
+    const k = 1.6 / Math.max(size.x, size.y, size.z)
+    this.base.makeScale(k, k, k).multiply(new THREE.Matrix4().makeTranslation(box.getCenter(new THREE.Vector3()).negate())).multiply(given)
+  }
+
+  private aim(turn: number, { center, half }: Frame) {
+    const spin = new THREE.Matrix4().makeRotationY(rad(turn))
+    this.mesh.matrix.multiplyMatrices(spin, this.base)
+    this.mesh.updateMatrixWorld(true)
+    const at = center.clone().applyMatrix4(spin)
+    Object.assign(this.camera, { left: -half, right: half, top: half, bottom: -half })
+    this.camera.position.set(at.x, at.y, 10)
+    this.camera.updateProjectionMatrix()
+    this.camera.updateMatrixWorld(true)
+  }
+
+  photo(turn: number, frame: Frame): string {
+    this.aim(turn, frame)
+    this.renderer.render(this.scene, this.camera)
+    return this.renderer.domElement.toDataURL('image/jpeg', 0.95)
+  }
+
+  /** Quadro da parte de cima: em corpo inteiro a cabeça some na vista de longe. */
+  top(): Frame {
+    const pos = this.mesh.geometry.getAttribute('position')
+    const [v, sum] = [new THREE.Vector3(), new THREE.Vector3()]
+    let [high, n] = [-Infinity, 0]
+    const step = Math.max(1, Math.floor(pos.count / 20000))
+    const all: THREE.Vector3[] = []
+    for (let i = 0; i < pos.count; i += step) { all.push(v.fromBufferAttribute(pos, i).applyMatrix4(this.base).clone()); high = Math.max(high, v.y) }
+    for (const p of all) if (p.y > high - 0.6) { sum.add(p); n++ }
+    return { center: sum.divideScalar(n).setY(high - 0.35), half: 0.42 }
+  }
+
+  /** O ponto da pele mais perto de `p`, visto de frente para o rosto. */
+  onto(turn: number, p: THREE.Vector3): THREE.Vector3 | null {
+    return this.touch(turn, { center: p, half: 1 }, [0.5, 0.5, 0])
+  }
+
+  /** O ponto da pele visto em (x, y), de volta ao modelo sem giro; o mais próximo, se cair no vazio. */
+  touch(turn: number, frame: Frame, [x, y]: Peak): THREE.Vector3 | null {
+    this.aim(turn, frame)
+    for (const r of [0, 0.01, 0.025]) for (let k = 0; k < (r ? 8 : 1); k++) {
+      const [dx, dy] = [r * Math.cos((k * Math.PI) / 4), r * Math.sin((k * Math.PI) / 4)]
+      this.caster.setFromCamera(new THREE.Vector2((x + dx) * 2 - 1, 1 - (y + dy) * 2), this.camera)
+      const hit = this.caster.intersectObject(this.mesh, false)[0]
+      if (hit) return hit.point.applyMatrix4(new THREE.Matrix4().makeRotationY(-rad(turn)))
+    }
+    return null
+  }
+
+  /** Onde um ponto da malha aparece na vista, ou `null` se está escondido. */
+  spot(turn: number, frame: Frame, p: V3): [number, number] | null {
+    this.aim(turn, frame)
+    const at = this.mesh.localToWorld(new THREE.Vector3(...p))
+    const s = at.clone().project(this.camera)
+    this.caster.setFromCamera(new THREE.Vector2(s.x, s.y), this.camera)
+    const hit = this.caster.intersectObject(this.mesh, false)[0]
+    return hit && hit.point.z - at.z < 0.06 * frame.half ? [(s.x + 1) / 2, (1 - s.y) / 2] : null
+  }
+
+  /** Bocarra já aberta: logo abaixo do beiço há um vão, depois a mandíbula, fina, e outro vão (o peito segue até embaixo). */
+  gaping(turn: number, tip: THREE.Vector3, eyes: THREE.Vector3): boolean {
+    const ahead = tip.clone().sub(eyes).setY(0)
+    const L = ahead.length()
+    let [gap, jaw] = [0, 0]
+    for (let k = 1; k <= 45; k++) {
+      const p = this.onto(turn, tip.clone().setY(tip.y - 0.03 * k * L))
+      const deep = !p || p.sub(tip).dot(ahead) / (L * L) < -0.5
+      if (!gap && !deep && k > 5) return false
+      if (deep && jaw) return true
+      if (deep) gap++
+      else if (gap >= 3 && ++jaw > 14) return false
+    }
+    return false
+  }
+
+  toModel = (p: V3) => new THREE.Vector3(...p).applyMatrix4(this.base)
+  toMesh = (p: THREE.Vector3): V3 => p.clone().applyMatrix4(this.base.clone().invert()).toArray().map((x) => Number(x.toPrecision(6))) as V3
+
+  close() {
+    this.renderer.dispose()
+    this.renderer.forceContextLoss()
+  }
+}
+
+/** Quadro da cabeça a partir dos pontos: o mesmo enquadramento nas referências e no modelo novo. */
+function headFrame(at: Record<Name, THREE.Vector3>): Frame {
+  const eyes = at.eyeLeft.clone().add(at.eyeRight).multiplyScalar(0.5)
+  const eye = at.eyeLeft.distanceTo(at.eyeRight)
+  const center = new THREE.Box3().setFromPoints(Object.values(at)).getCenter(new THREE.Vector3())
+  center.y += 0.1 * eye
+  return { center, half: 1.15 * Math.max(eye, at.upperLip.distanceTo(eyes)) }
+}
+
+async function references() {
+  const out: { image: string; yaw: number; points: Partial<Record<Name, [number, number]>> }[] = []
+  const stage = new Stage()
+  try {
+    for (const name of KNOWN) {
+      const [gltf, recipe] = await Promise.all([new GLTFLoader().loadAsync(`/models/${name}.glb`), fetch(`/models/${name}.rig.json`).then((r) => r.json())])
+      gltf.scene.updateMatrixWorld(true)
+      let mesh: THREE.Mesh | undefined
+      gltf.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) mesh ??= o as THREE.Mesh })
+      if (!mesh) continue
+      if (!mesh.geometry.getAttribute('normal')) mesh.geometry.computeVertexNormals()
+      stage.show(mesh.geometry, mesh.material, mesh.matrixWorld)
+      const frame = headFrame(Object.fromEntries(NAMES.map((n) => [n, stage.toModel(recipe.landmarks[n])])) as Record<Name, THREE.Vector3>)
+      for (const yaw of TURNS) {
+        const points = Object.fromEntries(NAMES.flatMap((n) => { const p = stage.spot(yaw, frame, recipe.landmarks[n]); return p ? [[n, p]] : [] }))
+        out.push({ image: stage.photo(yaw, frame), yaw, points })
+      }
+    }
+  } finally {
+    stage.close()
+  }
+  return out
+}
+
+async function peaks(images: string[]): Promise<Peaks[] | null> {
+  const ask = (refs: unknown[]) => fetch('/api/local/face-points', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ images, key: KEY, refs }) })
+  let r = await ask([])
+  if (r.status === 409) r = await ask(await references())
+  return r.ok ? (await r.json()).views : null
+}
+
+/** Semelhança média abaixo disto não é rosto de bicho. Medido: objetos (barco, baú, casa, caminhão) até 0,35; bichos de 0,38 para cima. */
+const LEAST = 0.37
+
+export async function creatureFace(source: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], given: THREE.Matrix4, seen: { likeness?: number; yaw?: number; accord?: number; face?: FaceLandmarks } = {}): Promise<FaceLandmarks | null> {
+  const stage = new Stage()
+  try {
+    stage.show(source, material, given)
+    // Volta inteira, de longe e só a parte de cima: para onde a cabeça olha.
+    const round = Array.from({ length: 12 }, (_, k) => k * 30)
+    const FACE = ['eyeLeft', 'eyeRight', 'mouthLeft', 'mouthRight'] as const
+    const straight = (p: Partial<Record<Name, Peak>>) => p.eyeLeft![0] < p.eyeRight![0] && Math.max(p.eyeLeft![1], p.eyeRight![1]) < Math.max(p.upperLip![1], p.lowerLip![1])
+    let [most, yaw] = [-Infinity, 0]
+    let at: Record<Name, THREE.Vector3 | null> | null = null
+    for (const frame of [{ center: new THREE.Vector3(), half: 0.85 }, stage.top()]) {
+      const far = await peaks(round.map((y) => stage.photo(y, frame)))
+      if (!far) return null
+      round.forEach((turn, k) => {
+        const front = far[k]['0']
+        let s = FACE.reduce((a, n) => a + front[n]![2], 0) / 4 - (straight(front) ? 0 : 0.3)
+        for (const w of [30, -30]) { const p = far[(k + w / 30 + 12) % 12][String(w)]; s += seenAt(w).slice(0, 2).reduce((a, n) => a + (p[n]?.[2] ?? 0), 0) / 4 }
+        if (s <= most) return
+        const spots = Object.fromEntries(NAMES.map((n) => [n, stage.touch(turn, frame, front[n]!)])) as Record<Name, THREE.Vector3 | null>
+        if (Object.values(spots).every(Boolean)) [most, yaw, at] = [s, turn, spots]
+      })
+    }
+    if (!at) return null
+    let [likeness, accord] = [0, 0]
+    /** Plano do meio dado pelo focinho, quando os dois olhos caem no mesmo lugar mesmo já de frente. */
+    let profile = false
+    let middle: { p: THREE.Vector3; across: THREE.Vector3; gap: number } | null = null
+    // De perto, em cinco vistas; a segunda volta já parte do giro certo.
+    for (let pass = 0, good = 0; pass < 6 && good < 2; pass++) {
+      const frame = headFrame(at as Record<Name, THREE.Vector3>)
+      const near = await peaks(TURNS.map((w) => stage.photo(yaw + w, frame)))
+      if (!near) return null
+      const heard = new Map<Name, { p: THREE.Vector3; s: number }[]>(NAMES.map((n) => [n, []]))
+      TURNS.forEach((w, i) => {
+        for (const n of seenAt(w)) {
+          const peak = near[i][String(w)]?.[n]
+          const p = peak && stage.touch(yaw + w, frame, peak)
+          if (p) heard.get(n)!.push({ p, s: peak[2] })
+        }
+      })
+      // Vale o ponto com que as outras vistas mais concordam.
+      const span = 0.25 * frame.half
+      const vote = (list: { p: THREE.Vector3; s: number }[]) => {
+        const votes = list.map((a) => list.reduce((s, b) => s + b.s * Math.exp(-((a.p.distanceTo(b.p) / span) ** 2)), 0))
+        const top = Math.max(...votes)
+        const h = list[votes.indexOf(top)]
+        // Quanto as vistas concordam com o ponto escolhido, de 0 a 1.
+        return h && { ...h, agree: top / list.reduce((s, b) => s + b.s, 0) }
+      }
+      if (middle) {
+        // Os dois votaram no olho mais nítido: agora cada um só vale do seu lado, e lado sem voto espelha o outro.
+        const { p, across, gap } = middle
+        const off = (h: { p: THREE.Vector3 }) => h.p.clone().sub(p).dot(across)
+        const both = [...heard.get('eyeLeft')!, ...heard.get('eyeRight')!]
+        const sides = [both.filter((h) => off(h) < -gap), both.filter((h) => off(h) > gap)]
+        for (const k of [0, 1]) if (!sides[k].length) for (const h of sides[1 - k]) {
+          const q = stage.onto(yaw + (k ? -45 : 45), h.p.clone().addScaledVector(across, -2 * off(h)))
+          if (q) sides[k].push({ p: q, s: h.s })
+        }
+        heard.set('eyeLeft', sides[0]).set('eyeRight', sides[1])
+      }
+      const [eyeL, eyeR, upper, lower] = (['eyeLeft', 'eyeRight', 'upperLip', 'lowerLip'] as const).map((n) => vote(heard.get(n)!))
+      if (!eyeL || !eyeR || !upper || !lower) return null
+      // Um lado do rosto confere o outro: os cantos da boca votam juntos, com o direito espelhado no esquerdo.
+      const eyes = eyeL.p.clone().add(eyeR.p).multiplyScalar(0.5)
+      const across = eyeR.p.clone().sub(eyeL.p).setY(0)
+      const eye = across.length()
+      const tip = upper.p.clone().add(lower.p).multiplyScalar(0.5)
+      const ahead = tip.clone().sub(eyes).setY(0)
+      if (eye < 0.4 * ahead.length()) {
+        // De perfil os dois olhos caem no mesmo lugar: quem diz para onde a cabeça olha é o focinho.
+        const side = new THREE.Vector3(ahead.z, 0, -ahead.x).multiplyScalar(0.45)
+        yaw = -THREE.MathUtils.radToDeg(Math.atan2(ahead.x, ahead.z))
+        const beside = (p: THREE.Vector3, k: number) => p.clone().addScaledVector(side, k)
+        at = { eyeLeft: beside(eyes, -1), eyeRight: beside(eyes, 1), mouthLeft: beside(tip, -1), mouthRight: beside(tip, 1), upperLip: tip, lowerLip: tip } as Record<Name, THREE.Vector3>
+        if (profile) middle = { p: tip, across: side.clone().normalize(), gap: 0.1 * ahead.length() }
+        profile = true
+        good = 0
+        continue
+      }
+      good++
+      across.normalize()
+      const mirror = (p: THREE.Vector3) => p.clone().addScaledVector(across, -2 * p.clone().sub(eyes).dot(across))
+      // Num focinho o canto fica bem atrás da ponta; palpite colado nela é a frente do beiço.
+      const snout = tip.clone().sub(eyes).dot(new THREE.Vector3(-across.z, 0, across.x)) > 0.6 * eye
+      const corner = vote([...heard.get('mouthLeft')!, ...heard.get('mouthRight')!.map((h) => ({ p: mirror(h.p), s: h.s }))]
+        .filter((h) => h.p.clone().sub(eyes).dot(across) < 0 && !(snout && h.p.distanceTo(tip) < 0.6 * eye)))
+      if (!corner) return null
+      const turned = THREE.MathUtils.radToDeg(Math.atan2(across.z, across.x))
+      const [left, right] = [stage.onto(turned + 60, corner.p), stage.onto(turned - 60, mirror(corner.p))]
+      if (!left || !right) return null
+      accord = (eyeL.agree + eyeR.agree + corner.agree + upper.agree + lower.agree) / 5
+      const pick = [eyeL, eyeR, { p: left, s: corner.s }, { p: right, s: corner.s }, upper, lower]
+      at = Object.fromEntries(NAMES.map((n, k) => [n, pick[k].p])) as Record<Name, THREE.Vector3>
+      yaw = turned
+      likeness = pick.reduce((s, p) => s + p.s, 0) / pick.length
+    }
+    if (!likeness) return null
+    const face = Object.fromEntries(NAMES.map((n) => [n, stage.toMesh(at![n]!)])) as unknown as FaceLandmarks
+    Object.assign(seen, { likeness, yaw, accord, face })
+    // Só focinho: com cara chata ou bocarra aberta os pontos iriam para o rig de gente, que rasga a cabeça
+    // (visto num dragão de corpo inteiro). Aí é melhor pedir os cliques, como antes.
+    // Com a bocarra aberta os dois lábios caem no beiço de cima, e a fala esticaria uma cortina de pele.
+    const tip = at!.upperLip!.clone().add(at!.lowerLip!).multiplyScalar(0.5)
+    const eyes = at!.eyeLeft!.clone().add(at!.eyeRight!).multiplyScalar(0.5)
+    return likeness < LEAST || !muzzleFrame(face) || stage.gaping(yaw, tip, eyes) ? null : face
+  } finally {
+    stage.close()
+  }
+}

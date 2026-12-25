@@ -256,18 +256,20 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   }
 
   // Focinho comprido com olho esculpido: outra boca (mandíbula de dobradiça), outro rig. Sem olho
-  // esculpido ele não serve, porque não fabrica o globo; aí segue o caminho da cabeça de referência.
+  // esculpido ele não fabrica o globo: focinho curto segue o caminho da cabeça de referência; o
+  // comprido fica com os olhos parados, porque a cabeça de gente rasgava o rosto (visto num dragão e num dino).
   const muzzle = muzzleFrame(lm)
   const muzzleSkin = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
   const beast = muzzle && buildMuzzleRig(source, muzzle, opts, [lm.eyeLeft, lm.eyeRight], muzzleSkin, MOUTH_INTERIOR_NAME, `${EYE_ANATOMY_NAME}_lids`)
-  if (beast && !beast.eyes) beast.geometry.dispose()
+  const blind = !!beast && !beast.eyes && muzzle!.length > 0.7
+  if (beast && !beast.eyes && !blind) beast.geometry.dispose()
   // Um globo achado e o outro não: um dos cliques dos olhos está fora (medido: um clique num
   // chifre punha a boca na testa). Melhor avisar do que montar torto.
   if (beast && beast.eyes === 1) {
     beast.geometry.dispose()
     throw new Error('Só achei o globo de um dos olhos. Clique bem no meio de cada olho e monte de novo.')
   }
-  if (beast && beast.eyes) {
+  if (beast && (beast.eyes || blind)) {
     install(mesh, source, beast.geometry)
     if (beast.lids) {
       const group = new THREE.Group()

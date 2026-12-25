@@ -21,6 +21,7 @@ import json
 import time
 import uuid
 import base64
+import re
 import shutil
 import argparse
 import threading
@@ -96,6 +97,7 @@ def _load(name, path):
 # Reaproveita o código já testado dos workers.
 rigmod = _load("gr3d_rigmain", RIG_DIR / "main.py")     # find_blender / template / _extract_error
 genbackends = _load("gr3d_genbackends", GEN_DIR / "backends.py")
+facepoints = _load("gr3d_facepoints", GEN_DIR / "face_points.py")
 
 GEN_BACKEND = os.environ.get("GEN_BACKEND", "triposr")
 
@@ -1087,6 +1089,13 @@ class RigBody(BaseModel):
     sourceUrl: str = ""
 
 
+class FacePointsBody(BaseModel):
+    images: list[str]
+    # Vistas das criaturas de fábrica com os pontos conhecidos; `key` diz de qual versão delas.
+    key: str
+    refs: list[dict] = []
+
+
 def create_app(data_dir: Path) -> FastAPI:
     store = Store(data_dir)
     app = FastAPI(title="Gerador3D Local Engine")
@@ -1203,6 +1212,23 @@ def create_app(data_dir: Path) -> FastAPI:
         except Exception as e:  # noqa: BLE001
             raise HTTPException(status_code=500, detail=str(e)[:300])
         return Response(content=data, media_type="application/octet-stream")
+
+    @app.post("/api/local/face-points")
+    def face_points(body: FacePointsBody):
+        """Olhos e boca de uma criatura em vistas dela. 409 = mande `refs` junto; 503 = sem a rede neste PC."""
+        if not re.fullmatch(r"[a-z0-9-]{1,40}", body.key) or not 0 < len(body.images) <= 32 or len(body.refs) > 64:
+            raise HTTPException(status_code=400, detail="pedido inválido")
+        cache = data_dir / f"face-refs-{body.key}.npz"
+        try:
+            if not facepoints.weights():
+                raise HTTPException(status_code=503, detail="rede de visão não instalada")
+            if not body.refs and not cache.exists():
+                raise HTTPException(status_code=409, detail="faltam as referências")
+            return {"views": facepoints.find(body.images, body.refs, cache)}
+        except HTTPException:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(status_code=503, detail=str(e)[:300])
 
     @app.post("/api/local/rig")
     def rig(body: RigBody):

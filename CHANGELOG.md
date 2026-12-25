@@ -2,6 +2,21 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.24 — 2026-12-25 (criaturas reconhecidas sozinhas; focinho fechado por dentro)
+
+- **Criatura inserida monta sozinha** (só no app do PC). Sem rosto de gente nem de desenho, o motor
+  local usa a rede de visão que já vem no Hunyuan3D-2mini (DINOv2, sem download novo) e acha olhos
+  e boca comparando com as criaturas de fábrica (`creature-face.ts`, `worker-3dgen/face_points.py`,
+  `POST /api/local/face-points`). 7 a 14 s e 3,7 GB de placa, só nesses casos.
+  Medido no PC do dono: arqueiro réptil da biblioteca dele, dragão arqueiro, águia, dino, onça e
+  lobo. Barco, baú, casa e jacaré são recusados.
+- **Focinho.** Fundo da garganta fechado; borda do corte em pedaços emendada (onça e ave abriam a
+  boca quase sem interior); marca na borda do olho ainda acha o globo; focinho comprido sem globo
+  fica com os olhos parados em vez de ir para o rig de gente, que rasgava.
+- **Limites:** crocodilo, jacaré, cavalo, carpa e burrinho de corpo inteiro pedem os pontos à mão;
+  bocarra já aberta é recusada. Os 62 modelos de teste não foram refeitos nesta versão.
+- `tests/rosto.ts` 101 casos; `desktop/tests/test_engine.py` 41.
+
 ## 0.7.23 — 2026-12-25 (nada da boca aparece sob o nariz; olho do próprio rosto)
 
 - **Manchas vermelhas e dente sob o nariz** (homem ruivo e policial, vistos pelo dono com a câmera).
