@@ -286,6 +286,32 @@ modelo real): se outra casca da mesma malha cruza a linha da boca (dentes ou lí
 esculpidos, cabeça e focinho em cascas separadas), o interior fabricado pode seguir o contorno
 errado.
 
+**Olho de desenho e boca que já vem aberta (2026-12-25).** Medido em 10 bustos feitos pelo app,
+com os pontos marcados à mão (a detecção automática não foi exercitada).
+
+- *Olho pintado maior que o humano* (`painted-eye.ts`). O rig mede na textura o branco e a íris em
+  volta do ponto marcado; se o olho pintado passa da folga (1,15 na largura ou 1,35 na altura do
+  humano encaixado), o recorte segue rente a esse contorno e o globo recebe **a pintura original**
+  (íris, brilho e branco), em cor por vértice. Cílio e dobra ficam na pele. Fora do contorno o globo
+  é só branco do olho: é o que aparece quando ele vira. A cor da íris do painel continua valendo (a
+  pintura é guardada dividida pela cor do material). Espécie que muda íris, tamanho ou pupila em
+  fenda usa o globo fabricado, como antes.
+- Quem fecha é uma pálpebra fabricada, lisa, na cor da pele em volta, que vai além do recorte
+  (1,17): esticar a pele até lá arrastava cílio e sobrancelha. O globo recua um pouco no meio do
+  piscar, porque o morph anda em reta e a pálpebra o furaria. O olhar gira 0,65 do humano (0,3 para cima se a boca já é aberta). Íris
+  pintada à vista com o olho fechado, nos 5 bustos de olho grande: de 43 a 94% para 0 a 1,1%.
+- *Boca aberta* (`mouth-gap.ts`, usado também pelo rig de focinho). Um vão de ar entre céu e assoalho
+  já esculpido é achado com raios verticais. Aí nada é cortado nem fabricado: o assoalho vai com a
+  mandíbula, o céu fica, e a garganta e os cantos esticam pela malha. No focinho aberto a dobradiça
+  recua 0,25 da largura da boca. Bico da águia: abertura extra de 11,4% para 21,3% da largura.
+- Humano, estátua e macaco saem com os mesmos números de antes. A montagem com olho grande ou
+  boca aberta fica mais lenta (medidas no PR), sempre fora do laço de quadros.
+
+Limites: pálpebra lisa, de uma cor só, sem os cílios pintados; em
+boca já aberta a língua esculpida não tem movimento próprio; olho em que o branco não se distingue
+da pele fica no caminho humano; olho grande no rig de focinho segue como estava. Teste:
+`frontend/tests/rosto.ts` (comando no topo).
+
 **Na tela do Studio e em `/obs`, com câmera simulada (2026-12-23).** Os dois modelos do dono
 foram enviados ao motor local, montados pela tela do Studio num navegador sem placa de vídeo
 e abertos em `/obs` num perfil limpo com um vídeo de rosto sorrindo no lugar da webcam.

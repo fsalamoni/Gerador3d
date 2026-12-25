@@ -15,6 +15,7 @@ import * as THREE from 'three'
 import { EditMesh } from './face-mesh-cut'
 import type { FaceLandmarks, V3 } from './face-frame'
 import type { MouthOptions } from './face-rig'
+import { findMouthGap } from './mouth-gap'
 
 export interface Muzzle {
   origin: THREE.Vector3
@@ -27,6 +28,8 @@ export interface Muzzle {
   length: number
   /** Modelo espelhado: a ordem dos triângulos novos inverte. */
   mirrored: boolean
+  /** Pontos marcados nos lábios de cima e de baixo. */
+  lips: [V3, V3]
 }
 
 const v = (a: V3) => new THREE.Vector3(a[0], a[1], a[2])
@@ -37,6 +40,8 @@ const smooth = (x: number) => { const t = clamp01(x); return t * t * (3 - 2 * t)
 const MIN_LENGTH = 0.6
 /** Abertura da mandíbula com jawOpen = 1. */
 const GAPE = (30 * Math.PI) / 180
+/** Boca que já vem aberta: a articulação fica atrás do canto (em larguras de boca), como num crânio, senão a fala mal se nota. */
+const HINGE_BACK = 0.25
 /** A mandíbula só gira inteira a partir desta fração do focinho; antes disso a pele estica. */
 const HINGE_BLEND = 0.35
 const NAMES = ['jawOpen', 'jawLeft', 'jawRight', 'jawForward', 'mouthFunnel', 'mouthPucker', 'tongueOut',
@@ -59,7 +64,7 @@ export function muzzleFrame(lm: FaceLandmarks): Muzzle | null {
   const eyes = v(lm.eyeLeft).add(v(lm.eyeRight)).multiplyScalar(0.5).sub(origin)
   const mirrored = eyes.dot(up) < 0
   if (mirrored) up.negate()
-  return { origin, right, up, fwd, width, length, mirrored }
+  return { origin, right, up, fwd, width, length, mirrored, lips: [lm.upperLip, lm.lowerLip] }
 }
 
 export interface MuzzleRig {
@@ -96,6 +101,9 @@ export function buildMuzzleRig(
   const edit = new EditMesh(source, toFace, new Set(NAMES))
   const P = edit.p
   const REACH = 0.95
+  // Boca que o modelo já traz aberta: não se corta nem se põe interior novo; a de baixo gira e a
+  // garganta estica. Cortar pelo plano dos cantos rasgava a lateral do bico (visto numa águia).
+  const gap = opts.mouth ? findMouthGap(P, edit.tri, { left: [-0.5, 0, 0], right: [0.5, 0, 0], upper: toFace(...m.lips[0]), lower: toFace(...m.lips[1]) }, m.mirrored) : null
   const inMouth = (x: number, z: number) => z > 0 && z < Lz * 1.4 && Math.abs(x) < REACH
   // A linha da boca de verdade não é reta: o vinco entre os beiços sobe e desce ao longo do
   // focinho. Procura-se o vinco em volta do focinho (ângulo visto de cima), perto do plano.
@@ -156,7 +164,7 @@ export function buildMuzzleRig(
   }
   const above = (i: number) => P[i * 3 + 1] - seamAt(P[i * 3], P[i * 3 + 2])
   // Sem a opção da boca não se corta (como no caminho humano): a mandíbula só deforma a pele.
-  if (opts.mouth) edit.split((a, b) => {
+  if (opts.mouth && !gap) edit.split((a, b) => {
     const [ya, yb] = [above(a), above(b)]
     if (!(ya * yb < 0)) return 0
     const t = ya / (ya - yb)
@@ -168,7 +176,8 @@ export function buildMuzzleRig(
     if (!lower) return null
     // Some para baixo: o corte seco em y = -1,2 deixava um degrau no pescoço (visto na ave de teste).
     const a = angle * hinge(z) * (1 - smooth((-y - 0.8) / 0.4))
-    return [0, y * Math.cos(a) - z * Math.sin(a) - y, y * Math.sin(a) + z * Math.cos(a) - z]
+    const r = z + (gap ? HINGE_BACK : 0)
+    return [0, y * Math.cos(a) - r * Math.sin(a) - y, y * Math.sin(a) + r * Math.cos(a) - r]
   }
   const side = (x: number, s: number) => smooth((x * s + 0.05) / 0.25)
   const along = (z: number, a: number, b: number) => smooth((z - a * Lz) / (0.2 * Lz)) * (1 - smooth((z - b * Lz) / (0.2 * Lz)))
@@ -234,7 +243,7 @@ export function buildMuzzleRig(
   const touch = new Int8Array(n0) // bit 1: usado em cima, bit 2: usado embaixo
   for (let t = 0; t < nt; t++) if (sideOf[t]) for (let k = 0; k < 3; k++) touch[edit.tri[t * 3 + k]] |= sideOf[t] > 0 ? 1 : 2
   const twin = new Map<number, number>()
-  for (let i = 0; i < n0; i++) if (touch[i] === 3 && opts.mouth) twin.set(i, edit.clone(i))
+  for (let i = 0; i < n0; i++) if (touch[i] === 3 && opts.mouth && !gap) twin.set(i, edit.clone(i))
   for (let t = 0; t < nt; t++) {
     if (sideOf[t] < 0) for (let k = 0; k < 3; k++) edit.tri[t * 3 + k] = twin.get(edit.tri[t * 3 + k]) ?? edit.tri[t * 3 + k]
   }
@@ -261,10 +270,13 @@ export function buildMuzzleRig(
   const jawRoots = new Set([...lowerRim].map(find))
   const topRoots = new Set([...twin.keys()].map(find))
   const leak = !opts.mouth || [...jawRoots].some((x) => topRoots.has(x))
-  const lower = new Uint8Array(n)
+  /** Quanto cada vértice vai com a mandíbula: 0 ou 1 com a boca cortada, contínuo com o vão do modelo. */
+  const lower = new Float32Array(n)
+  const jaws = gap?.jaw(P, edit.tri, n)
   for (let i = 0; i < n; i++) {
     const [x, y, z] = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]
     if (!(z > 0)) continue
+    if (jaws) { lower[i] = Math.abs(x) < REACH ? jaws[i] : 0; continue }
     // Malha com furos ou dobras pode ligar os dois lados por fora do corte: aí vale a posição.
     lower[i] = leak ? Number((y < seamAt(x, z) || lowerRim.has(i)) && !twin.has(i) && y > -1.2 && Math.abs(x) < REACH) : Number(jawRoots.has(find(i)))
   }
@@ -484,8 +496,12 @@ export function buildMuzzleRig(
   const morphs = moves.map(([name, move]) => {
     const position = new Float32Array(n * 3)
     for (let i = 0; i < n; i++) {
-      const d = move(P[i * 3], P[i * 3 + 1], P[i * 3 + 2], !!lower[i])
-      if (d) position.set(turn(d[0], d[1], d[2]), i * 3)
+      const at: V3 = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]
+      const k = lower[i]
+      const [up, down] = [k < 1 ? move(...at, false) : null, k > 0 ? move(...at, true) : null]
+      if (!up && !down) continue
+      const d = [0, 1, 2].map((c) => (up?.[c] ?? 0) * (1 - k) + (down?.[c] ?? 0) * k)
+      position.set(turn(d[0], d[1], d[2]), i * 3)
     }
     return { name, position }
   })
@@ -702,31 +718,45 @@ export function buildMuzzleRig(
   return { geometry, mouth, lids, names, eyes: eyes.length }
 }
 
+/**
+ * Leitor da textura do material: cor sRGB (0–255) em (u, v), com a imagem reduzida a S×S.
+ * `null` sem textura, sem canvas (Worker antigo) ou com imagem de outra origem (canvas "sujo").
+ */
+export function readTexels(material: THREE.MeshStandardMaterial, S: number): ((u: number, v: number) => V3) | null {
+  const image = material.map?.image as CanvasImageSource | undefined
+  const inWorker = typeof document === 'undefined'
+  if (!image || (inWorker && typeof OffscreenCanvas === 'undefined')) return null
+  try {
+    const canvas = inWorker ? new OffscreenCanvas(S, S) : document.createElement('canvas')
+    canvas.width = canvas.height = S
+    const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
+    ctx.drawImage(image, 0, 0, S, S)
+    const px = ctx.getImageData(0, 0, S, S).data
+    const wrap = (t: number) => Math.min(S - 1, Math.floor((t - Math.floor(t)) * S))
+    const flip = material.map!.flipY
+    return (u, v) => {
+      const at = (wrap(flip ? 1 - v : v) * S + wrap(u)) * 4
+      return [px[at], px[at + 1], px[at + 2]]
+    }
+  } catch {
+    return null
+  }
+}
+
 /** Cor média da pele nos vértices `ids`: textura (ou cor por vértice) vezes a cor do material. */
 export function skinColor(material: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry, ids: number[], S = 256): THREE.Color {
   const out = material.color?.clone() ?? new THREE.Color(0x888888)
   const uv = geo.getAttribute('uv')
   const tint = geo.getAttribute('color')
-  const image = material.map?.image as CanvasImageSource | undefined
   const sum = [0, 0, 0]
   let count = 0
-  const inWorker = typeof document === 'undefined'
-  if (uv && image && !(inWorker && typeof OffscreenCanvas === 'undefined')) {
-    try {
-      const canvas = inWorker ? new OffscreenCanvas(S, S) : document.createElement('canvas')
-      canvas.width = canvas.height = S
-      const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
-      ctx.drawImage(image, 0, 0, S, S)
-      const px = ctx.getImageData(0, 0, S, S).data
-      const wrap = (t: number) => Math.min(S - 1, Math.floor((t - Math.floor(t)) * S))
-      for (const i of ids) {
-        const at = (wrap(material.map!.flipY ? 1 - uv.getY(i) : uv.getY(i)) * S + wrap(uv.getX(i))) * 4
-        const texel = new THREE.Color().setRGB(px[at] / 255, px[at + 1] / 255, px[at + 2] / 255, THREE.SRGBColorSpace)
-        sum[0] += texel.r; sum[1] += texel.g; sum[2] += texel.b
-        count++
-      }
-    } catch {
-      count = 0 // textura de outra origem (canvas "sujo"): fica a cor do material
+  const texel = uv && readTexels(material, S)
+  if (texel) {
+    for (const i of ids) {
+      const [r, g, b] = texel(uv.getX(i), uv.getY(i))
+      const c = new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace)
+      sum[0] += c.r; sum[1] += c.g; sum[2] += c.b
+      count++
     }
   } else if (tint) {
     for (const i of ids) { sum[0] += tint.getX(i); sum[1] += tint.getY(i); sum[2] += tint.getZ(i); count++ }

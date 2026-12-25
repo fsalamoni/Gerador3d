@@ -2,6 +2,27 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.13 — 2026-12-25 (olho grande de desenho fecha de verdade; boca que já vem aberta não é cortada)
+
+- **Olho de desenho** (`painted-eye.ts`). O rig recortava um olho de tamanho humano sobre o olho
+  pintado: sobrava íris pintada e ela continuava à vista de olho fechado. Agora mede na textura o
+  branco e a íris; se o olho pintado passa da folga do humano, o recorte segue esse contorno, o
+  globo leva a pintura original e uma pálpebra fabricada fecha por cima. Íris pintada à vista com
+  o olho fechado, em 5 bustos do gerador: de 43 a 94% para 0 a 1,1%.
+- **Boca já aberta na forma** (`mouth-gap.ts`, também no rig de focinho). O corte supunha lábios
+  fechados: dentes e placa soltos, e o bico de uma águia rasgava na lateral. Agora o vão esculpido
+  é achado com raios e nada é cortado nem fabricado ali: o assoalho vai com a mandíbula, o céu fica,
+  a garganta estica. Bico da águia: abertura extra de 11% para 21% da largura, sem rasgo. Abertura
+  extra de 33 a 66% nos 5 bustos de boca aberta (meta 15%).
+- Humano realista, policial, estátua e macaco saem idênticos a antes.
+- **Limites:** pálpebra fabricada lisa e de uma cor, sem os cílios pintados; num busto de anime
+  ainda aparecem 12% do olho pintado (quase só branco) de olho fechado; olhar para cima limitado
+  quando há boca aberta logo abaixo; língua e dentes esculpidos não têm movimento próprio; olho
+  grande no rig de focinho segue como estava. Montagem mais lenta nos bustos de olho grande (1,9 a
+  2,8 s para 3,0 a 4,1 s), fora do laço de quadros.
+- **Não testado:** detecção automática dos pontos (marcados à mão), 68 pontos só em cabeça
+  artificial, Studio e `/obs` com esses bustos. Teste novo: `frontend/tests/rosto.ts` (22 casos).
+
 ## 0.7.12 — 2026-12-25 (foto fora do lugar não duplica mais traços; malhas saem fechadas)
 
 - **A foto podia ser colada fora do lugar e duplicar um traço** (uma águia saiu com dois bicos). O
