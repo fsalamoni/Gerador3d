@@ -2,6 +2,25 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.19 — 2026-12-25 (linha sob o olho na piscada; óculos e bigode; da foto ao OBS em cinco fotos novas)
+
+- **Linha sob o olho no meio da piscada.** A pálpebra de baixo fabricada parte de trás do globo e só
+  chega à pele no fim. Pixels dela à mostra em 0,3 / 0,5 / 0,7, no anime: de 1.326 / 2.072 / 2.448
+  para 0 / 0 / 17. Em cinco desenhos o pior caso é 447 (era 3.583). O olho fechado não muda.
+- **Óculos e bigode.** O canto da boca seguia a linha escura até a armação ou o bigode; agora, se a
+  linha avança em relação à boca, o canto não vai com ela. Armação ou sobrancelha grossa emendada
+  na íris: os dois olhos são medidos sem o que está bem à frente deles.
+- **Bico que cobre a boca** (`behindBeak`, águia de corpo inteiro): avisa em vez de montar a boca no
+  pescoço.
+- **Cinco fotos novas levadas da foto ao `/obs`**: três montam o rosto certo (na 0.7.18, uma). Em 57
+  modelos de teste a detecção só mudou na águia inteira e nos dois touros.
+- **Painel:** a cor base do material às vezes aparecia branca ao reabrir (o modelo carregava antes
+  da receita). O personagem estava certo; só o seletor mostrava a cor errada.
+- **Limites:** onça (cabeça fora do centro do busto) e menino de gorro (olho sem branco) não são
+  reconhecidos e pedem os pontos à mão; ave de bico fechado também. Com a boca bem aberta a gola
+  da roupa ainda se deforma um pouco sob o queixo em dois bustos.
+- Testes: `rosto.ts` passa de 64 para 75 casos.
+
 ## 0.7.18 — 2026-12-25 (ave reconhecida sozinha; peito da ave parado; olho de anime sem sobra)
 
 - **Ave de bico aberto reconhecida sozinha** (`openBeak`, `painted-face.ts`). Olhos mais afastados

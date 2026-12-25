@@ -11,7 +11,7 @@ import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recip
 import { restBoxes } from '../src/lib/face-frame'
 import { readEyes, type EyeCorners } from '../src/lib/eye-color'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
-import { mouthEnd, openBeak, paintedFace } from '../src/lib/painted-face'
+import { behindBeak, mouthEnd, openBeak, paintedFace } from '../src/lib/painted-face'
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
 
 let failed = 0
@@ -71,6 +71,11 @@ const beak = openBeak(relief('bico'), toon!.eyes)
 ok('ave: bico aberto dá os quatro pontos da boca', !!beak && near(beak.upper[0], 256, 4) && near(beak.upper[1], 294, 5) && beak.lower[1] > 300 && beak.lower[1] < 326 && near(beak.left[0], 200, 10) && near(beak.right[0], 312, 10), beak)
 ok('bigode saliente não é bico', openBeak(relief('bigode'), toon!.eyes) === null)
 ok('bico fechado não vira boca aberta', openBeak(relief('fechado'), toon!.eyes) === null)
+// Bico que cobre a boca: a pintura escura embaixo dele é o pescoço.
+const hooked = (far: number) => (x: number, y: number) => Math.max(0, 1 - Math.abs(x - 256) / 40) * (y > 240 && y < 300 ? far : 0)
+ok('boca pintada bem atrás da ponta do bico é o pescoço', behindBeak(hooked(110), toon!) && !behindBeak(hooked(60), toon!) && !behindBeak(relief('bigode'), toon!))
+const cut = (x: number, y: number): Rgb | null => (x > 1 ? null : eyeAt(4, 3.4, 1.1)(x, y))
+ok('íris cortada pela beira da figura não quebra a medida', [0, 0.5, -0.5].every((x) => paintedEye(cut, [x, 0], 3) !== undefined))
 ok('rosto liso não tem bico', openBeak((x, y) => (Math.hypot(x - 256, y - 256) > 200 ? -Infinity : 0), toon!.eyes) === null)
 ok('pele lisa não tem rosto', paintedFace((x, y) => (Math.hypot(x - 256, y - 256) > 200 ? null : SKIN), S) === null)
 
@@ -270,6 +275,33 @@ for (const s of ['Left', 'Right']) for (const w of [0.3, 0.5, 0.7]) {
     if (z < skin(x, y)) under++
   }
   ok(`desenho: pálpebra ${s} em ${w} não entra na pele`, on > 20 && under <= 0.05 * on, `${under}/${on}`)
+}
+
+// Armação de óculos (faixa escura bem à frente) emendada na íris: o olho é medido como se ela não estivesse lá.
+{
+  const eye = eyeAt(4.2, 3.6, 1.6)
+  const [plain, framed] = [rig(eye, true, 4), rig((x, y) => (Math.abs(y - 1.9) < 0.35 ? [30, 24, 22] : eye(x, y)), true, 4)].map(({ parts }) => {
+    const lid = parts.find((m) => /_Left_lids/.test(m.name))
+    lid?.geometry.computeBoundingBox()
+    return lid && [lid.geometry.boundingBox!.min, lid.geometry.boundingBox!.max].flatMap((q) => [q.x, q.y])
+  })
+  ok('desenho de óculos: a pálpebra tem o tamanho do olho', !!plain && !!framed && framed.every((x, i) => near(x, plain[i], 0.45)), JSON.stringify([plain, framed]))
+}
+
+// Nem a de baixo pode aparecer antes do fim: rente à pele, era uma linha sob o olho no meio da piscada.
+for (const s of ['Left', 'Right']) for (const w of [0.3, 0.5, 0.7, 1]) {
+  const lid = ridge.parts.find((m) => m.name.includes(`_${s}_lids`))!
+  const [ROWS, W] = [12, 25]
+  const low = new THREE.Mesh(lid.geometry.clone().setIndex([...lid.geometry.index!.array].filter((_, i, t) => t.slice(i - (i % 3), i - (i % 3) + 3).every((v) => v >= ROWS * W && v < 2 * ROWS * W))))
+  low.morphTargetDictionary = lid.morphTargetDictionary
+  const [leaf, ...rest] = [low, ridge.mesh, ...ridge.parts.filter((m) => m.name.includes(`_${s}_`) && m !== lid)].map((m) => front(m, `eyeBlink${s}`, w))
+  const e = marks(false)[s === 'Left' ? 'eyeLeft' : 'eyeRight']
+  let seen = 0
+  for (let i = -20; i <= 20; i++) for (let j = -30; j <= 10; j++) {
+    const [x, y] = [e[0] + i * 0.1, e[1] + j * 0.08]
+    if (leaf(x, y) > Math.max(...rest.map((f) => f(x, y)))) seen++
+  }
+  ok(`desenho: a pálpebra de baixo ${s} só aparece com o olho fechado (${w})`, w === 1 ? seen > 20 : seen === 0, seen)
 }
 
 // Olho fechado visto de lado: por baixo da borda da pálpebra não pode aparecer o globo.

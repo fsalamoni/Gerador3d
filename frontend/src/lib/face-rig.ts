@@ -933,9 +933,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const marks = [here(lm.eyeLeft), here(lm.eyeRight)]
     const paints: Paint[] = []
     const looks: ((x: number, y: number) => V3 | null)[] = []
-    const seen = fits.map((e, k) => {
-      const [w, h] = box(e)
-      const [mx, my] = marks[k]
+    const views = marks.map(([mx, my], k) => {
       const step = human / 40
       const map = new DepthMap(P, edit.tri, mx - 1.6 * human, my - 1.6 * human, 129, 129, step)
       const seeColor = (x: number, y: number): V3 | null => {
@@ -947,9 +945,18 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         return [c.r * 255, c.g * 255, c.b * 255]
       }
       looks[k] = seeColor
-      const drawn = paintedEye(seeColor, [mx, my], human)
+      // Armação de óculos ou sobrancelha grossa se emenda na íris, e a medida desiste ou cresce para cima.
+      const near = map.at(mx, my) + 0.42 * human
+      return [paintedEye(seeColor, [mx, my], human), paintedEye((x, y) => (map.at(x, y) > near ? null : seeColor(x, y)), [mx, my], human)]
+    })
+    // Se isso acontece num dos olhos, os dois valem pela medida sem o que está bem à frente deles.
+    const crowded = views.some(([whole, clear]) => clear && !(whole && clear.height >= 0.75 * whole.height))
+    const seen = fits.map((e, k) => {
+      const [w, h] = box(e)
+      const [whole, clear] = views[k]
+      const drawn = crowded ? clear ?? whole : whole
       if (!drawn || (drawn.width <= 1.15 * w && drawn.height <= 1.35 * h)) return null
-      paints[k] = keepPaint(seeColor, drawn)
+      paints[k] = keepPaint(looks[k], drawn)
       return drawn
     })
     if (!seen[0] && !seen[1]) return fits
@@ -1751,8 +1758,12 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         move[(base + i) * 3 + 2] += Math.max(up, i < 2 * W ? start : 0) - start
       })
       // No meio do caminho o ponto anda em reta e cortaria o relevo da pele: a partida, uma linha sem área,
-      // sobe o que falta. A de baixo anda pouco, e levantada viraria um filete solto.
-      if (dir < 0) continue
+      // sobe o que falta. A de baixo só serve ao olho fechado: aberta fica funda, atrás da pele e do globo, e chega
+      // à superfície no fim da piscada. Rente à pele, ela aparecia no meio do caminho como uma linha sob o olho.
+      if (dir < 0) {
+        for (let q = base * 3 + 2; q < pos.length; q += 3) { pos[q] -= 0.9 * R; move[q] += 0.9 * R }
+        continue
+      }
       let rise: number[] = Array(W).fill(0)
       soft.forEach((_, i) => {
         const q = (base + i) * 3
@@ -1766,8 +1777,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       for (let pass = 0; pass < 2; pass++) rise = rise.map((w, k) => ((rise[k - 1] ?? w) + w + (rise[k + 1] ?? w)) / 3)
       soft.forEach((_, i) => { pos[(base + i) * 3 + 2] += rise[i % W]; move[(base + i) * 3 + 2] -= rise[i % W] })
     }
+    // O globo recua só o que a de cima pede: a de baixo passa o caminho todo atrás dele.
     let sink = 0
-    for (let i = 0; i < pos.length; i += 3) for (const t of [0.15, 0.3, 0.5, 0.7, 0.85]) {
+    for (let i = 0; i < pos.length / 2; i += 3) for (const t of [0.15, 0.3, 0.5, 0.7, 0.85]) {
       const [y, z] = [pos[i + 1] + move[i + 1] * t, pos[i + 2] + move[i + 2] * t]
       sink = Math.max(sink, (front(pos[i], y) + 0.01 * R - z) / t)
     }

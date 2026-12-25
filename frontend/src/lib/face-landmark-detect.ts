@@ -8,7 +8,7 @@
 import * as THREE from 'three'
 import { createImageLandmarker } from './face-tracking'
 import type { FaceLandmarks, LandmarkKey, V3 } from './face-frame'
-import { mouthEnd, openBeak, paintedFace } from './painted-face'
+import { behindBeak, mouthEnd, openBeak, paintedFace } from './painted-face'
 import { DepthMap } from './face-rig'
 import { readEyes, type EyeCorners } from './eye-color'
 
@@ -167,7 +167,8 @@ export async function detectFaceLandmarks(
         px.set([(0.5 + (p.x - mid.x) / (2 * half)) * SIZE, (0.5 - (p.y - mid.y) / (2 * half)) * SIZE, (p.z / (2 * half)) * SIZE], i * 3)
       }
       const relief = new DepthMap(px, source.index?.array ?? Uint32Array.from({ length: pos.count }, (_, i) => i), 0, 0, SIZE, SIZE, 1)
-      const mouth = openBeak((x, y) => relief.at(x, y), face.eyes) ?? face.mouth
+      const depth = (x: number, y: number) => relief.at(x, y)
+      const mouth = openBeak(depth, face.eyes) ?? (behindBeak(depth, face) ? null : face.mouth)
       if (!mouth) return null // mancha de onça também faz par de olhos; com boca embaixo, só rosto
       const back = given.clone().invert()
       const on = ([x, y]: [number, number]): V3 | null => {
@@ -298,7 +299,16 @@ function widenMouth(
   const eye = Math.hypot(b[0] - a[0], b[1] - a[1])
   const along: [number, number] = [(b[0] - a[0]) / eye, (b[1] - a[1]) / eye]
   const corners = [px(48), px(54)]
-  const ends = corners.map((c, i) => mouthEnd(paint, c, corners[1 - i], along, eye))
+  const far = Math.hypot(...[0, 1, 2].map((k) => points[45]![k] - points[36]![k]))
+  const open = Math.hypot(...[0, 1, 2].map((k) => points[62]![k] - points[66]![k])) > 0.1 * far
+  // A pele recua da boca para a bochecha. Se avança, a linha seguida já era a armação dos óculos ou o bigode.
+  // Com a boca aberta o canto parte de dentro do vão: ali avançar um pouco é o certo.
+  const ends = corners.map((c, i) => {
+    const end = mouthEnd(paint, c, corners[1 - i], along, eye)
+    const [from, to] = [c, end].map(([x, y]) => hit({ x: x / SIZE, y: y / SIZE }))
+    const short = open && Math.hypot(end[0] - c[0], end[1] - c[1]) < 0.25 * eye
+    return from && to && (short || to[2] < from[2] + 0.03 * far) ? end : c
+  })
   const half = Math.hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]) / 2
   const moved = Array.from({ length: 20 }, (_, k): V3 | null => {
     const p = px(48 + k)

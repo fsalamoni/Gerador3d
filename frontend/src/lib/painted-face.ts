@@ -67,22 +67,36 @@ export function paintedFace(view: View, S: number): PaintedFace | null {
   return best && { eyes: best.eyes, mouth: best.wide ? null : paintedMouth(view, best.eyes) }
 }
 
-/**
- * Bico ou focinho esculpido de boca ABERTA, pela forma: a peça que mais avança entre os olhos, com um
- * degrau para dentro logo abaixo dela (o vão) e outra peça depois (a mandíbula). `depth` = quanto a
- * superfície avança em (x, y), em pixels, y para baixo; -Infinity no fundo.
- */
-export function openBeak(depth: (x: number, y: number) => number, [a, b]: PaintedFace['eyes']): PaintedFace['mouth'] {
-  const N = 100 // células por distância entre os olhos
+/** Régua do rosto em centésimos da distância entre os olhos, e a ponta do que mais avança entre eles. */
+function snout(depth: (x: number, y: number) => number, [a, b]: PaintedFace['eyes']) {
+  const N = 100
   const [dx, dy] = [b.look[0] - a.look[0], b.look[1] - a.look[1]]
   const [ox, oy] = [(a.look[0] + b.look[0]) / 2, (a.look[1] + b.look[1]) / 2]
   const at = (u: number, v: number): P2 => [ox + (u * dx + v * dy) / N, -(oy + (u * dy - v * dx) / N)]
   const cell = Math.hypot(dx, dy) / N
   const z = (u: number, v: number) => depth(...at(u, v)) / cell
-  const eyes = (z(-N / 2, 0) + z(N / 2, 0)) / 2
   let tip = [0, 0, -Infinity]
   for (let v = 0; v <= 0.9 * N; v++) for (let u = -15; u <= 15; u++) { const q = z(u, v); if (q > tip[2]) tip = [u, v, q] }
-  if (!(tip[2] > eyes + 0.35 * N)) return null
+  return { N, at, cell, z, tip }
+}
+
+/**
+ * Bico que cobre a própria boca: a "boca" pintada que sobra embaixo é o pescoço, muito atrás da ponta.
+ * Medido em 0,76 da distância entre os olhos na águia de corpo inteiro; nos rostos certos, até 0,52.
+ */
+export function behindBeak(depth: (x: number, y: number) => number, { eyes, mouth }: PaintedFace): boolean {
+  const { N, cell, tip } = snout(depth, eyes)
+  return !!mouth && tip[2] - Math.max(depth(...mouth.upper), depth(...mouth.lower)) / cell > 0.65 * N
+}
+
+/**
+ * Bico ou focinho esculpido de boca ABERTA, pela forma: a peça que mais avança entre os olhos, com um
+ * degrau para dentro logo abaixo dela (o vão) e outra peça depois (a mandíbula). `depth` = quanto a
+ * superfície avança em (x, y), em pixels, y para baixo; -Infinity no fundo.
+ */
+export function openBeak(depth: (x: number, y: number) => number, eyes: PaintedFace['eyes']): PaintedFace['mouth'] {
+  const { N, at, z, tip } = snout(depth, eyes)
+  if (!(tip[2] > (z(-N / 2, 0) + z(N / 2, 0)) / 2 + 0.35 * N)) return null
   /** Onde a coluna cai para dentro da boca, de `v0` a `v1`: a última linha antes do maior degrau. */
   const drop = (u: number, v0: number, v1: number): [number, number] => {
     let best: [number, number] = [0, 0]
