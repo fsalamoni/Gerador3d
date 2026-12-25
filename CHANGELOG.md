@@ -2,13 +2,62 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
-## 0.7.7 — 2026-12-24 (mesa trava menos)
+## 0.7.9 — 2026-12-24 (mesa trava menos)
 
 - **Quem entra na mesa trava menos os outros:** boca, olhos e expressões do personagem são montados
   fora da linha que desenha. O trabalho que parava a tela caiu de 1,4 s para 0,3 s com o lobo e de
   2,3 s para 0,3 s com a águia, medido sem placa de vídeo. O personagem sai idêntico ao do Estúdio.
 - **O personagem volta sozinho se a placa de vídeo reiniciar**, na mesa, no `/obs` e no Estúdio. Antes
   ele sumia da transmissão até alguém recarregar a fonte no OBS.
+
+## 0.7.8 — 2026-12-25 (foto das costas por cima da pintura)
+
+- **O campo "Costas" da tela de gerar passa a valer na pintura.** Antes só servia ao modelo
+  multi-imagem; as costas do personagem eram sempre inventadas. Agora a foto das costas passa pela
+  mesma cadeia da frontal (`_projetar_foto(extras=...)`: câmera na volta toda com `_camera_extra`,
+  encaixe, travas de peça vizinha e de traço dobrado), tem a luz levada à da foto principal
+  (`_mesma_luz`) e a pintura em volta levada ao tom dela (`_emendar`). Onde duas fotos veem o mesmo
+  ponto fica a que o vê mais de frente, e a principal ganha os empates. Na dúvida do ângulo, a
+  extra não entra. A tela manda `imageSides` junto das imagens; sem ele nada muda.
+- Medido na placa do dono: em 20 modelos a foto das costas entrou em 19 (a recusada ficou em dúvida
+  entre frente e costas) e o erro de cor das costas caiu de 58% a 86%; a frente não piorou e
+  nenhuma foto caiu no lado errado. De ponta a ponta pelo servidor: 67 s contra 56 a 59 s, mesmo
+  pico de memória de vídeo (13,9 GB).
+- **Não passou em tudo.** Fotos de lado quase nunca encaixam (3 de 26), porque a forma nasce só da
+  foto da frente: os campos de lado continuam valendo só no modelo multi-imagem. Com foto de outra
+  luz e 12 graus torta, 5 de 6 melhoraram e um piorou (dragão, erro de cor 5,2 para 6,9: a luz da
+  foto vai junto). Em 4 de 14 conjuntos ilustrados a vista de lado ficou um pouco pior, porque a
+  cor das costas avança até ali. Sobra às vezes uma emenda suave (gorro branco). O que estiver na
+  foto vai para o modelo, inclusive assinatura e marca d'água. A tela ainda não diz se a foto foi
+  usada ou recusada (só o registro, na linha `[cor]`). A regra do ângulo redondo e `_emendar` só
+  foram medidas na placa, sem teste automático.
+- Defeito antigo, não corrigido aqui: no modelo multi-imagem as vistas são nomeadas pela posição
+  depois de tirar os campos vazios (lado sem costas entra como costas).
+
+## 0.7.7 — 2026-12-25 (corrige o ângulo errado da 0.7.6 e os traços repetidos)
+
+- **Defeito da 0.7.6: ângulo da foto escolhido só pelo contorno.** De lado, um bicho a 40 e a -40
+  graus tem a mesma silhueta. Um tigre foi girado para o lado contrário e ganhou um segundo rosto no
+  pescoço; uma vaca de frente foi girada 22 graus e ficou com olhos e narinas dobrados; um baú
+  recebeu um pedaço da foto do lado errado. Agora `_achar_camera` devolve o melhor ângulo de cada
+  lado e `_escolher_camera` fica com o que faz o desenho da pintura concordar com o da foto; se
+  nenhum concorda (ou a frente concorda mais), a foto entra de frente. Com acordo baixo (0,32 a
+  0,40) só gira se também ganhar da frente por 0,2.
+- **Traço repetido** (as quatro narinas do crocodilo): onde a pintura já mostra um traço escuro que
+  a foto não cobre e a foto traz outro ali perto, fica só o da pintura (`_traco_dobrado`).
+- **Manchas na grade do trem**: vinham de lascas finas de foto entre ripas; o escuro novo que elas
+  trazem é barrado.
+- Medido na placa do dono, erro de cor contra a foto (menor é melhor), 0.7.6 e agora: tigre 14,07 e
+  7,82; vaca 19,05 e 8,91; baú 23,58 e 12,91; crocodilo 8,70 e 8,90; trem 9,58 e 9,77; galinha 7,65
+  e 7,67. Nas outras imagens já medidas, no máximo 0,32 a mais e até 8% menos nitidez (a casa). A
+  etapa da foto leva uns 3 s a mais (de 9 para 12).
+- **Não passou em tudo.** Foram quatro rodadas de 5 imagens inéditas; duas reprovaram (vaca, tigre)
+  e levaram às correções acima. Na última, o ângulo saiu certo nas 5, mas o barco perde 14% de
+  nitidez no ângulo da foto (o limite era 10%; a 0.7.6 tem a mesma perda). Papai Noel e jacaré
+  ficam de frente, com mais erro do que no ângulo que a 0.7.6 escolhia (8,33 contra 5,75 e 12,74
+  contra 11,13): a regra que os soltaria dá ao jacaré uma segunda fileira de dentes. A vaca mantém
+  contornos fantasmas que já vêm da pintura. O cavalo marrom fica sem a foto (forma não bate).
+  `test_gen` e `desktop/tests/test_engine.py` continuam sem rodar (nem aqui, nem no CI).
 
 ## 0.7.6 — 2026-12-25 (foto por cima também quando a foto é de lado)
 

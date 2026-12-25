@@ -88,7 +88,7 @@ faces, bari = tr.rasterize_image(clip, torto.pos_idx, None, 600, 600)
 lado = tr.interpolate(torto.vtx_pos[None, :, :1].contiguous(), faces, bari, torto.pos_idx)[0, ..., 0].numpy()
 de_lado = np.zeros((600, 600, 4), "uint8")
 de_lado[..., 0], de_lado[..., 1], de_lado[..., 3] = (lado > 0) * 200, (lado <= 0) * 200, (faces.numpy() > 0) * 255
-giro, elevacao, _ = backends._achar_camera(de_lado[..., 3].astype("float32") / 255, torto)
+(giro, elevacao, _), _ = backends._achar_camera(de_lado[..., 3].astype("float32") / 255, torto)[0]
 assert abs(giro + 25) <= 7.5 and abs(elevacao) <= 7.5, (giro, elevacao)
 
 
@@ -102,11 +102,82 @@ def trocados(textura):
 
 nova, aviso = backends._projetar_foto(torto, pintura.clone(), Image.fromarray(de_lado, "RGBA"))
 assert "foto projetada" in aviso and trocados(nova) < .02, (aviso, trocados(nova))
-achar, backends._achar_camera = backends._achar_camera, lambda *a: (0, 0, 0)
+achar, backends._achar_camera = backends._achar_camera, lambda *a: []
 nova, aviso = backends._projetar_foto(torto, pintura.clone(), Image.fromarray(de_lado, "RGBA"), minimo=0)
 assert trocados(nova) > .05, trocados(nova)  # sem girar, o teste de fato pega o defeito
 backends._achar_camera = achar
-assert achar(np.asarray(foto)[..., 3].astype("float32") / 255, r) == (0, 0, 0)  # foto de frente não gira
+assert achar(np.asarray(foto)[..., 3].astype("float32") / 255, r) == []  # foto de frente não gira
+
+# Silhueta igual de todos os lados: quem decide se a foto é de frente ou de 30 graus é o desenho.
+manchas = cv2.GaussianBlur(np.random.default_rng(2).random((LADO, LADO, 3)).astype("float32"), (0, 0), 6)
+manchas = ((manchas - .5) * 12 + .5).clip(0, 1)
+redondo = Render()
+
+
+def fotografar(camera):
+    v = backends._olhar(redondo.vtx_pos, *camera)
+    clip = torch.stack([-v[:, 0] / .6, v[:, 2] / .6, -v[:, 1] / 2, torch.ones(len(v))], 1)
+    faces, bari = tr.rasterize_image(clip, redondo.pos_idx, None, 600, 600)
+    uv = tr.interpolate(redondo.vtx_uv[None].contiguous(), faces, bari, redondo.uv_idx)[0].numpy() * (LADO - 1)
+    cores = cv2.remap(manchas, uv[..., 0].astype("float32"), uv[..., 1].astype("float32"), cv2.INTER_LINEAR)
+    return np.dstack([cores, (faces.numpy() > 0).astype("float32")])
+
+
+backends._achar_camera = lambda *a: [((-30, 0, 0), .95), ((30, 0, 0), .94)]
+for certa, foi in (((0, 0, 0), (0, 0, 0)), ((30, 0, 0), (30, 0, 0)), ((-30, 0, 0), (-30, 0, 0)), ((90, 0, 0), (0, 0, 0))):
+    achada = backends._escolher_camera(fotografar(certa), torch.tensor(manchas), redondo)
+    assert achada == foi, (certa, achada)
+# Foto parecida só em parte (acordo de uns 0,37): gira se ganha longe da frente, e não se empata com ela.
+certa, frente, outra = (fotografar((g, 0, 0)) for g in (30, 0, 90))
+fraca, empate = certa.copy(), certa.copy()
+fraca[..., :3] = certa[..., :3] * .275 + outra[..., :3] * .725
+empate[..., :3] = (certa[..., :3] + frente[..., :3]) * .225 + outra[..., :3] * .55
+for duvidosa, foi in ((fraca, (30, 0, 0)), (empate, (0, 0, 0))):
+    achada = backends._escolher_camera(duvidosa, torch.tensor(manchas), redondo)
+    assert achada == foi, achada
+backends._achar_camera = achar
+
+# Foto extra das costas: cai nas costas e não mexe na frente. Sem extras, o resultado é o mesmo de antes.
+def imagem(camera, cor=1.):
+    f = fotografar(camera)
+    return Image.fromarray((np.dstack([f[..., :3] * cor, f[..., 3]]) * 255).round().astype("uint8"), "RGBA")
+
+
+verdade, borrada = torch.tensor(manchas), torch.tensor(cv2.GaussianBlur(manchas, (0, 0), 3))
+so_frente = backends._projetar_foto(redondo, borrada.clone(), imagem((0, 0, 0)))[0]
+assert torch.equal(backends._projetar_foto(redondo, borrada.clone(), imagem((0, 0, 0)), extras=[])[0], so_frente)
+fundura = redondo.uv_feature_map(redondo.vtx_pos)[..., 1]
+e_frente, e_costas = fundura > .1, fundura < -.1
+
+
+def erro(textura, onde):
+    return float((textura - verdade).abs()[onde].mean())
+
+
+com, aviso = backends._projetar_foto(redondo, borrada.clone(), imagem((0, 0, 0)), extras=[(imagem((180, 0, 0)), "back")])
+print(aviso, "costas", erro(so_frente, e_costas), "->", erro(com, e_costas), "frente", erro(so_frente, e_frente), "->", erro(com, e_frente))
+assert erro(com, e_costas) < .6 * erro(so_frente, e_costas) and erro(com, e_frente) < 1.1 * erro(so_frente, e_frente)
+# Silhueta que não bate, ou desenho que não é o deste modelo num lado: a extra fica de fora.
+ruido_lado = np.asarray(imagem((90, 0, 0))).copy()
+ruido_lado[..., :3] = ruido_lado[::-1, ::-1, :3]
+for ruim, lado in ((elipse(280, 60), "back"), (Image.fromarray(ruido_lado, "RGBA"), "right")):
+    igual, aviso = backends._projetar_foto(redondo, borrada.clone(), imagem((0, 0, 0)), extras=[(ruim, lado)])
+    print(aviso)
+    assert torch.equal(igual, so_frente) and aviso.count("não projetada") == 1, aviso
+# Foto repetida da frente, mais escura: a principal ganha os empates.
+igual, aviso = backends._projetar_foto(redondo, borrada.clone(), imagem((0, 0, 0)), extras=[(imagem((0, 0, 0), .7), None)])
+print(aviso, float((igual - so_frente).abs()[e_frente].mean()))
+assert float((igual - so_frente).abs()[e_frente].mean()) < .01, aviso
+# Do pedido até a pintura: só entra foto com lado dito, a frontal não se repete, arquivo ruim não derruba.
+backends._recortar, recortar = lambda im: im.convert("RGBA"), backends._recortar
+import tempfile
+with tempfile.TemporaryDirectory() as pasta:
+    caminhos = [os.path.join(pasta, f"{i}.png") for i in range(4)]
+    for c in caminhos[:3]:
+        foto.save(c)
+    assert backends._fotos_extras(caminhos, None) == []
+    assert [l for _, l in backends._fotos_extras(caminhos, ["front", "back", "x", "left"])] == ["back"]
+backends._recortar = recortar
 
 # Furinhos na transparência do recorte não podem abrir círculos sem foto em volta deles.
 furada = np.asarray(foto).copy()
@@ -131,6 +202,27 @@ parado = np.zeros((512, 512, 2), "float32")
 outra = backends._foto_de_outra_peca(cena, quadro_uv, tirada, parado, prof, inteiro)
 assert outra[790, 900:1100].min() > .5 and outra[820:1180, 820:1180].max() < .1, outra[790, 1000]
 assert outra[950:1050, 1230].max() < .3 and outra[:700].max() < .01, outra[1000, 1230]
+
+# Traço escuro (narina) fora do lugar: a pintura já tem o dela à vista, então o da foto é barrado.
+inteira = np.full((2048, 2048, 3), .6, "float32")
+onde = np.zeros((2048, 2048), "float32")
+onde[760:] = 1
+narina, tirada = inteira.copy(), inteira.copy()
+narina[700:740, 800:860] = .15
+tirada[770:810, 800:860] = tirada[770:810, 1500:1560] = .15
+dobra = backends._traco_dobrado(narina, onde, quadro_uv, tirada, parado, inteiro)
+assert dobra[775:805, 805:855].min() > .5 and dobra[:, 1400:].max() < .01, dobra[790, 830]
+# Se a foto cobre o traço da pintura, não há repetição; e barrar não pode descobrir outro escondido.
+assert backends._traco_dobrado(narina, np.ones_like(onde), quadro_uv, tirada, parado, inteiro).max() < .01
+narina[770:830, 790:900] = (.2, .7, .3)
+assert backends._traco_dobrado(narina, onde, quadro_uv, tirada, parado, inteiro)[775:805, 805:855].max() < .01
+# Lasca fina de foto entre degraus: o escuro que ela traz é mancha, e o resto dela fica.
+onde[:] = 0
+onde[:, 1000:1016] = 1
+tirada = inteira.copy()
+tirada[1000:1060] = .15
+dobra = backends._traco_dobrado(inteira, onde, quadro_uv, tirada, parado, inteiro)
+assert dobra[1010:1050, 1006].min() > .5 and dobra[1200:, 1006].max() < .01, dobra[1030, 1006]
 
 # Um pedaço da foto que bate no lugar errado não pode puxar o ajuste fino (entortava linhas retas).
 ruido = cv2.GaussianBlur(np.random.default_rng(1).random((512, 512, 3)).astype("float32"), (0, 0), 3)

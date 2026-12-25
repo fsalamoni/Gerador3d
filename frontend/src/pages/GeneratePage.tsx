@@ -112,7 +112,12 @@ export default function GeneratePage() {
             ? extraImages.filter((x): x is string => Boolean(x))
             : undefined,
         extra: IS_LOCAL
-          ? { mcResolution: quality, texture: withColor && canColor && mode === 'image' }
+          ? {
+              mcResolution: quality,
+              texture: withColor && canColor && mode === 'image',
+              // Mesma ordem do filtro acima: o lado de cada foto extra que foi enviada.
+              imageSides: ['back', 'left', 'right'].filter((_, i) => extraImages[i]),
+            }
           : undefined,
       })
       setActiveJob({
@@ -233,8 +238,10 @@ export default function GeneratePage() {
               {imageDataUrl && (
                 <div className="mt-3">
                   <p className="mb-1.5 text-[11px] text-slate-500">
-                    Opcional: ângulos extras (melhora a fidelidade no modelo multi-imagem).
-                    Uma boa imagem frontal já gera um 3D fiel.
+                    Opcional: foto das costas. Com cor ligada, ela é aplicada nas costas do modelo
+                    (objeto inteiro, mesma pose, câmera reta, luz parecida, sem marca d&apos;água). Se
+                    o ângulo ficar em dúvida, a foto é ignorada. As de lado só valem no modelo
+                    multi-imagem.
                   </p>
                   <div className="grid grid-cols-3 gap-2">
                     {EXTRA_LABELS.map((label, i) => (
