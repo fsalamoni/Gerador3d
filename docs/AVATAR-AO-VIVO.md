@@ -710,11 +710,20 @@ Medido na mesma noite, ainda sem correção:
     profundidade. Macaco de frente, boca toda aberta: 549 pixels de dentes; ficou 7.306. O fundo não é mais preto.
   - *Ave com os pontos à mão*: a mandíbula perde força pela distância andada na malha, não só pela altura, e a cor da
     pálpebra vem da pele colada ao olho. Na águia (busto), arestas esticadas mais de 3 vezes: 238; ficou 0. A pior
-    era 22,9 vezes; ficou 2,8. O bico abre o mesmo tanto. O peito ainda acompanha um pouco (0,42 da distância entre os olhos; era 0,50).
-  - Limites: águia (busto) e onça não são reconhecidas e pedem os pontos à mão. Onça: um dos olhos foi pintado como
-    manchas, não há par. Águia: aceitar olhos mais afastados acha o par sem falso positivo nos 51 modelos, mas a boca cai
-    no peito, porque o bico não se destaca como lábio.
-    Na águia de corpo inteiro a boca cai no pescoço. A página da mesa não foi aberta.
+    era 22,9 vezes; ficou 2,8. O bico abre o mesmo tanto (0,32 da distância entre os olhos). O peito
+    andava 0,42 com ele; com o alcance mais curto (meio bico, em vez de um bico inteiro) ficou em 0,04.
+  - *Olho com o branco pintado da cor da pele* (anime): a medida parava na íris e sobrava olho pintado ao lado da
+    pálpebra fechada. Agora vai até o risco escuro da beira, e nesse lado o globo mostra branco, não o risco.
+    Olho à mostra com a pálpebra fechada, a −0,9 e −0,5 rad: 40 e 26 pixels; ficou 0 nos cinco ângulos medidos.
+  - *Ave reconhecida sozinha* (`openBeak`): olhos mais afastados que os de gente só contam se a FORMA mostrar um bico
+    aberto entre eles (avança, tem um degrau para dentro embaixo, e o degrau termina num canto de cada lado). Em 51
+    modelos só a águia (busto) mudou. Bigode saliente (Noel) também faz degrau, mas ele não termina num canto.
+  - Limites: a onça não é reconhecida e pede os pontos à mão, porque os olhos dela foram pintados como manchas e não há
+    par. Ave de bico fechado também pede. Na águia de corpo inteiro a boca cai no pescoço.
+  - *Página da mesa*, com quatro bustos (humano, águia, anime e menino): personagem escolhido na biblioteca, arquivo
+    enviado por WebRTC e montado em `/mesa/tela`. Peças, cores e morphs idênticos aos do Studio; boca, pálpebra e sorriso
+    mandados a 0,8 chegam a 0,8, e sem pacotes o rosto volta ao repouso. Foi na mesma máquina, com o relé simulado e
+    sem câmera: a conexão pela internet entre dois PCs não foi testada aqui.
 
 ## Pronto para entregar
 

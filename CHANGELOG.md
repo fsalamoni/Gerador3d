@@ -2,6 +2,25 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.18 — 2026-12-25 (ave reconhecida sozinha; peito da ave parado; olho de anime sem sobra)
+
+- **Ave de bico aberto reconhecida sozinha** (`openBeak`, `painted-face.ts`). Olhos mais afastados
+  que os de gente só contam se a forma mostrar um bico aberto entre eles (avança, tem um degrau
+  para dentro embaixo e o degrau termina num canto de cada lado). Em 51 modelos só a águia (busto)
+  mudou; bigode saliente não passa por bico.
+- **Peito da ave** (`muzzle-rig.ts`): o alcance da mandíbula caiu para meio bico. O peito andava
+  0,42 da distância entre os olhos com o bico; ficou em 0,04. O bico abre o mesmo tanto (0,32).
+- **Olho com o branco pintado da cor da pele** (anime): a medida parava na íris. Agora vai até o
+  risco escuro da beira. Olho à mostra com a pálpebra fechada, a −0,9 e −0,5 rad: 40 e 26 pixels;
+  ficou 0 nos cinco ângulos medidos.
+- **Página da mesa** conferida com quatro bustos (humano, águia, anime, menino): peças, cores e
+  morphs idênticos aos do Studio. Foi na mesma máquina, com o relé simulado e sem câmera; a
+  conexão entre dois PCs pela internet não foi testada.
+- **Limites:** a onça segue pedindo os pontos à mão (os olhos foram pintados como manchas); ave de
+  bico fechado também; na águia de corpo inteiro a boca cai no pescoço; no anime resta uma linha
+  fina sob o olho no meio da piscada.
+- Testes: `rosto.ts` passa de 58 para 64 casos.
+
 ## 0.7.17 — 2026-12-25 (dentes na boca larga aberta; ave com pontos à mão; olho fechado visto de lado)
 
 - **Dentes na boca larga** (macaco). O arco ocupa 80% da largura da boca (inteiro, saía pelos

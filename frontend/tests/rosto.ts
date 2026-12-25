@@ -11,7 +11,7 @@ import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recip
 import { restBoxes } from '../src/lib/face-frame'
 import { readEyes, type EyeCorners } from '../src/lib/eye-color'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
-import { mouthEnd, paintedFace } from '../src/lib/painted-face'
+import { mouthEnd, openBeak, paintedFace } from '../src/lib/painted-face'
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
 
 let failed = 0
@@ -31,6 +31,9 @@ const big = paintedEye(eyeAt(4, 3.4, 1.1), [0, 0], 3)
 ok('olho grande é medido inteiro', !!big && near(big.width, 4, 0.35) && near(big.height, 3.4, 0.45), big && [big.width, big.height])
 ok('íris: tamanho e lugar', !!big?.iris && near(big.iris.radius, 1.1, 0.2) && Math.hypot(...big.look) < 0.2, big?.iris)
 ok('marca fora do centro acha a mesma íris', near(paintedEye((x, y) => eyeAt(4, 3.4, 1.1)(x - 0.5, y), [0, 0], 3)?.look[0] ?? 9, 0.5, 0.2))
+// Branco pintado da cor da pele de um lado: sobra o risco escuro da beira, e o olho vai até ele.
+const bare = paintedEye((x, y) => (x > 1 && Math.hypot(x, y) > 1.1 ? (near(x, 1.75, 0.15) && Math.abs(y) < 0.8 ? [40, 30, 30] : SKIN) : eyeAt(4, 3.4, 1.1)(x, y)), [0, 0], 3)
+ok('olho sem branco de um lado é medido até o risco da beira', !!bare && bare.center[0] + bare.width / 2 > 1.7 && bare.blank.join() === '1' && big!.blank.length === 0, bare && [bare.center, bare.width, bare.blank])
 ok('olho humano não conta como grande', paintedEye(eyeAt(3, 1.2, 0.58), [0, 0], 3) === null)
 ok('estátua (sem íris) não conta', paintedEye(() => [200, 198, 192], [0, 0], 3) === null)
 
@@ -54,6 +57,21 @@ const bearded = (x: number, y: number): Rgb | null => {
 }
 const santa = paintedFace(bearded, S)?.mouth
 ok('boca escura emendada na sombra do bigode', !!santa && near(santa.left[0], 230, 5) && near(santa.right[0], 282, 5) && near(santa.left[1], santa.right[1], 1) && near(santa.upper[1], 326, 5), santa)
+// ── Bico aberto, pela forma: avança entre os olhos, tem um vão embaixo e termina em dois cantos ──
+const relief = (kind: 'bico' | 'bigode' | 'fechado') => (x: number, y: number): number => {
+  const [u, v] = [Math.abs(x - 256), y - 240]
+  if (Math.hypot(x - 256, v) > 200) return -Infinity
+  const out = Math.max(0, 1 - u / 60) // o quanto o bico avança, do canto (0) ao meio (1)
+  if (kind === 'bigode') return v > 0 && v < 60 ? 70 - 0.1 * u : v >= 60 && v < 90 ? 20 : v >= 90 ? 50 : 0
+  if (!out || v < 0) return 0
+  const lip = 40 + 15 * out
+  return v < lip ? 20 + 60 * out + 0.2 * v : kind === 'bico' && v < lip + 14 * out ? 0 : v < lip + 30 * out ? 50 * out : 0
+}
+const beak = openBeak(relief('bico'), toon!.eyes)
+ok('ave: bico aberto dá os quatro pontos da boca', !!beak && near(beak.upper[0], 256, 4) && near(beak.upper[1], 294, 5) && beak.lower[1] > 300 && beak.lower[1] < 326 && near(beak.left[0], 200, 10) && near(beak.right[0], 312, 10), beak)
+ok('bigode saliente não é bico', openBeak(relief('bigode'), toon!.eyes) === null)
+ok('bico fechado não vira boca aberta', openBeak(relief('fechado'), toon!.eyes) === null)
+ok('rosto liso não tem bico', openBeak((x, y) => (Math.hypot(x - 256, y - 256) > 200 ? -Infinity : 0), toon!.eyes) === null)
 ok('pele lisa não tem rosto', paintedFace((x, y) => (Math.hypot(x - 256, y - 256) > 200 ? null : SKIN), S) === null)
 
 // ── Canto da boca: segue a linha pintada que sobe; reta (sombra) ou que desce (barba), não ──
@@ -290,13 +308,15 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   const lm = { eyeLeft: [-0.5, 0.8, 0], eyeRight: [0.5, 0.8, 0], mouthLeft: [-0.5, 0, 0], mouthRight: [0.5, 0, 0], upperLip: [0, 0.2, 1.2], lowerLip: [0, -0.2, 1] } as FaceLandmarks
   const { geometry } = buildMuzzleRig(geo, muzzleFrame(lm)!, { gain: 1, mouth: true, eyes: false, mouthOptions: { beak: true } }, [lm.eyeLeft as V3, lm.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
   const [q, d] = [geometry.getAttribute('position'), geometry.morphAttributes.position.find((a) => a.name === 'jawOpen')!]
-  let [bill, chest] = [0, 0]
+  let [bill, chest, throat] = [0, 0, 0]
   for (let v = 0; v < q.count; v++) {
     const go = Math.hypot(d.getX(v), d.getY(v), d.getZ(v))
     if (q.getZ(v) > 0.9 && near(q.getY(v), -0.2, 0.05)) bill = Math.max(bill, go)
     if (q.getZ(v) > 0.6 && q.getY(v) < -0.75) chest = Math.max(chest, go)
+    if (q.getZ(v) >= 0 && q.getY(v) < -0.5) throat = Math.max(throat, go)
   }
   ok('ave: o bico de baixo abre e o peito fica', bill > 0.3 && chest < 0.1 * bill, { bill, chest })
+  ok('ave: a garganta quase não anda', throat < 0.1 * bill, { bill, throat })
 }
 
 // ── Boca larga (macaco): cantos na lateral de um focinho, com vinco e queixo que recua ──
