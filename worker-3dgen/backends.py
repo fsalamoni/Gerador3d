@@ -962,7 +962,8 @@ def _escolher_camera(foto, textura, render):
     """Entre as câmeras de _achar_camera, a que faz o desenho da pintura concordar com a foto; se
     nenhuma faz, de frente. A silhueta sozinha engana: girava 22 graus uma vaca que estava de frente
     (acordo 0,25 contra 0,77) e um tigre para o lado contrário (-0,01 contra 0,83; ganhou um segundo
-    rosto no pescoço). Nas 22 fotos giradas para o lado certo, o acordo foi de 0,57 para cima."""
+    rosto no pescoço). Em 36 fotos, o ângulo errado chegou a 0,24 e o certo ficou de 0,57 para cima,
+    menos uma galinha (0,40): nota baixa só vale se também ganha com folga do acordo de frente."""
     import cv2
     import numpy as np
     import torch_rasterizer as tr
@@ -999,8 +1000,8 @@ def _escolher_camera(foto, textura, render):
 
     achadas = [(acordo(c), iou, c) for c, iou in _achar_camera(foto[..., 3], render)]
     if achadas:
-        nota, _, camera = max(achadas, key=lambda a: a[0] + a[1])
-        if nota >= .4 and nota + .05 >= acordo((0, 0, 0)):
+        (nota, _, camera), frente = max(achadas, key=lambda a: a[0] + a[1]), acordo((0, 0, 0))
+        if nota + .05 >= frente and (nota >= .4 or nota >= .32 and nota - frente >= .2):
             return camera
     return 0, 0, 0
 

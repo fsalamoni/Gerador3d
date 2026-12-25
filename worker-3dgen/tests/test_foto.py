@@ -127,6 +127,14 @@ backends._achar_camera = lambda *a: [((-30, 0, 0), .95), ((30, 0, 0), .94)]
 for certa, foi in (((0, 0, 0), (0, 0, 0)), ((30, 0, 0), (30, 0, 0)), ((-30, 0, 0), (-30, 0, 0)), ((90, 0, 0), (0, 0, 0))):
     achada = backends._escolher_camera(fotografar(certa), torch.tensor(manchas), redondo)
     assert achada == foi, (certa, achada)
+# Foto parecida só em parte (acordo de uns 0,37): gira se ganha longe da frente, e não se empata com ela.
+certa, frente, outra = (fotografar((g, 0, 0)) for g in (30, 0, 90))
+fraca, empate = certa.copy(), certa.copy()
+fraca[..., :3] = certa[..., :3] * .275 + outra[..., :3] * .725
+empate[..., :3] = (certa[..., :3] + frente[..., :3]) * .225 + outra[..., :3] * .55
+for duvidosa, foi in ((fraca, (30, 0, 0)), (empate, (0, 0, 0))):
+    achada = backends._escolher_camera(duvidosa, torch.tensor(manchas), redondo)
+    assert achada == foi, achada
 backends._achar_camera = achar
 
 # Furinhos na transparência do recorte não podem abrir círculos sem foto em volta deles.
