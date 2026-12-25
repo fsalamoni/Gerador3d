@@ -2,6 +2,24 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.15 — 2026-12-25 (borda da pálpebra some na pele; Noel reconhecido; casco e manchas não passam mais por rosto)
+
+- **Borda da pálpebra fabricada.** Ela passa um pouco do recorte e some aos poucos sobre a pele
+  (alfa por vértice), com a normal e a aspereza da pele ali; no contorno da cabeça a borda fica
+  curta. Fechada, deixa ver no máximo 1,4% do olho (5 desenhos, 3 ângulos).
+- **Par de olhos falso.** Em 51 modelos, a 0.7.14 via rosto no casco de uma tartaruga e nas manchas
+  de uma onça de corpo inteiro. Agora o par precisa ter a mesma pele em volta e um espelhar o
+  outro; os dois modelos recebem o aviso para marcar à mão.
+- **Boca sob o bigode** (Noel): segundo corte, só para o que é bem escuro, com os cantos nivelados
+  com os olhos. O Noel monta sozinho, no busto e no corpo inteiro: 11 de 13 bustos.
+- **Testado e descartado:** levar os cantos da boca até o fim da linha pintada (macaco, palhaço).
+  O ponto ficava certo, mas a boca do macaco rasgava nos cantos e perdia os dentes. Só vale
+  refazer junto com o corte da boca. No azul não havia erro: a marca feita à mão é que estava fora.
+- **Limites:** bustos da águia e da onça pedem os pontos à mão; na águia de corpo inteiro a boca
+  cai no pescoço; com o olho a meio caminho ainda aparecem dentinhos na beira da pálpebra; a
+  página da mesa não foi aberta. A 0.7.14 não chegou a ser instalada no PC de teste.
+- Testes: `rosto.ts` passa de 38 para 42 casos.
+
 ## 0.7.14 — 2026-12-25 (o que a prova no app instalado mostrou: pele metálica, rosto no lugar errado, personagem de costas)
 
 Prova da 0.7.13 no app instalado, com 13 bustos e detecção automática. Studio e `/obs` saíram

@@ -49,7 +49,8 @@ export function paintedFace(view: View, S: number): PaintedFace | null {
       }
     }
   }
-  // O par: mesmo tamanho, lado a lado, a uma distância de rosto.
+  // O par: mesmo tamanho, nivelado, a uma distância de rosto, com a mesma pele em volta e um espelho
+  // do outro. Manchas de onça e placas de casco de tartaruga também dão pares, mas não esses.
   let best: { eyes: [PaintedEye, PaintedEye]; score: number } | null = null
   const uneven = (a: number, b: number) => Math.max(a, b) / Math.min(a, b)
   for (const a of seen) for (const b of seen) {
@@ -57,11 +58,30 @@ export function paintedFace(view: View, S: number): PaintedFace | null {
     const apart = Math.hypot(dx, dy)
     const [w, r] = [uneven(a.eye.width, b.eye.width), uneven(a.eye.iris!.radius, b.eye.iris!.radius)]
     const spread = (2 * apart) / (a.eye.width + b.eye.width)
-    if (dx < 0.8 * apart || w > 1.8 || r > 1.7 || spread < 1 || spread > 4) continue
+    if (dx < 0.95 * apart || w > 1.8 || r > 1.7 || spread < 1 || spread > 4 || gapOf(lab(a.eye.skin), lab(b.eye.skin)) > 9) continue
     const score = (a.votes + b.votes) / (w * r)
-    if (!best || score > best.score) best = { eyes: [a.eye, b.eye], score }
+    if ((!best || score > best.score) && mirrored(view, a.eye, b.eye) > 0.5) best = { eyes: [a.eye, b.eye], score }
   }
   return best && { eyes: best.eyes, mouth: paintedMouth(view, best.eyes) }
+}
+
+/** Correlação do claro-escuro de um olho com o outro espelhado, no melhor encaixe. */
+function mirrored(view: View, a: PaintedEye, b: PaintedEye): number {
+  const cell = (0.35 * (a.width + b.width)) / 12
+  let top = -1
+  for (let v = -3; v <= 3; v++) for (let u = -3; u <= 3; u++) {
+    const pairs: P2[] = []
+    for (let j = -12; j <= 12; j++) for (let i = -12; i <= 12; i++) {
+      const p = view(Math.round(a.look[0] + i * cell), Math.round(-a.look[1] + j * cell))
+      const q = view(Math.round(b.look[0] - (i + u) * cell), Math.round(-b.look[1] + (j + v) * cell))
+      if (p && q) pairs.push([lab(p)[0], lab(q)[0]])
+    }
+    const [mp, mq] = [0, 1].map((k) => pairs.reduce((s, x) => s + x[k], 0) / pairs.length)
+    let [pq, pp, qq] = [0, 0, 0]
+    for (const [p, q] of pairs) { pq += (p - mp) * (q - mq); pp += (p - mp) ** 2; qq += (q - mq) ** 2 }
+    top = Math.max(top, pq / Math.sqrt(pp * qq))
+  }
+  return top
 }
 
 /** A boca: abaixo dos olhos e no meio deles, a mancha larga mais vermelha ou escura que a pele em volta. */
@@ -71,7 +91,7 @@ function paintedMouth(view: View, [a, b]: [PaintedEye, PaintedEye]): PaintedFace
   const [ox, oy] = [(a.look[0] + b.look[0]) / 2, (a.look[1] + b.look[1]) / 2]
   // (u, v) em células: u ao longo dos olhos, v para baixo.
   const at = (u: number, v: number): P2 => [ox + (u * dx + v * dy) / N, -(oy + (u * dy - v * dx) / N)]
-  const [U, V0, V1] = [Math.round(0.8 * N), Math.round(0.15 * N), Math.round(1.25 * N)]
+  const [U, V0, V1] = [N, Math.round(0.15 * N), Math.round(1.25 * N)]
   const W = 2 * U + 1
   const H = V1 - V0 + 1
   const tone = Array.from({ length: W * H }, (_, k) => {
@@ -97,43 +117,56 @@ function paintedMouth(view: View, [a, b]: [PaintedEye, PaintedEye]): PaintedFace
     if (!coarse.has(key)) coarse.set(key, local(i, j))
     return coarse.get(key)!
   }
-  const mark = tone.map((t, k) => {
-    const s = t && skinAt(k % W, Math.floor(k / W))
-    return !!s && gapOf(t!, s) > 14 && (t![0] < s[0] - 8 || t![1] > s[1] + 10)
-  })
-  const done = new Uint8Array(W * H)
-  let best: { list: number[]; score: number } | null = null
-  for (let s = 0; s < W * H; s++) {
-    if (!mark[s] || done[s]) continue
-    done[s] = 1
-    const list = [s]
-    let edge = false
-    for (let q = 0; q < list.length; q++) {
-      const [i, j] = [list[q] % W, Math.floor(list[q] / W)]
-      if (!i || !j || i === W - 1 || j === H - 1) edge = true
-      for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
-        const k = (j + y) * W + i + x
-        if (i + x >= 0 && i + x < W && j + y >= 0 && j + y < H && mark[k] && !done[k]) { done[k] = 1; list.push(k) }
-      }
-    }
-    if (edge) continue
-    const us = list.map((k) => (k % W) - U)
-    const vs = list.map((k) => Math.floor(k / W) + V0)
-    const [u0, u1] = [Math.min(...us), Math.max(...us)]
-    const wide = u1 - u0 + 1
-    const v = vs.reduce((x, y) => x + y, 0) / vs.length
-    if (wide < 0.12 * N || Math.abs(u0 + u1) / 2 > 0.22 * N || v < 0.25 * N || wide < 0.8 * (Math.max(...vs) - Math.min(...vs) + 1)) continue
-    const red = median(list.map((k) => tone[k]![1] - skinAt(k % W, Math.floor(k / W))![1]))
-    const score = wide * (1 + Math.max(0, red) / 15) * (1 - Math.abs(u0 + u1) / N)
-    if (!best || score > best.score) best = { list, score }
-  }
-  if (!best) return null
-  const cells = best.list.map((k): P2 => [(k % W) - U, Math.floor(k / W) + V0])
+  const skin = tone.map((t, k) => t && skinAt(k % W, Math.floor(k / W)))
+  // Boca embaixo de bigode se emenda na sombra dele: sem achar no corte comum, só o que é bem escuro.
+  const common = tone.map((t, k) => !!skin[k] && gapOf(t!, skin[k]!) > 14 && (t![0] < skin[k]![0] - 8 || t![1] > skin[k]![1] + 10))
+  // A janela larga fica por último: nela entram a sombra do pescoço e a orelha.
+  const plain = widestMark(common, 0.25, 0.8)
+  const hidden = plain ? null : widestMark(tone.map((t, k) => !!skin[k] && t![0] < skin[k]![0] - 60), 0.5, 0.8)
+  const found = plain ?? hidden ?? widestMark(common, 0.25, 1)
+  if (!found) return null
+  const cells = found.map((k): P2 => [(k % W) - U, Math.floor(k / W) + V0])
   const pick = (f: (c: P2) => number) => cells.reduce((m, c) => (f(c) < f(m) ? c : m))
   const [l, r] = [pick((c) => c[0]), pick((c) => -c[0])]
   const middle = cells.filter((c) => Math.abs(c[0] - (l[0] + r[0]) / 2) < 0.1 * (r[0] - l[0]) + 1)
   if (!middle.length) return null
   const u = Math.round((l[0] + r[0]) / 2)
   const [top, low] = [Math.min(...middle.map((c) => c[1])), Math.max(...middle.map((c) => c[1]))]
+  if (hidden) {
+    // O bigode esconde os cantos: ficam nivelados com os olhos, na largura de uma boca pequena.
+    const [v, half] = [(top + low) / 2, Math.max((r[0] - l[0]) / 2, 0.2 * N)]
+    return { left: at(u - half, v), right: at(u + half, v), upper: at(u, top - 1), lower: at(u, low + 1) }
+  }
   return { left: at(...l), right: at(...r), upper: at(u, top - 1), lower: at(u, low + 1) }
+
+  /** A mancha solta mais larga e vermelha no meio do rosto, de `high` para baixo. */
+  function widestMark(mark: boolean[], high: number, reach: number): number[] | null {
+    const done = new Uint8Array(W * H)
+    let best: { list: number[]; score: number } | null = null
+    for (let s = 0; s < W * H; s++) {
+      if (!mark[s] || done[s]) continue
+      done[s] = 1
+      const list = [s]
+      let edge = false
+      for (let q = 0; q < list.length; q++) {
+        const [i, j] = [list[q] % W, Math.floor(list[q] / W)]
+        if (Math.abs(i - U) >= Math.round(reach * N) || !j || j === H - 1) edge = true
+        for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
+          const k = (j + y) * W + i + x
+          if (i + x >= 0 && i + x < W && j + y >= 0 && j + y < H && mark[k] && !done[k]) { done[k] = 1; list.push(k) }
+        }
+      }
+      if (edge) continue
+      const us = list.map((k) => (k % W) - U)
+      const vs = list.map((k) => Math.floor(k / W) + V0)
+      const [u0, u1] = [Math.min(...us), Math.max(...us)]
+      const wide = u1 - u0 + 1
+      const v = vs.reduce((x, y) => x + y, 0) / vs.length
+      if (wide < (high > 0.3 ? 0.08 : 0.12) * N || Math.abs(u0 + u1) / 2 > 0.22 * N || v < high * N || wide < 0.8 * (Math.max(...vs) - Math.min(...vs) + 1)) continue
+      const red = median(list.map((k) => tone[k]![1] - skin[k]![1]))
+      const score = wide * (1 + Math.max(0, red) / 15) * (1 - Math.abs(u0 + u1) / N)
+      if (!best || score > best.score) best = { list, score }
+    }
+    return best && best.list
+  }
 }
