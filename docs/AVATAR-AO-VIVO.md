@@ -791,6 +791,19 @@ Medido na mesma noite, ainda sem correção:
     mandados a 0,8 chegam a 0,8, e sem pacotes o rosto volta ao repouso. Foi na mesma máquina, com o relé simulado e
     sem câmera: a conexão pela internet entre dois PCs não foi testada aqui.
 
+  - *Criaturas reconhecidas sozinhas* (`creature-face.ts` + `worker-3dgen/face_points.py`, só no app do PC). Quando nem o
+    detector de gente nem o de desenho acham rosto, o motor usa a rede de visão que já vem no Hunyuan3D-2mini (DINOv2, sem
+    download novo) e procura no modelo as mesmas partes das quatro criaturas de fábrica. O navegador fotografa a volta
+    inteira, acha para onde a cabeça olha, refaz de perto em cinco vistas e leva os pontos à malha. Custa 7 a 14 s e 3,7 GB
+    de placa, só nesses casos; com a placa ocupada ou sem a rede, segue como antes (marcar à mão).
+    Medido: arqueiro réptil com a cabeça virada 54° (e a versão gerada dele), águia, dino, lobo e onça de fábrica montam
+    sem clique. Barco, baú, casa, caminhão, carro e carruagem são recusados (semelhança até 0,35; bichos aceitos, 0,38 ou mais).
+  - *Focinho.* Fundo da garganta fechado (via-se o cenário através da cabeça). Borda do corte em pedaços é emendada: a onça
+    e a ave de fábrica abriam a boca quase sem interior. Marca na borda do olho ainda acha o globo, e um globo achado ajuda a
+    achar o outro. Focinho comprido sem globo esculpido fica neste rig, com os olhos parados; o de gente rasgava a cabeça.
+  - Limites: crocodilo, jacaré, cavalo, carpa e burrinho de corpo inteiro ainda pedem os pontos à mão. Bocarra que já vem aberta
+    também: é recusada de propósito, porque a fala esticaria uma cortina de pele. Nos 20 bustos de teste nada mudou (40 fotos).
+
 ## Pronto para entregar
 
 Uma mudança no caminho ao vivo só está pronta quando:

@@ -2,6 +2,7 @@
 // Rodar em frontend/:  npx esbuild tests/rosto.ts --bundle --platform=node --define:import.meta.env={} --loader:.bin=file --outfile=node_modules/.cache/rosto.cjs && node node_modules/.cache/rosto.cjs
 import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { FaceLandmarks } from '../src/lib/face-frame'
 import { buildFaceRig, EYE_ANATOMY_NAME } from '../src/lib/face-rig'
 import { parseFaceTemplate, type V3 } from '../src/lib/face-template'
@@ -469,6 +470,30 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   }
   ok('ave: o bico de baixo abre e o peito fica', bill > 0.3 && chest < 0.1 * bill, { bill, chest })
   ok('ave: a garganta quase não anda', throat < 0.1 * bill, { bill, throat })
+}
+
+// ── Focinho com olhos: sem buraco no fundo da garganta, e a marca na borda do olho ainda acha o globo ──
+{
+  const head = new THREE.SphereGeometry(1, 120, 90).scale(0.6, 0.5, 1.5)
+  const eye = (s: number) => new THREE.SphereGeometry(0.13, 40, 30).translate(0.42 * s, 0.34, 0.2)
+  const geo = mergeGeometries([head, eye(-1), eye(1)])!
+  const lm = (off: number) => ({ eyeLeft: [-0.42 - 0.09, 0.34 + 0.09 + off, 0.2], eyeRight: [0.42 + 0.09, 0.34 + 0.09, 0.2], mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] }) as unknown as FaceLandmarks
+  const mount = (off: number) => { const m = lm(off); return buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: true, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l') }
+  const { geometry, mouth, eyes } = mount(0)
+  ok('focinho: acha os dois globos', eyes === 2, eyes)
+  ok('focinho: marca fora do meio do olho ainda acha o globo', mount(-0.13).eyes === 2, mount(-0.13).eyes)
+  const skin = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial())
+  const all = [skin, mouth!]
+  for (const m of all) { m.updateMorphTargets(); m.morphTargetInfluences![m.morphTargetDictionary!.jawOpen] = 1 }
+  const ray = new THREE.Raycaster()
+  let [holes, seen] = [0, 0]
+  for (const yaw of [-0.4, 0, 0.4]) for (let x = -0.4; x <= 0.4; x += 0.05) for (let y = -0.4; y <= 0.3; y += 0.05) {
+    const to = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw))
+    ray.set(new THREE.Vector3(x, y, 0.2).addScaledVector(to, -10), to)
+    seen++
+    if (!ray.intersectObjects(all, true).length) holes++
+  }
+  ok('focinho: de boca aberta não se vê através da cabeça', holes === 0, `${holes}/${seen}`)
 }
 
 // ── Boca larga (macaco): cantos na lateral de um focinho, com vinco e queixo que recua ──

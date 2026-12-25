@@ -319,14 +319,15 @@ export function buildMuzzleRig(
   const eyes: Eye[] = []
   const around: number[] = []
   const eyeSpan = Math.hypot(...eyePoints[0].map((q, k) => q - eyePoints[1][k])) / W
-  for (const [e, name] of [[0, 'Left'], [1, 'Right']] as const) {
-    const E = toFace(...eyePoints[e])
+  /** Acha o globo de um olho. `twin` = raio do outro olho, já achado: com essa pista procura mais longe e aceita menos. */
+  const findEye = (e: 0 | 1, name: Eye['name'], twin?: number): Eye | undefined => {
+    let E = toFace(...eyePoints[e])
     const near: number[] = []
     for (let i = 0; i < n; i++) if (Math.hypot(P[i * 3] - E[0], P[i * 3 + 1] - E[1], P[i * 3 + 2] - E[2]) < 0.3 * eyeSpan) near.push(i)
     // Amostras da superfície em volta do clique (pontos dentro dos triângulos: o globo é liso e
     // tem poucos vértices depois da redução).
     const pts: number[] = []
-    const nE = [0, 0, 0]
+    const slopes: number[] = []
     const isNear = new Uint8Array(n)
     for (const q of near) isNear[q] = 1
     for (let t = 0; t < edit.tri.length; t += 3) {
@@ -343,34 +344,53 @@ export function buildMuzzleRig(
         const [fa, fb] = [(a1 + 0.33) / 4, (b1 + 0.33) / 4]
         const q = [0, 1, 2].map((k) => A[k] + (B[k] - A[k]) * fa + (C[k] - A[k]) * fb)
         pts.push(q[0], q[1], q[2], area / 10)
-        if (Math.hypot(q[0] - E[0], q[1] - E[1], q[2] - E[2]) < 0.03 * eyeSpan) for (let k = 0; k < 3; k++) nE[k] += cr[k]
+        slopes.push(...cr)
       }
     }
     const nrm = (q: V3): V3 => { const l = Math.hypot(...q) || 1; return [q[0] / l, q[1] / l, q[2] / l] }
-    let nn = nrm(nE as V3)
-    if (m.mirrored) nn = [-nn[0], -nn[1], -nn[2]]
-    if (!(Math.hypot(...nE) > 0)) continue
-    // O centro fica atrás do clique, na direção da normal; falta só o raio: o que deixa mais
-    // superfície em volta do clique em cima da esfera.
-    const tried: [number, number][] = []
-    for (let cand = 0.03 * eyeSpan; cand < 0.3 * eyeSpan; cand *= 1.06) {
-      const c0 = [0, 1, 2].map((k) => E[k] - cand * nn[k])
-      let [inside, all] = [0, 0]
+    /** O globo visto de um ponto: a normal ali e, por raio, quanto da pele em volta está na esfera. */
+    const globe = (from: V3) => {
+      const nE: V3 = [0, 0, 0]
       for (let q = 0; q < pts.length; q += 4) {
-        if (Math.hypot(pts[q] - E[0], pts[q + 1] - E[1], pts[q + 2] - E[2]) > 0.6 * cand) continue
-        all += pts[q + 3]
-        if (Math.abs(Math.hypot(pts[q] - c0[0], pts[q + 1] - c0[1], pts[q + 2] - c0[2]) - cand) < 0.03 * cand) inside += pts[q + 3]
+        if (Math.hypot(pts[q] - from[0], pts[q + 1] - from[1], pts[q + 2] - from[2]) < 0.03 * eyeSpan) for (let k = 0; k < 3; k++) nE[k] += slopes[(q / 4) * 3 + k]
       }
-      if (all > 0) tried.push([cand, inside / all])
+      if (!(Math.hypot(...nE) > 0)) return null
+      let nn = nrm(nE)
+      if (m.mirrored) nn = [-nn[0], -nn[1], -nn[2]]
+      // O centro fica atrás do clique, na direção da normal; falta só o raio: o que deixa mais
+      // superfície em volta do clique em cima da esfera.
+      const tried: [number, number][] = []
+      for (let cand = twin ? 0.75 * twin : 0.03 * eyeSpan; cand < (twin ? 1.35 * twin : 0.3 * eyeSpan); cand *= 1.06) {
+        const c0 = [0, 1, 2].map((k) => from[k] - cand * nn[k])
+        let [inside, all] = [0, 0]
+        for (let q = 0; q < pts.length; q += 4) {
+          if (Math.hypot(pts[q] - from[0], pts[q + 1] - from[1], pts[q + 2] - from[2]) > 0.6 * cand) continue
+          all += pts[q + 3]
+          if (Math.abs(Math.hypot(pts[q] - c0[0], pts[q + 1] - c0[1], pts[q + 2] - c0[2]) - cand) < 0.03 * cand) inside += pts[q + 3]
+        }
+        if (all > 0) tried.push([cand, inside / all])
+      }
+      return { from, nn, tried, score: Math.max(0, ...tried.map((q) => q[1])) }
     }
-    const score = Math.max(0, ...tried.map((q) => q[1]))
     // Olho esculpido não é esfera perfeita (pupila em relevo, pálpebra por cima): basta a maior
     // parte. Entre raios que servem quase igual, o maior.
-    if (score < 0.6) continue
+    let found = globe(E)
+    if (!found || found.score < 0.6) {
+      // Marca na borda do olho (à mão ou automática): o globo está ali perto. Mais exigente, porque é palpite.
+      const close: V3[] = []
+      const tries = twin ? 150 : 60
+      for (let q = 0; q < pts.length; q += 4) if (Math.hypot(pts[q] - E[0], pts[q + 1] - E[1], pts[q + 2] - E[2]) < (twin ? 0.25 : 0.14) * eyeSpan) close.push([pts[q], pts[q + 1], pts[q + 2]])
+      const best = Array.from({ length: Math.min(tries, close.length) }, (_, k) => globe(close[Math.floor((k * close.length) / Math.min(tries, close.length))]))
+        .reduce((x, y) => (y && y.score > (x?.score ?? (twin ? 0.5 : 0.75)) ? y : x), null)
+      if (!best) return undefined
+      found = best
+      E = best.from
+    }
+    const { nn, tried, score } = found
     const R = Math.max(...tried.filter((q) => q[1] >= score - 0.03).map((q) => q[0]))
     const c = [0, 1, 2].map((k) => E[k] - R * nn[k]) as V3
     // Eixos do olho: `a` para o lado, `b` para cima, os dois na superfície do globo.
-    if (Math.hypot(nn[0], nn[2]) < 1e-3) continue // olho virado direto para cima: sem eixo de lado, o olhar daria NaN
+    if (Math.hypot(nn[0], nn[2]) < 1e-3) return undefined // olho virado direto para cima: sem eixo de lado, o olhar daria NaN
     const a = nrm([nn[2], 0, -nn[0]]) // (0,1,0) × n
     const b: V3 = [nn[1] * a[2] - nn[2] * a[1], nn[2] * a[0] - nn[0] * a[2], nn[0] * a[1] - nn[1] * a[0]]
     const els: number[] = []
@@ -383,7 +403,7 @@ export function buildMuzzleRig(
       els.push(Math.asin((d[0] * b[0] + d[1] * b[1] + d[2] * b[2]) / len))
       azs.push(Math.atan2(d[0] * a[0] + d[1] * a[1] + d[2] * a[2], len * along))
     }
-    if (els.length < 12) continue
+    if (els.length < 12) return undefined
     els.sort((x, y) => x - y)
     azs.sort((x, y) => x - y)
     const at = (list: number[], f: number) => list[Math.min(list.length - 1, Math.floor(f * list.length))]
@@ -397,8 +417,12 @@ export function buildMuzzleRig(
       const off = Math.acos(Math.max(-1, Math.min(1, (d[0] * nn[0] + d[1] * nn[1] + d[2] * nn[2]) / len))) - half
       if (Math.abs(len / R - 1) > 0.12 && len > 0.7 * R && len < 2.2 * R && off > 0.05 && off < 0.6 && d[0] * b[0] + d[1] * b[1] + d[2] * b[2] < 0 && i < source.getAttribute('position').count) around.push(i)
     }
-    eyes.push({ name, c, R, n: nn, a, b, top, bottom, az: [at(azs, 0.03), at(azs, 0.97)] })
+    return { name, c, R, n: nn, a, b, top, bottom, az: [at(azs, 0.03), at(azs, 0.97)] }
   }
+  let [eyeL, eyeR] = [findEye(0, 'Left'), findEye(1, 'Right')]
+  if (eyeL && !eyeR) eyeR = findEye(1, 'Right', eyeL.R)
+  if (eyeR && !eyeL) eyeL = findEye(0, 'Left', eyeR.R)
+  for (const eye of [eyeL, eyeR]) if (eye) eyes.push(eye)
   // Sobrancelha: a pele acima do olho sobe ou desce (deformação, complemento das pálpebras).
   const brow = (eye: Eye, amount: number, where: -1 | 0 | 1): Delta => (x, y, z) => {
     const d: V3 = [x - eye.c[0], y - eye.c[1], z - eye.c[2]]
@@ -596,13 +620,25 @@ export function buildMuzzleRig(
       if (start < 0 || P[i * 3] < P[start * 3]) start = i
       if (end < 0 || P[i * 3] > P[end * 3]) end = i
     }
-    const from = new Map<number, number>([[start, -1]])
-    const queue = [start]
-    for (let k = 0; k < queue.length && !from.has(end); k++) {
-      for (const q of links.get(queue[k])!) if (!from.has(q)) { from.set(q, queue[k]); queue.push(q) }
+    const from = new Map<number, number>()
+    for (;;) {
+      from.clear()
+      from.set(start, -1)
+      const queue = [start]
+      for (let k = 0; k < queue.length && !from.has(end); k++) {
+        for (const q of links.get(queue[k])!) if (!from.has(q)) { from.set(q, queue[k]); queue.push(q) }
+      }
+      if (from.has(end)) break
+      // Borda em pedaços: emenda no pedaço mais perto e tenta de novo. Parar no primeiro deixava a boca
+      // quase sem interior (visto na onça e na ave de fábrica).
+      let [near, a, b] = [Infinity, start, end]
+      for (const q of links.keys()) if (!from.has(q)) for (const i of queue) {
+        const d = Math.hypot(P[i * 3] - P[q * 3], P[i * 3 + 1] - P[q * 3 + 1], P[i * 3 + 2] - P[q * 3 + 2])
+        if (d < near) [near, a, b] = [d, i, q]
+      }
+      links.get(a)!.add(b)
+      links.get(b)!.add(a)
     }
-    // Borda em pedaços: vai até o nó alcançado mais à direita.
-    if (!from.has(end)) end = queue.reduce((best, i) => (P[i * 3] > P[best * 3] ? i : best), start)
     for (let at = end; at >= 0; at = from.get(at)!) chain.push(at)
     chain.reverse()
   }
@@ -648,15 +684,25 @@ export function buildMuzzleRig(
     else tri.push(a, b, c, a, c, d)
   }
   const RINGS = [0.92, 0.75, 0.5, 0.25, 0]
+  const ends: number[][][] = [] // [céu, assoalho] → [canto esquerdo, direito] → vértices da borda ao meio
   for (const isLower of [false, true]) {
     // O primeiro anel é a própria borda do corte: não sobra fresta entre a pele e o interior.
     // A beirada é escura: em cor de gengiva ela aparecia como um risco vermelho quando o beiço sobe.
     let prev = rim.map((p) => add(p.x, p.y, p.z, depth(1, p.z), isLower))
+    const cols = [[prev[0]], [prev[rim.length - 1]]]
     for (const rho of RINGS) {
       const ring = rim.map((p) => { const q = inset(p.x, p.y, p.z, rho, isLower); return add(q[0], q[1], q[2], depth(rho, q[2]), isLower) })
       for (let i = 0; i + 1 < rim.length; i++) quad(prev[i], prev[i + 1], ring[i + 1], ring[i], isLower)
       prev = ring
+      cols[0].push(ring[0])
+      cols[1].push(ring[rim.length - 1])
     }
+    ends.push(cols)
+  }
+  // Fundo da garganta: sem ele, de boca aberta se via o cenário através da cabeça.
+  for (const e of [0, 1]) for (let k = 0; k < RINGS.length; k++) {
+    const [up, down] = [ends[0][e], ends[1][e]]
+    quad(up[k], up[k + 1], down[k + 1], down[k], e === 0)
   }
   // Dentes: cones ao longo do contorno, os de baixo entre os de cima.
   const TEETH = 30

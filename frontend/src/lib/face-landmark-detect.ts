@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three'
 import { createImageLandmarker } from './face-tracking'
+import { IS_LOCAL } from './runtime'
 import type { FaceLandmarks, LandmarkKey, V3 } from './face-frame'
 import { beastFace, behindBeak, mouthEnd, openBeak, paintedFace } from './painted-face'
 import { DepthMap } from './face-rig'
@@ -301,7 +302,13 @@ export async function detectFaceLandmarks(
         if (found) return found
       }
     }
-    return null
+    // Criatura: só o motor do app reconhece (réptil, felino, ave…). Sem ele, segue sem rosto como antes.
+    if (!IS_LOCAL) return null
+    const { creatureFace } = await import('./creature-face')
+    return await creatureFace(source, mesh.material, given).catch((e) => {
+      console.warn('Reconhecimento de criatura indisponível.', e)
+      return null
+    })
   } finally {
     detector.close()
     renderer.dispose()

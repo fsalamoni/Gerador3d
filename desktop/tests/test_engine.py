@@ -216,5 +216,14 @@ with mock.patch.object(ls.subprocess, "Popen", lambda cmd, **k: GlbFallbackPopen
 jj = store.get(j["id"])
 check("rig aceita GLB de fallback", jj["status"] == "succeeded" and jj["outputs"].get("glbUrl", "").endswith("model.glb"))
 
+# pontos de criatura: recusa pedido inválido, pede as referências uma vez, e sem a rede não quebra
+fp = lambda **k: client.post("/api/local/face-points", json={"images": [IMG], "key": "t1", **k}).status_code
+with mock.patch.object(ls.facepoints, "weights", return_value=None):
+    check("face-points sem a rede -> 503", fp() == 503)
+with mock.patch.object(ls.facepoints, "weights", return_value="x"), \
+     mock.patch.object(ls.facepoints, "find", side_effect=lambda i, r, c: c.write_bytes(b"z") and [{}]):
+    check("face-points: chave não vira caminho", fp(key="../x") == 400 and fp(images=[]) == 400)
+    check("face-points: pede as referências só na primeira vez", (fp(), fp(refs=[{}]), fp()) == (409, 200, 200))
+
 print("\nRESULT:", "ALL PASS" if all(OK) else "SOME FAILED", f"({sum(OK)}/{len(OK)})")
 sys.exit(0 if all(OK) else 1)
