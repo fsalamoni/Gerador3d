@@ -19,6 +19,7 @@ import {
   useEffect,
   useImperativeHandle,
   useRef,
+  useState,
 } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -42,6 +43,7 @@ import { bakeSkinnedMeshes } from '../lib/bake-skinned'
 import { addMissingNormals } from '../lib/smooth-normals'
 import { sourceGeometry } from '../lib/face-rig'
 import { loadFaceTemplate } from '../lib/face-template'
+import { applyRecipeOffthread } from '../lib/rig-offthread'
 import type { Bounds3 } from '../lib/copilot-client'
 import { convertModelLocal } from '../lib/local-api'
 import { exportGlb, exportVrm, exportObj, exportUsdz, EXPORTED_MESH_NAME, type VrmMeta } from '../lib/avatar-export'
@@ -158,6 +160,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const [restarts, setRestarts] = useState(0)
   const frameRef = useRef<FaceFrame | null>(null)
   const recipeRef = useRef(recipe)
   recipeRef.current = recipe
@@ -489,10 +492,16 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         const mesh = modelMeshes(root)[saved.meshIndex ?? -1] ?? faceMeshRef.current
         if (!mesh) return
         try {
-          const template = await loadFaceTemplate()
-          if (disposed) return
-          faceMeshRef.current = mesh
-          applyRecipe(mesh, saved, template)
+          if (onReadyRef.current) {
+            await applyRecipeOffthread(mesh, saved)
+            if (disposed) return
+            faceMeshRef.current = mesh
+          } else {
+            const template = await loadFaceTemplate()
+            if (disposed) return
+            faceMeshRef.current = mesh
+            applyRecipe(mesh, saved, template)
+          }
           turnToCamera(root, mesh, saved.landmarks, baseTurnRef.current)
         } catch (e) {
           // O avatar ainda acompanha a cabeça; só as expressões ficam de fora.
@@ -629,6 +638,10 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       cancelAnimationFrame(raf)
     }
     renderer.domElement.addEventListener('webglcontextlost', onContextLost)
+    // A placa de vídeo voltou (driver reiniciado): monta tudo de novo. Sem isto o personagem sumia da
+    // transmissão até alguém recarregar a fonte do OBS.
+    const onContextRestored = () => setRestarts((n) => n + 1)
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored)
 
     const clock = new THREE.Clock()
     // Reusable temporaries for per-frame head-pose retargeting (no allocation).
@@ -689,6 +702,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       renderer.domElement.removeEventListener('pointerdown', onPointerDown)
       renderer.domElement.removeEventListener('pointerup', onPointerUp)
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost)
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored)
       controls?.dispose()
       // Free GPU resources of the loaded model(s) — without this, every model
       // switch / rig-mode toggle (this effect's deps) leaks geometries, materials
@@ -710,7 +724,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       markersRef.current = null
       pickResolveRef.current = null
     }
-  }, [modelUrl, modelKind, transparent, interactive])
+  }, [modelUrl, modelKind, transparent, interactive, restarts])
 
   return <div ref={containerRef} className={`h-full w-full ${className}`} />
 })

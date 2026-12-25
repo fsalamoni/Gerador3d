@@ -156,6 +156,17 @@ vértices uma vez e afasta a câmera para a cabeça inteira caber, em qualquer f
 contexto WebGL de quem sai é devolvido na hora: sem isso, a 17ª montagem derrubava o mais antigo, que
 podia ser o de outro personagem no ar (reproduzido com 20 contextos; com a devolução, não acontece).
 
+**Montagem fora do desenho** (`rig-offthread.ts`, `rig-worker.ts`). Na mesa, `applyRecipe` roda num
+Worker, com a mesma função do Estúdio. JavaScript na linha principal quando alguém entra, antes e
+depois, duas medidas cada: lobo 1.432 e 1.366 ms → 283 e 289 ms; águia 2.379 e 2.211 ms → 298 e
+283 ms. Geometria, morphs e materiais conferidos iguais aos do `/obs` em lobo, onça, dragão, águia e rosto
+humano com textura. Se o Worker não abrir, monta na página, como antes.
+
+**Quedas** (simuladas no Chromium). Conexão direta cortada: o personagem fica no lugar, em repouso, e
+volta sozinho em 3 s. Relé fora do ar por 12 s: quem já está na mesa não sente, e alguém novo entrou
+38 s depois. Placa de vídeo reiniciada: o `AvatarCanvas` monta tudo de novo quando o navegador
+devolve o contexto, também no `/obs` e no Estúdio (antes o personagem sumia até recarregar).
+
 **Medido** (Chromium sem placa de vídeo, tudo na mesma máquina):
 
 | Personagens na tela | Vértices | JavaScript por quadro | Memória da página |
@@ -174,8 +185,8 @@ de vídeo **não foi medido**: abrir a tela com `&fps=1` no PC de quem transmite
 - Sem servidor de retransmissão (TURN). Se a rede de um jogador bloqueia conexão direta (algumas
   redes de empresa e de celular), ele não entra e a página avisa. Resolver pede uma conta num
   serviço desses.
-- Quando alguém entra ou troca de personagem, os outros ainda param enquanto o novo é montado:
-  cerca de 1 s só do rig do lobo, mais o envio à placa de vídeo (não medido com placa). Vale pedir que todos entrem antes de ir ao ar.
+- Quando alguém entra ou troca de personagem, os outros ainda param um pouco: 0,3 s de JavaScript
+  (abrir o arquivo e preparar os morphs), mais o envio à placa de vídeo (não medido com placa). Vale pedir que todos entrem antes de ir ao ar.
 - Até 8 jogadores: cada um usa um contexto WebGL e o Chromium limita a 16.
 - O convite do app desktop aponta para o site público, então só funciona depois que esta versão
   estiver publicada lá.
