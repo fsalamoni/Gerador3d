@@ -2,6 +2,18 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.21 — 2026-12-25 (olhos não fecham mais ao levantar a cabeça)
+
+- **Olhos que fechavam sozinhos com a cabeça erguida** (relato do dono com a câmera). Olhando a
+  tela de cabeça erguida, o olhar vai para baixo; a forma `eyeLookDown` do personagem já fecha 54%
+  do olho, e a piscada lida pela câmera somava por cima. Agora a piscada fica só com o que o
+  olhar não fechou (`blinkBesidesGaze`, em `applyFaceToGlbMorphs`, igual no Studio e em `/obs`).
+  Com piscada 0,45 e olhar 0,8: o olho fechava 86%, agora 45%. Piscada de verdade segue fechando.
+- Personagem sem a forma `eyeLookDown` recebe a piscada como antes.
+- **Não medido:** os valores com uma pessoa de verdade na câmera.
+- Teste novo: `frontend/tests/olhar.ts` (5 casos; confere também as constantes contra a cabeça de
+  referência).
+
 ## 0.7.20 — 2026-12-25 (olho de desenho sem branco; gola parada sob o queixo; mais cinco fotos da foto ao OBS)
 
 - **Olho de desenho sem branco** (menino de gorro, menina): íris chapada e escura, de outra cor que
