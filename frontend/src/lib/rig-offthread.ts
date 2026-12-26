@@ -18,6 +18,8 @@ interface Geo {
   relative: boolean
   index: Attr | null
   groups: THREE.BufferGeometry['groups']
+  /** Esfera que envolve a malha com os movimentos: calculada no Worker, senão o primeiro desenho para até 47 ms nela. */
+  sphere?: number[]
 }
 interface Mat { json: unknown; color?: number[] }
 interface Node {
@@ -63,10 +65,17 @@ function openGeo(p: Geo): THREE.BufferGeometry {
   g.morphTargetsRelative = p.relative
   if (p.index) g.setIndex(openAttr(p.index))
   g.groups = p.groups
+  if (p.sphere) g.boundingSphere = new THREE.Sphere(new THREE.Vector3().fromArray(p.sphere), p.sphere[3])
   return g
 }
 
 // ── Dentro do Worker ──────────────────────────────────────────────────────────
+
+function packBuilt(g: THREE.BufferGeometry): Geo {
+  g.computeBoundingSphere()
+  const { center, radius } = g.boundingSphere!
+  return { ...packGeo(g), sphere: [...center.toArray(), radius] }
+}
 
 export async function runRigJob(job: RigJob): Promise<{ reply: RigReply; buffers: ArrayBuffer[] }> {
   try {
@@ -97,9 +106,9 @@ export async function runRigJob(job: RigJob): Promise<{ reply: RigReply; buffers
         // toJSON arredonda a cor para 8 bits: vai à parte, inteira.
         mats.push({ json: mat.toJSON(), color: mat.color?.toArray() })
       }
-      return { ...node, geometry: packGeo(m.geometry), material: at }
+      return { ...node, geometry: packBuilt(m.geometry), material: at }
     }
-    const reply = { id: job.id, geometry: packGeo(mesh.geometry), children: mesh.children.map(pack), mats }
+    const reply = { id: job.id, geometry: packBuilt(mesh.geometry), children: mesh.children.map(pack), mats }
     return { reply, buffers: buffersOf(reply) }
   } catch (e) {
     return { reply: { id: job.id, error: e instanceof Error ? e.message : String(e) }, buffers: [] }

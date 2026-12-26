@@ -883,6 +883,9 @@ ganho ali; sobra uma tarefa de 0,8 s na tela principal, ainda não localizada. F
 Medido depois no PC do dono, com placa (ruivo, 28.826 vértices, 6 repetições): maior parada 1.938 a 2.260 ms na
 0.7.36 e 114 a 224 ms na 0.7.37; tempo total até a troca 1,96 a 2,29 s antes e 2,20 a 2,44 s depois. O que sobra
 é o primeiro desenho da malha nova (`WebGLRenderer.render`); os 0,8 s acima são provavelmente isso sem placa.
+Quadro (0.7.39): `shoulderLine` no `AvatarCanvas` põe o corte de baixo na altura dos ombros (boca menos 1,6 vez a
+distância olhos-boca, sem passar do fim do busto), igual no Estúdio e no `/obs`. Mesa (0.7.39): a esfera envolvente
+vem do Worker; pior intervalo com 3 entradas de 250/167/134 para 117/117/117 ms, uma rodada de cada lado.
 Simulado com o filtro atual, desenho a 60: câmera a 15/30/60 quadros entrega 77/88/93% da fala a 3 Hz com 57/41/28 ms
 de atraso. Falta medir com câmera real.
 Sobrancelha e olhar não foram tirados dessa medida (o render não os mostra como um rosto de verdade). `tests/olhar.ts`.

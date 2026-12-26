@@ -1110,9 +1110,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const tones = at.flatMap((x, i) => [0.2, 0.24, 0.28].flatMap((d) => { const q = see(x, from[i] + dir * d * wide); return q ? [lab(q)] : [] }))
       if (tones.length < N) return at.map(() => 0)
       const skin = [0, 1, 2].map((c) => tones.map((q) => q[c]).sort((a, b) => a - b)[tones.length >> 1])
-      // Pele sem cor própria (estátua, palhaço): não dá para separar do branco do olho.
+      // Pele sem cor própria (estátua, palhaço) ou íris do tom da pele (a sombra passaria por olho): não dá para separar.
       const tint = Math.hypot(skin[1], skin[2])
-      if (tint < 10 || hue(eye[0], skin) < 0.4 * tint) return at.map(() => 0)
+      if (tint < 10 || hue(eye[0], skin) < 0.4 * tint || hue(eye[1], skin) < 0.5 * tint) return at.map(() => 0)
       // Traço escuro só é olho dentro da íris; fora dela é cílio, que fica na pele.
       const isEye = (x: number, y: number) => {
         const q = see(x, y) && lab(see(x, y)!)

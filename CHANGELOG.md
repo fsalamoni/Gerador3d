@@ -2,6 +2,18 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.39 — 2026-12-26 (busto inteiro no quadro, mesa mais suave)
+
+- Quadro: num busto curto o corte de baixo era fixo e deixava queixo e ombros de fora, no Estúdio e no OBS. A
+  altura dos ombros passa a ser calculada pela distância dos olhos à boca. Em 12 personagens: 5 melhoram, os
+  que já cabiam ficam iguais. Quem já salvou zoom ou posição vê o avatar um pouco menor.
+- Mesa: a esfera de cada peça vem medida do Worker. Pior intervalo da tela com 3 entradas: 250, 167 e 134 ms antes,
+  117, 117 e 117 ms depois (uma rodada de cada lado).
+- Olho: o ajuste do contorno pela pintura (0.7.38) serrilhava a pálpebra quando a íris tem o tom da pele (macaco);
+  nesse caso ele se desliga.
+- Limites: com a cabeça uns 17 graus inclinada, a borda de baixo do busto pode aparecer; montar o rosto no Estúdio
+  só reenquadra ao recarregar; a íris direita do ruivo sai mais pálida que a esquerda (causa não investigada).
+
 ## 0.7.38 — 2026-12-26 (pálpebra limpa em rosto realista, aviso de modelo sem cor)
 
 - Olho realista fechado: a malha gerada às vezes vem em casca dupla (uma segunda folha de pele logo atrás) e as

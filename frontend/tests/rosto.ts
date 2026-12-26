@@ -918,5 +918,8 @@ async function offthread() {
     ok('fora da página, montagem ' + name + ': igual à da página', a === b, [here.children.map((c) => c.name), there.children.map((c) => c.name)])
   }
   ok('fora da página: o Worker montou as três', jobs === 3, jobs)
+  const unmeasured: string[] = [] // o primeiro desenho mediria estas na tela
+  there.traverse((o) => { if ((o as THREE.Mesh).isMesh && !(o as THREE.Mesh).geometry.boundingSphere) unmeasured.push(o.name) })
+  ok('fora da página: a esfera de cada peça já vem medida', unmeasured.length === 0, unmeasured)
 }
 void offthread().then(() => { if (failed) process.exit(1) }, (e) => { console.error(e); process.exit(1) })
