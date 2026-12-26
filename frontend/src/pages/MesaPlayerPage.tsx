@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Camera, CameraOff, Check, ScanFace, ShieldCheck, Upload } from 'lucide-react'
 import AvatarCanvas, { type AvatarCanvasHandle } from '../components/AvatarCanvas'
 import { useFaceTracking } from '../hooks/useFaceTracking'
-import { loadRecipe } from '../lib/avatar-recipe'
+import { DEFAULT_RECIPE, loadRecipe } from '../lib/avatar-recipe'
 import { subscribeJobs } from '../lib/jobs-store'
 import {
   decodeFrame, encodeFrame, FRAME_BYTES, glbProblem, joinAsPlayer, keepFile, myPlayerId, parsePlayer,
@@ -45,6 +45,8 @@ export default function MesaPlayerPage() {
   const [link, setLink] = useState<PlayerStatus>({ screens: 0, ready: 0, sending: null })
   const [jobs, setJobs] = useState<GenerationJob[]>([])
   const [faceLost, setFaceLost] = useState(false)
+  // Arquivo cujo rosto já foi procurado: sem isso, um modelo ainda sem expressões entraria na mesa parado.
+  const [checked, setChecked] = useState<string | null>(null)
   const avatar = useRef<AvatarCanvasHandle>(null)
   const conn = useRef<PlayerLink | null>(null)
 
@@ -74,15 +76,17 @@ export default function MesaPlayerPage() {
     return () => { conn.current = null; c.leave() }
   }, [room])
 
+  const character = saved.character
+  const faceless = !!character?.hash && !character.recipe?.landmarks && checked !== character.hash
+
   // Apresenta o jogador (nome e personagem) e guarda a ficha. Espera ele parar de digitar.
   useEffect(() => {
     try { localStorage.setItem(SAVED, JSON.stringify(saved)) } catch { /* sem armazenamento */ }
-    const t = setTimeout(() => conn.current?.setInfo({ id: myPlayerId(), name: saved.name, character: saved.character }), 400)
+    const t = setTimeout(() => conn.current?.setInfo({ id: myPlayerId(), name: saved.name, character: faceless ? null : saved.character }), 400)
     return () => clearTimeout(t)
-  }, [saved, room])
+  }, [saved, room, faceless])
 
   // Endereço da prévia: caminho do app, ou a cópia guardada neste navegador.
-  const character = saved.character
   useEffect(() => {
     setUrl(null)
     if (!character) return
@@ -99,7 +103,30 @@ export default function MesaPlayerPage() {
       setUrl(blob)
     })
     return () => { gone = true; if (blob) URL.revokeObjectURL(blob) }
-  }, [character])
+  }, [character?.path, character?.hash]) // e não a receita: o rosto achado depois é do mesmo arquivo
+
+  /** Personagem que nunca passou pelo Estúdio: acha o rosto aqui e só então o apresenta à mesa. */
+  async function findFace() {
+    const a = avatar.current
+    if (!a || !character?.hash || !faceless) return
+    try {
+      if (a.hasArkitMorphs()) return
+      const g = await a.guessLandmarks()
+      if (!g?.detected) {
+        return setProblem('Não reconheci o rosto deste personagem, então ele só acompanha a cabeça. No Estúdio dá para marcar os olhos e a boca à mão.')
+      }
+      const recipe = {
+        ...(character.recipe ?? DEFAULT_RECIPE), landmarks: g.landmarks, meshIndex: a.getFaceMeshIndex(), savedAt: Date.now(),
+        ...(g.iris && { irisColor: g.iris, irisSeen: true }), scleraColor: g.sclera,
+      }
+      setSaved((s) => (s.character === character ? { ...s, character: { ...character, recipe } } : s))
+    } catch (e) {
+      console.error(e)
+      setProblem('Não consegui montar o rosto deste personagem. Tente abri-lo no Estúdio.')
+    } finally {
+      setChecked(character.hash)
+    }
+  }
 
   // Parou a câmera: a transmissão volta ao repouso (o pacote sem rosto diz isso).
   const stopCamera = useCallback(() => {
@@ -151,7 +178,8 @@ export default function MesaPlayerPage() {
   if (!room) return <EnterCode onRoom={(r) => { window.location.hash = `sala=${r}` }} />
 
   const live = running && link.ready > 0
-  const stage = link.sending !== null ? `Enviando seu personagem: ${Math.round(link.sending * 100)}%`
+  const stage = faceless ? 'Criando o rosto do seu personagem. Pode levar até um minuto.'
+    : link.sending !== null ? `Enviando seu personagem: ${Math.round(link.sending * 100)}%`
     : link.screens === 0 ? 'Procurando a transmissão. Pode deixar esta página aberta.'
       : !character ? 'Transmissão encontrada. Escolha seu personagem.'
         : link.ready === 0 ? 'Transmissão encontrada. Preparando seu personagem…'
@@ -184,7 +212,11 @@ export default function MesaPlayerPage() {
           <div className="relative h-80 overflow-hidden rounded-2xl border border-white/10 bg-slate-900 lg:col-span-2 lg:h-[30rem]">
             {url && character ? (
               <AvatarCanvas key={url + JSON.stringify(character.recipe)} ref={avatar} modelUrl={url} modelKind={character.kind} recipe={character.recipe}
-                onReady={(ok) => { if (!ok) setProblem('Não foi possível abrir este personagem. Escolha outro arquivo.') }}
+                onReady={(ok) => {
+                  if (ok) return void findFace()
+                  setChecked(character.hash ?? null)
+                  setProblem('Não foi possível abrir este personagem. Escolha outro arquivo.')
+                }}
               />
             ) : (
               <p className="flex h-full items-center justify-center p-6 text-center text-sm text-slate-400">Escolha um personagem para ver a prévia.</p>
@@ -222,7 +254,7 @@ export default function MesaPlayerPage() {
                 />
               </label>
               <p className="mt-2 text-xs text-slate-400">
-                O arquivo precisa ter as expressões. No Estúdio, monte o rosto e exporte em .glb ou .vrm.
+                Se o arquivo ainda não tiver as expressões, o rosto é montado sozinho.
               </p>
               {library.length > 0 && (
                 <>

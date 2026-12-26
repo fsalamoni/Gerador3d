@@ -190,15 +190,21 @@ export default function StudioPage() {
     }
   }, [rigMode, modelUrl])
   const bgInput = useRef<HTMLInputElement>(null)
-  /** Imagem de fundo enviada: reduzida a 1280 px em JPEG para caber na receita (e chegar ao OBS). */
+  const [bgError, setBgError] = useState(false)
+  /** Imagem de fundo enviada: reduzida a 1920 px, com a maior qualidade que cabe na receita (ver parseLive). */
   async function onPickBackground(file: File) {
+    setBgError(false)
     const bitmap = await createImageBitmap(file)
-    const k = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height))
+    const k = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height))
     const canvas = document.createElement('canvas')
     canvas.width = Math.round(bitmap.width * k)
     canvas.height = Math.round(bitmap.height * k)
     canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    tune({ ...live, bg: canvas.toDataURL('image/jpeg', 0.82) }, true)
+    for (const quality of [0.92, 0.85, 0.75, 0.6, 0.4, 0.2]) {
+      const bg = canvas.toDataURL('image/jpeg', quality)
+      if (bg.length < 900_000) return tune({ ...live, bg }, true)
+    }
+    throw new Error('imagem grande demais')
   }
 
   return (
@@ -403,12 +409,13 @@ export default function StudioPage() {
                 Fundo
                 <select
                   value={live.bg ? (live.bg in BACKGROUNDS ? live.bg : 'imagem') : ''}
-                  onChange={(e) => (e.target.value === 'imagem' ? bgInput.current?.click() : tune({ ...live, bg: e.target.value || undefined }, true))}
+                  onChange={(e) => (e.target.value === 'imagem' || e.target.value === 'trocar' ? bgInput.current?.click() : tune({ ...live, bg: e.target.value || undefined }, true))}
                   className="mt-1 w-full rounded-lg border border-white/10 bg-slate-800 px-2 py-1.5 text-sm text-slate-200"
                 >
                   <option value="">Sem fundo (transparente no OBS)</option>
                   {Object.entries(BACKGROUNDS).map(([id, b]) => <option key={id} value={id}>{b.label}</option>)}
-                  <option value="imagem">Enviar imagem…</option>
+                  <option value="imagem">{live.bg && !(live.bg in BACKGROUNDS) ? 'Sua imagem' : 'Enviar imagem…'}</option>
+                  {live.bg && !(live.bg in BACKGROUNDS) && <option value="trocar">Trocar imagem…</option>}
                 </select>
               </label>
               <input
@@ -416,9 +423,10 @@ export default function StudioPage() {
                 onChange={(e) => {
                   const file = e.target.files?.[0]
                   e.target.value = ''
-                  if (file) void onPickBackground(file).catch(() => {})
+                  if (file) void onPickBackground(file).catch(() => setBgError(true))
                 }}
               />
+              {bgError && <p role="alert" className="mt-1 text-[11px] text-red-300">Não consegui abrir essa imagem. Tente em JPG ou PNG.</p>}
               <p className="mt-1 text-[11px] text-slate-500">Vale na hora e fica guardado com o personagem. O OBS mostra igual.</p>
             </div>
           )}

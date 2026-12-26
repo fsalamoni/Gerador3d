@@ -1282,7 +1282,7 @@ def create_app(data_dir: Path) -> FastAPI:
         if not store.get(jid):
             raise HTTPException(404, "Job not found")
         text = json.dumps(recipe)
-        if len(text) > 64_000:
+        if len(text) > 1_500_000:  # a imagem de fundo enviada vai dentro (até 900 mil letras, ver parseLive)
             raise HTTPException(413, "receita grande demais")
         f = store.assets / jid / "recipe.json"
         f.parent.mkdir(parents=True, exist_ok=True)

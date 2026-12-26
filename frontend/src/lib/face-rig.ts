@@ -19,7 +19,7 @@ import { EditMesh } from './face-mesh-cut'
 import { reduceGeometry } from './mesh-reduce'
 import { buildMuzzleRig, muzzleFrame, readTexels, skinColor, TOOTH_SIZE } from './muzzle-rig'
 import { findMouthGap, type MouthGap } from './mouth-gap'
-import { buttonEye, gapOf, goggleEye, lab, ownIrises, paintedEye, type OwnIris, type PaintedEye } from './painted-eye'
+import { gapOf, buttonEye, goggleEye, lab, ownIrises, paintedEye, paleSkin, type OwnIris, type PaintedEye } from './painted-eye'
 import { computeFaceFrame, faceForward, meshCentroid, type FaceLandmarks } from './face-frame'
 
 export const MOUTH_INTERIOR_NAME = 'GR3D_MouthInterior'
@@ -148,6 +148,9 @@ function polygonDistance(poly: V3[], x: number, y: number): number {
   }
   return inside ? -best : best
 }
+
+/** Aresta de `a` para `b` num número só: `a * EDGE + b`. */
+const EDGE = 2 ** 26
 
 /** Mapa da superfície da frente (maior z) em uma grade xy. */
 export class DepthMap {
@@ -499,9 +502,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   } else if (opts.mouth) {
     // Bordas abertas da malha: arestas usadas por um triângulo só.
     const openEdges = () => {
-      const all = new Set<string>()
-      for (let t = 0; t < edit.tri.length; t += 3) for (let k = 0; k < 3; k++) all.add(`${edit.tri[t + k]}_${edit.tri[t + ((k + 1) % 3)]}`)
-      return [...all].filter((e) => !all.has(e.split('_').reverse().join('_')))
+      const all = new Set<number>()
+      for (let t = 0; t < edit.tri.length; t += 3) for (let k = 0; k < 3; k++) all.add(edit.tri[t + k] * EDGE + edit.tri[t + ((k + 1) % 3)])
+      return [...all].filter((e) => !all.has((e % EDGE) * EDGE + Math.floor(e / EDGE)))
     }
     const openBefore = new Set(openEdges())
     // Dobras e bolsas que o modelo já tenha atrás dos lábios tapariam a boca nova.
@@ -628,7 +631,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const fresh: [number, number][] = []
     for (const e of openEdges()) {
       if (openBefore.has(e)) continue
-      const [a, b] = e.split('_').map(Number)
+      const [a, b] = [Math.floor(e / EDGE), e % EDGE]
       if (inRim.has(a) || inRim.has(b) || !onLipBand(a) || !onLipBand(b) || !inSpan(P[a * 3]) || !inSpan(P[b * 3])) continue
       fresh.push([a, b])
     }
@@ -804,8 +807,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const [h, R] = [Math.min(l, 0.97 * eye.radius), eye.radius]
     rimOf.set(v, [dx * (h / l - 1), dy * (h / l - 1), Math.min(-0.05, eye.center[2] + Math.sqrt(R * R - h * h) - 0.12 * R - P[v * 3 + 2])])
   }
-  const edgeCount = new Map<string, number>()
-  for (let t = 0; t < edit.tri.length; t += 3) for (let k = 0; k < 3; k++) edgeCount.set(`${edit.tri[t + k]}_${edit.tri[t + ((k + 1) % 3)]}`, t)
+  const edgeCount = new Map<number, number>()
+  for (let t = 0; t < edit.tri.length; t += 3) for (let k = 0; k < 3; k++) edgeCount.set(edit.tri[t + k] * EDGE + edit.tri[t + ((k + 1) % 3)], t)
   const flapOf = new Map<number, number>()
   const flap = (v: number) => {
     let q = flapOf.get(v)
@@ -819,8 +822,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     return q
   }
   for (const [key, t] of [...edgeCount]) {
-    const [a, b] = key.split('_').map(Number)
-    if (edgeCount.has(`${b}_${a}`) || !rimOf.has(a) || !rimOf.has(b)) continue
+    const [a, b] = [Math.floor(key / EDGE), key % EDGE]
+    if (edgeCount.has(b * EDGE + a) || !rimOf.has(a) || !rimOf.has(b)) continue
     const [fa, fb] = [flap(a), flap(b)]
     edit.addTriangle(b, a, fa, edit.group[t / 3])
     edit.addTriangle(b, fa, fb, edit.group[t / 3])
@@ -1128,15 +1131,18 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       return drawn
     })
     // Bicho ou robô lido pela pintura: o olho de botão não tem branco, e a medida acima punha o focinho claro no lugar dele.
-    const buttons = (lens: boolean): boolean => {
+    const buttons = (lens: boolean, pale = false): boolean => {
       if (lm.points) return false
       const full = marks.map(([mx, my]) => paintOn(new DepthMap(P, edit.tri, mx - 0.6 * apart, my - 0.6 * apart, 241, 241, apart / 200)))
-      const [one, two] = marks.map((m, k) => buttonEye(full[k], [m[0], m[1]], apart, lens))
+      const [one, two] = marks.map((m, k) => {
+        const skin = pale ? paleSkin(full[k], [m[0], m[1]], apart) : undefined
+        return skin === null ? null : buttonEye(full[k], [m[0], m[1]], apart, lens, skin)
+      })
       if (!one || !two || Math.max(one.width, two.width) > 1.6 * Math.min(one.width, two.width)) return false
       for (const [k, eye] of [one, two].entries()) [seen[k], looks[k], paints[k]] = [eye, full[k], keepPaint(full[k], eye)]
       return true
     }
-    buttons(false)
+    if (!buttons(false) && !(seen[0] && seen[1])) buttons(false, true)
     if (!seen[0] && !seen[1]) {
       // Olhão em que a janela da medida cabe inteira no branco. Vem em par de tamanho parecido; um só é engano.
       const wide = marks.map(([mx, my]) => paintOn(new DepthMap(P, edit.tri, mx - 3.2 * human, my - 3.2 * human, 257, 257, human / 40)))
@@ -1590,8 +1596,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
 
   function linkToTemplate() {
     const cell = 0.6
-    const key = (x: number, y: number, z: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`
-    const grid = new Map<string, number[]>()
+    // Chave numérica: montar um texto por célula visitada custava mais que a busca inteira.
+    const key = (i: number, j: number, k: number) => ((i + 512) * 1024 + j + 512) * 1024 + k + 512
+    const grid = new Map<number, number[]>()
     const tris = new Map<number, number[]>()
     // Caixa da pele do modelo de referência já ajustada, com a folga da busca (4 células). Fora
     // dela não há o que procurar: poupa a nuca inteira e acompanha bocas mais largas que a humana.
@@ -1600,7 +1607,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     for (const i of skinVerts) {
       const p = fitted.get(i)!
       for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], p[c] - 4 * cell); hi[c] = Math.max(hi[c], p[c] + 4 * cell) }
-      const k = key(p[0], p[1], p[2])
+      const k = key(Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell))
       const bucket = grid.get(k)
       if (bucket) bucket.push(i); else grid.set(k, [i])
     }
@@ -1625,7 +1632,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       for (let ring = 0; ring <= 4; ring++) {
         for (let i = -ring; i <= ring; i++) for (let j = -ring; j <= ring; j++) for (let k = -ring; k <= ring; k++) {
           if (Math.max(Math.abs(i), Math.abs(j), Math.abs(k)) !== ring) continue
-          for (const c of grid.get(`${ci + i},${cj + j},${ck + k}`) ?? []) {
+          const bucket = grid.get(key(ci + i, cj + j, ck + k))
+          if (bucket) for (const c of bucket) {
             const d = dist(p, fitted.get(c)!)
             if (d < best && fits(c)) { best = d; near = c }
           }
@@ -2107,6 +2115,11 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     }
     const color = { inner: 0x6e2c32, gums: o.gumColor ?? 0xb4585c, tongue: o.tongueColor ?? 0xe07a7e, teeth: wish.color ?? o.teethColor ?? 0xf3eee4 }
     const rough = { inner: 0.75, gums: 0.4, tongue: 0.55, teeth: 0.25 }
+    // Queixo curto demais para o interior: alguma parte dele fica na frente da pele que se vê ali (o pescoço) ou no vazio.
+    const short = verts.get('inner')!.some((i) => {
+      const [x, y, z] = spots.get(i)!
+      return y < along(seam, x)[1] - 0.4 && !(depth.at(x, y) > squeeze(z))
+    })
     for (const part of ['inner', 'gums', 'tongue', 'teeth'] as const) {
       if ((part === 'teeth' && wish.kind === 'none') || (part === 'tongue' && opts.look?.tongue === false)) continue
       const ids = verts.get(part)!
@@ -2114,6 +2127,11 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       let pos: number[] = []
       for (const i of ids) {
         const p = spots.get(i)!
+        // O que aparecia embaixo do queixo sobe até ter pele na frente.
+        const lip = along(seam, p[0])[1] - 0.4
+        const deep = Math.max(squeeze(part === 'inner' ? p[2] : p[2] - back) - 0.5, front - 2.5)
+        const bare = () => [-0.4, 0, 0.4].some((dx) => !(depth.at(p[0] + dx, p[1] - 0.4) > deep))
+        while (short && p[1] < lip && bare()) p[1] = Math.min(lip, p[1] + 0.2)
         let z = part === 'inner' ? squeeze(p[2]) : p[2]
         // Acima da boca, nada do interior passa dos lábios: ali quem está na frente é o nariz.
         const cover = p[1] > along(seam, p[0])[1] + 0.4 ? lipFront(p[0]) - 0.3 : Infinity
