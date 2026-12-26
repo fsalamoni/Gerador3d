@@ -176,6 +176,15 @@ escuro; gato preto e lagarto de três quartos não são achados pelo detector (p
 1 vez em 4 no hobgoblin com duas detecções ao mesmo tempo; um olho do meio-orc fecha menos que o outro; olhos
 do hobgoblin saem escuros em vez de laranja. Nada disso foi visto ainda com a câmera real.
 
+**Atraso medido em /obs (2026-12-26, PC do dono, RTX 5060 Ti, câmera simulada, sem câmera real nem OBS):**
+pedaços, em mediana: esperar o quadro 5 a 14 ms, ler o rosto 11 a 12 ms, quadro da tela 17 a 18 ms, iguais num
+personagem de 27 mil faces e num de 1,96 milhão. Na 0.7.50 a boca chegava à metade em 52 ms e a 90% em 87 ms
+(30 fps). Na 0.7.52 (corte 2,5, beta 10, passo de 12 ms) a 90% em 52 a 55 ms; metade igual; tremor parado
+igual. `tests/resposta.ts`: fala a 5 por segundo passa de 68% para 83% do movimento, piscada de 100 ms fecha
+0,996. **Em aberto:** o fim da piscada a 30 fps (160 a 190 ms) e o fim do movimento medido em pixels não
+melhoraram; o personagem de 1,96 milhão de faces leva 294 ms a 90% sem causa achada; tremor com olho
+semicerrado não medido; nada medido com câmera real.
+
 ## Plano, em ordem
 
 **Etapa 1: o que se monta é o que se transmite (M1, M2). Feita, falta validar no PC do Flavio.**

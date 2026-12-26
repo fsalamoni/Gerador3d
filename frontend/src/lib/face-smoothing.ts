@@ -75,8 +75,10 @@ export class OneEuroFilter {
  * Filtro das expressões. Elas vão de 0 a 1, e uma fala muda a boca umas 5 unidades por segundo: com o
  * `beta` de 0,25 o filtro mal abria e engolia a fala. Parado, o corte baixo ainda segura o tremor.
  */
-const BS_MIN_CUTOFF = 1.5
-const BS_BETA = 6
+// 2,5 e 10 (eram 1,5 e 6): em `tests/resposta.ts` a fala a 5 por segundo passa de 68% para 83% do movimento e o
+// tremor parado vai de 0,002 para 0,003 (ruído de leitura de ±0,012).
+const BS_MIN_CUTOFF = 2.5
+const BS_BETA = 10
 
 interface PoseEuler {
   pitch: number
