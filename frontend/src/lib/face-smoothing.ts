@@ -85,6 +85,21 @@ interface PoseEuler {
 }
 
 /**
+ * A piscada lida com a cabeça erguida, trazida ao que seria com a cabeça reta. Medido no rosto modelo
+ * (renders, `eyeBlink` do MediaPipe, cabeça 0 a 35° para cima olhando a câmera): o olho aberto lê 0,10 até
+ * uns 3° e sobe 0,0115 por grau (0,38 a 25°); o fechado fica em 0,67 até 20° e cai para 0,59 a 25°. Sem isto,
+ * a 25° o olho aberto saía meio fechado e o fechado deixava fresta. De 30° em diante aberto e fechado leem
+ * quase igual (0,41 e 0,47): não há o que corrigir, a conta para em 25°. `rest` é a leitura de repouso.
+ */
+export function blinkAtLevel(blink: number, up: number, rest = 0.1): number {
+  const t = Math.min(Math.max(up, 0), 25)
+  const rise = 0.0115 * Math.max(0, t - 3)
+  const span = 0.57 - rise - 0.016 * Math.max(0, t - 20)
+  const b = blink - rise
+  return b + (0.57 / span - 1) * Math.max(0, b - rest)
+}
+
+/**
  * Stabilizes a stream of {@link FaceFrame}s: per-channel One-Euro smoothing,
  * neutral-face calibration, and an optional expression gain. Stateful — keep
  * one instance per tracking session.
@@ -106,6 +121,8 @@ export class FaceStabilizer {
 
   private neutralBlend: Record<string, number> | null = null
   private neutralPose: PoseEuler | null = null
+  /** Graus que a cabeça está erguida neste quadro. */
+  private lift = 0
 
   // Calibration sampling state.
   private sampling = false
@@ -156,6 +173,8 @@ export class FaceStabilizer {
   process(frame: FaceFrame, tMs: number): FaceFrame {
     if (!this.enabled) return frame
     const pose = this.decodePose(frame.matrix)
+    // Cabeça para cima dá inclinação negativa; conta a partir da pose de repouso, quando calibrada.
+    this.lift = pose ? (-(pose.pitch - (this.neutralPose?.pitch ?? 0)) * 180) / Math.PI : 0
 
     if (this.sampling) {
       this.accumulate(frame.blendshapes, pose)
@@ -192,6 +211,7 @@ export class FaceStabilizer {
     const out: Record<string, number> = {}
     for (const name in raw) {
       let v = raw[name]
+      if (name === 'eyeBlinkLeft' || name === 'eyeBlinkRight') v = blinkAtLevel(v, this.lift, this.neutralBlend?.[name])
       if (calibrate && this.neutralBlend) {
         const base = this.neutralBlend[name] ?? 0
         // Re-center on the user's rest face and rescale the remaining range so

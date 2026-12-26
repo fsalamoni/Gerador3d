@@ -2,6 +2,13 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.30 — 2026-12-26 (piscada com a cabeça erguida)
+
+- A leitura da piscada acompanha a inclinação da cabeça (`blinkAtLevel`). Medido em renders do rosto modelo,
+  cabeça de -20° a 25°: o olho fechado fechava de 88% a 100% e agora fecha 100%; o olho aberto saía até 52%
+  fechado a 25° e agora no máximo 32%.
+- **Limite:** de 30° para cima a câmera lê aberto e fechado quase igual; medido num rosto só, em render.
+
 ## 0.7.29 — 2026-12-26 (dentes, língua e íris à escolha)
 
 - Painel do rosto: tipo de dente (do personagem, normal, vampiro, serrilhado, orc, sem dentes), tamanho

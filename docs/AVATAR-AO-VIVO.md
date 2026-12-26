@@ -855,3 +855,9 @@ o morph `tongueOut`. O MediaPipe não mede a língua: `live.tongue` (0 a 1) a p�
 inteira em 0,75. É uma regra, não uma leitura: língua para fora com a boca pouco aberta não é reproduzida. O reflexo pintado na
 textura de um olho de uma cor só é apagado na montagem (`withoutGlint`), porque o brilho em 0 não o tirava; ainda sobra uma marca
 leve. No focinho, a língua não tem `tongueOut` e o olho esculpido não perde a íris.
+
+**Piscada com a cabeça erguida (0.7.30).** `blinkAtLevel` (face-smoothing.ts) traz a leitura de `eyeBlink` ao que seria com a
+cabeça reta, pela inclinação da cabeça no próprio quadro (a partir da pose de repouso, se calibrada). Medido em renders do rosto
+modelo, de -20° a 25°: o olho fechado fechava de 88% a 100% e passa a 100% em todos; o olho aberto saía até 52% fechado a 25° e
+passa a no máximo 32% (`tests/olhar.ts`; `LID_SHUT` desceu de 0,66 para 0,62, a menor leitura de olho fechado de frente). De 30° em diante o MediaPipe lê aberto e fechado quase igual (0,41 e 0,47) e nada resolve. Os números vêm
+de um rosto só, em render: falta medir em pessoa.

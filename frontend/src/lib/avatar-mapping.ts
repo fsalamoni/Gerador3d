@@ -114,7 +114,8 @@ export function lidShut(blink: number): number {
   return clamp01((blink - LID_OPEN) / (LID_SHUT - LID_OPEN))
 }
 const LID_OPEN = 0.1
-const LID_SHUT = 0.66
+// A menor leitura de olho fechado de frente, nos dois olhos, foi 0,63 (era 0,66 e sobrava 5% aberto).
+const LID_SHUT = 0.62
 
 /**
  * Passo do morph por quadro desenhado, pelo tempo que passou: a 30 ou a 144 quadros por segundo o
