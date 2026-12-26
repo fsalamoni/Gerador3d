@@ -257,7 +257,9 @@ def run_generate(store: Store, job):
         with _GEN_LOCK:
           facepoints.release()  # a rede que acha o rosto pode ter ficado na placa
           try:
-            genbackends.generate(backend_name=backend, **gen_kwargs)
+            aviso = genbackends.generate(backend_name=backend, **gen_kwargs)
+            if aviso:
+                store.update(jid, warning=aviso)
           except Exception as e:  # noqa: BLE001
             # Rede de segurança: QUALQUER falha de um backend que não seja o
             # TripoSR (não instalado, módulo compilado que não carrega, ou GPU

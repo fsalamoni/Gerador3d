@@ -2,6 +2,16 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.38 — 2026-12-26 (pálpebra limpa em rosto realista, aviso de modelo sem cor)
+
+- Olho realista fechado: a malha gerada às vezes vem em casca dupla (uma segunda folha de pele logo atrás) e as
+  duas brigavam na pálpebra, dando manchas escuras. A folha de trás agora fica sempre atrás.
+- O contorno do olho vai até onde a pintura do olho acaba: não sobra faixa de íris e de branco na pálpebra fechada.
+- Gerador: quando a pintura falha, o modelo saía só com a forma e ninguém avisava. Agora a tela de geração avisa.
+- Medido no PC do dono (ruivo, 28.826 vértices): ao remontar no Estúdio a tela parava 1,9 a 2,3 s na 0.7.36 e
+  para 0,11 a 0,22 s desde a 0.7.37; a espera total ficou uns 0,2 s maior.
+- Limite: o ajuste do contorno pela pintura não tem teste automático; a prova são os modelos reais.
+
 ## 0.7.37 — 2026-12-26 (olho pintado fecha inteiro, rosto achado mais rápido, montagem do Estúdio no Worker)
 
 - Olho pintado em pele que não é esfera (águia, raposa): a pálpebra segue o contorno da pintura e fecha inteira,
