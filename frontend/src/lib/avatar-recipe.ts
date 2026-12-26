@@ -114,8 +114,9 @@ export function applyEyeShine(root: THREE.Object3D, live: AvatarLive): void {
         const k = Math.min(1, live.shine)
         m.clearcoat = live.shineColor ? 0 : k
         m.roughness = live.shineColor ? 0.12 + 0.6 * (1 - k) : rough + 0.55 * (1 - k)
-        // O verniz já está no máximo em 1: dali em diante quem brilha mais é a superfície.
-        m.specularIntensity = (live.shineColor ? k : 1) * (1 + 2.5 * Math.max(0, live.shine - 1))
+        // O verniz já está no máximo em 1: dali em diante quem brilha mais é a superfície. Sem cor, a superfície
+        // quase não reflete por baixo do verniz: com 1, o olho escuro ganhava uma névoa cinza.
+        m.specularIntensity = (live.shineColor ? k : 0.15) + 2.5 * Math.max(0, live.shine - 1)
         m.specularColor.set(live.shineColor ?? '#ffffff')
       }
     })

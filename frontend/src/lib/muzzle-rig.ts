@@ -532,6 +532,9 @@ export function buildMuzzleRig(
       view = looked(eye, 0.3)
     }
     if (!view) return undefined
+    // O anel escuro em volta do olho do réptil entra na pintura, e a pálpebra cobria meia cara. Raio da pintura pelo do
+    // globo: 0,85 a 1,10 nos olhos certos; 2,14 no erro.
+    if (eye.R / 1.5 > 1.6 * ball.R) return undefined
     const { whole, far, tone, hue, dirs, round } = view
     const cols = [...whole].map((k) => k % SIDE)
     const rows = [...whole].map((k) => Math.floor(k / SIDE))

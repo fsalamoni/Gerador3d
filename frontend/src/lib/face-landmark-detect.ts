@@ -99,6 +99,8 @@ export async function detectFaceLandmarks(
     // desenho lido é um bicho de lados iguais. Leitura de gente que hesita perde para ele: num cachorro de olhos
     // de botão, os olhos de gente caíram nas bochechas do focinho.
     let [firm, sure] = [false, false]
+    /** O que as fotos do rosto mostram: o modelo iluminado ou, na segunda tentativa, só a pintura. */
+    let shown = mesh.material
     /**
      * Rosto de verdade fica no mesmo lugar visto um pouco de lado e sem luz; engano (dois brilhos no
      * cabelo, os dedos da mão) some ou muda a cada vista. Medido em 11 bustos: até 0,19 da distância
@@ -129,7 +131,7 @@ export async function detectFaceLandmarks(
         const back = turn.invert()
         if (face && spots((i) => hit(face[IBUG68[i]])).filter((p, k) => p && p.applyMatrix4(back).distanceTo(claim[k]!) < near).length > 1) same++
       }
-      copy.material = mesh.material
+      copy.material = shown
       copy.matrix.copy(rest)
       copy.updateMatrixWorld(true)
       camera.copy(cam)
@@ -143,7 +145,7 @@ export async function detectFaceLandmarks(
       copy.material = flat
       renderer.render(scene, from)
       scene.background = gray
-      copy.material = mesh.material
+      copy.material = shown
       const canvas = document.createElement('canvas')
       canvas.width = canvas.height = SIZE
       const ctx = canvas.getContext('2d', { willReadFrequently: true })!
@@ -258,7 +260,8 @@ export async function detectFaceLandmarks(
       const relief = (z(30) - (z(36) + z(45) + z(48) + z(54)) / 4) / span
       if (relief < 0.2 || relief > 0.7 || span < 0.06 * Math.max(size.x, size.y, size.z)) return null
     }
-    if (!steady(points, frame, look, hit)) return null
+    // Orelha comprida e chifre enchem o quadro: na segunda tentativa a conferência recua um pouco.
+    if (!steady(points, shown === flat ? [frame[0], frame[1], 1.3 * frame[2]] : frame, look, hit)) return null
     const paint = painted ? painting(camera) : () => null
     const texel = (p: { x: number; y: number }) => paint(Math.floor(p.x * SIZE), Math.floor(p.y * SIZE))
     const corners = [[33, 133, 159, 145], [362, 263, 386, 374]].map((ids) => ids.map((i) => face![i]) as EyeCorners)
@@ -303,9 +306,17 @@ export async function detectFaceLandmarks(
     // Em boca de desenho o detector de gente às vezes põe os lábios no queixo: aí vale a pintura.
     const lost = !!first && sunk(first, given)
     const wavers = !!first && !firm
-    const cartoon = painted || !first ? drawn(!first || lost || wavers || crooked(first)) : null
+    const paint = painted || !first ? drawn(!first || lost || wavers || crooked(first)) : null
+    const cartoon = paint && !tooLow(paint) ? paint : null
     if (first && !lost && !(cartoon && ((wavers && sure) || missesMouth(first, cartoon)))) return first
     if (cartoon) return cartoon
+    // Pele verde ou olho fundo na sombra (orc): sem luz, só com a pintura, o detector ainda vê gente.
+    if (!first && painted) {
+      copy.material = shown = flat
+      const found = [0.65, 1, 0.4].reduce<FaceLandmarks | null>((got, part) => got ?? attempt(given, [part]), null)
+      copy.material = shown = mesh.material
+      if (found && !sunk(found, given) && (firm || !crooked(found))) return found
+    }
     const tips = [[0, 0, 0], [0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [2, 0, 0]]
     for (const [x, , z] of tips) {
       for (let yaw = 0; yaw < 4; yaw++) {
@@ -389,6 +400,15 @@ export function sameFace(a: FaceLandmarks, b: FaceLandmarks): boolean {
 export function facing(a: ArrayLike<number>, b: ArrayLike<number>, given: THREE.Matrix4): number {
   const [p, q] = [a, b].map((v) => new THREE.Vector3(v[0], v[1], v[2]).applyMatrix4(given))
   return THREE.MathUtils.radToDeg(Math.atan2(q.z - p.z, q.x - p.x))
+}
+
+/**
+ * Boca lida na roupa: num gato de peitoral, a linha escura da armadura. Do meio dos olhos à boca, em distâncias entre
+ * os olhos, os rostos certos do banco vão até 2,19 (olhinhos juntos, boca aberta); os dois erros, 2,51 e 2,68.
+ */
+export function tooLow(face: FaceLandmarks): boolean {
+  const [a, b, up, low] = [face.eyeLeft, face.eyeRight, face.upperLip, face.lowerLip].map((p) => new THREE.Vector3(...p as V3))
+  return up.add(low).multiplyScalar(0.5).distanceTo(a.clone().add(b).multiplyScalar(0.5)) > 2.35 * a.distanceTo(b)
 }
 
 /** Boca bem atrás dos olhos não é do rosto: as certas ficam até 0,08 da distância entre os olhos; no peito de um robô, 0,37. */

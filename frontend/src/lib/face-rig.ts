@@ -1206,7 +1206,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const tall = (l: number[][]) => Math.max(...l.map((p) => p[1])) - Math.min(...l.map((p) => p[1]))
     // O contorno cresceu muito: a íris foi medida num pedaço do olho, e agora ele está inteiro.
     const iris = flat.some((r, k) => tall(r) > 1.25 * tall(rims[k])) ? ownIrises(see, flat) ?? found : found
-    return grown.map((e, k) => ({ ...e, own: { iris: iris[k], look: iris[k].look, paint: ownPaint(see[k], flat[k], iris[k]) } }))
+    return grown.map((e, k) => ({ ...e, own: { iris: iris[k], look: iris[k].look, paint: ownPaint(see[k], flat[k], iris[k], cheek) } }))
   }
 
   /** A pele (Lab) bem abaixo dos dois olhos: a cor mais comum, que um nariz de palhaço de um lado só não muda. */
@@ -1360,11 +1360,25 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     })
     // Se isso acontece num dos olhos, os dois valem pela medida sem o que está bem à frente deles.
     const crowded = views.some(([whole, clear]) => clear && !(whole && clear.height >= 0.85 * whole.height))
+    // Sobrancelha grossa colada ao olho escuro (ilustração): a mancha das duas não é um olho grande. Do meio do olho à
+    // sobrancelha, os olhos de desenho certos sobem até 0,48 do caminho; os dois enganos vistos, 0,75 e 1,27.
+    // E pintura de guerra escura em volta do olho: no desenho o branco (ou o brilho) passa da pele em 5 a 24 de clareza;
+    // na mancha de tinta, o mais claro ficou 7 a 13 abaixo dela.
+    const notAnEye = (eye: PaintedEye, k: number) => {
+      if (!lm.points) return false
+      const [x, y] = marks[k]
+      const brow = lm.points.slice(17 + 5 * k, 22 + 5 * k).map(here).reduce((a, q) => (Math.abs(q[0] - x) < Math.abs(a[0] - x) ? q : a))
+      if (Math.max(...eye.outline.map((p) => p[1])) - y > 0.6 * (brow[1] - y)) return true
+      const ring = eye.outline.map(([a, b]): V3 => [a, b, 0])
+      const light = Array.from({ length: 1681 }, (_, i): [number, number] => [eye.center[0] + ((i % 41) / 20 - 1) * eye.width, eye.center[1] + (Math.floor(i / 41) / 20 - 1) * eye.height])
+        .flatMap((q) => { const c = polygonDistance(ring, ...q) < 0 ? looks[k](...q) : null; return c ? [lab(c)[0]] : [] }).sort((a, b) => a - b)
+      return light[Math.floor(0.95 * light.length)] < lab(eye.skin)[0]
+    }
     const seen = fits.map((e, k) => {
       const [w, h] = box(e)
       const [whole, clear] = views[k]
       const drawn = crowded ? clear ?? whole : whole
-      if (!drawn || (drawn.width <= 1.15 * w && drawn.height <= 1.35 * h)) return null
+      if (!drawn || (drawn.width <= 1.15 * w && drawn.height <= 1.35 * h) || notAnEye(drawn, k)) return null
       paints[k] = keepPaint(looks[k], drawn)
       return drawn
     })
@@ -1464,7 +1478,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
    * Pintura do olho realista para o globo inteiro. O que a pálpebra esconde: a íris se completa com o lado
    * oposto dela mesma, e o resto é o branco do próprio olho.
    */
-  function ownPaint(see: (x: number, y: number) => V3 | null, rim: [number, number][], eye: OwnIris): Paint {
+  function ownPaint(see: (x: number, y: number) => V3 | null, rim: [number, number][], eye: OwnIris, cheek: V3 | null): Paint {
     const o = mid(...rim.map(([x, y]): V3 => [x, y, 0]))
     /** Quanto um ponto está dentro do contorno, em raios da íris. */
     const inner = (x: number, y: number) => -polygonDistance(rim.map(([a, b]): V3 => [a, b, 0]), x, y) / eye.radius
@@ -1477,7 +1491,20 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const ring = (d: number) => { const t = Math.min(11.999, d * 12), k = Math.floor(t); return rings[k].map((q, i) => q + (rings[k + 1][i] - q) * (t - k)) as V3 }
     /** Sem o brilho pintado: o globo já tem o dele, que se move, e os dois juntos apagavam a pupila. */
     const matte = (c: V3, d: number) => { const own = ring(d); const k = smooth((lab(c)[0] - lab(own)[0] - 10) / 12) * smooth((1.05 - d) / 0.15); return c.map((q, i) => q + (own[i] - q) * k) as V3 }
-    return (x, y) => {
+    // Branco tingido da cor da pele é sombra da foto ou pele que escorreu na textura: volta ao neutro. Olho amarelo ou vermelho de criatura fica.
+    const [pale, tint] = [lab(eye.white), cheek ? Math.hypot(cheek[1], cheek[2]) : 0]
+    const skinny = cheek && tint > 8 ? smooth(((pale[1] * cheek[1] + pale[2] * cheek[2]) / tint / tint - 0.2) / 0.3) * smooth((1.2 * tint - Math.hypot(pale[1], pale[2])) / (0.2 * tint)) : 0
+    const light = Math.min(1.35, Math.max(1, 62 / Math.max(1, pale[0])))
+    // A textura perde a pupila miúda: o meio da íris clara escurece até o preto dela.
+    const [core, around] = [lab(ring(0.12))[0], lab(ring(0.65))[0]]
+    const faint = smooth((core / Math.max(1, around) - 0.3) / 0.35)
+    const clear = (c: V3, d: number) => {
+      const [w, p] = [smooth((d - 0.95) / 0.2), 1 - 0.9 * faint * smooth((0.44 - d) / 0.12)]
+      const bright = Math.max(...c) * light
+      return c.map((q, i) => (q + ([1, 0.95, 0.9][i] * bright - q) * 0.85 * skinny * w) * p) as V3
+    }
+    return (x, y) => clear(tone(x, y), Math.hypot(x - eye.look[0], y - eye.look[1]) / eye.radius)
+    function tone(x: number, y: number): V3 {
       const [dx, dy] = [x - eye.look[0], y - eye.look[1]]
       const d = Math.hypot(dx, dy) / eye.radius
       const own = smooth((inner(x, y) - 0.08) / 0.27)
