@@ -299,6 +299,57 @@ export async function saveView(url: string, view: AvatarView, fresh = DEFAULT_RE
   saveRecipe(url, { ...((await loadRecipe(url)) ?? fresh), savedAt: Date.now() })
 }
 
+// ── Versões com nome ──────────────────────────────────────────────────────────
+
+// ponytail: ficam no armazenamento do app (localStorage), não no motor; passar ao motor se precisarem ir a outro PC.
+const VERSIONS_PREFIX = 'gr3d.versions.v1:'
+export interface NamedRecipe { name: string; recipe: AvatarRecipe }
+
+/** Versões guardadas deste modelo, na ordem em que foram salvas. */
+export function listVersions(url: string): NamedRecipe[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(VERSIONS_PREFIX + rigKey(url)) ?? '[]') as unknown
+    if (!Array.isArray(raw)) return []
+    return raw.flatMap((v: { name?: unknown; recipe?: unknown }) => {
+      const recipe = parseRecipe(v?.recipe)
+      return recipe && typeof v.name === 'string' && v.name ? [{ name: v.name.slice(0, 60), recipe }] : []
+    })
+  } catch {
+    return []
+  }
+}
+
+function writeVersions(url: string, all: NamedRecipe[]): boolean {
+  try {
+    localStorage.setItem(VERSIONS_PREFIX + rigKey(url), JSON.stringify(all))
+    return true
+  } catch {
+    return false // armazenamento cheio (imagem de fundo grande em várias versões)
+  }
+}
+
+/** Guarda a configuração atual com um nome (mesmo nome = substitui). `false`: nada a guardar ou sem espaço. */
+export async function keepVersion(url: string, name: string): Promise<boolean> {
+  const recipe = await loadRecipe(url)
+  name = name.trim().slice(0, 60)
+  if (!recipe || !name) return false
+  return writeVersions(url, [...listVersions(url).filter((v) => v.name !== name), { name, recipe: { ...recipe, ...kept.get(rigKey(url)) } }])
+}
+
+export function dropVersion(url: string, name: string): void {
+  writeVersions(url, listVersions(url).filter((v) => v.name !== name))
+}
+
+/** Volta a uma versão: ela passa a ser a receita do modelo (e chega ao OBS). Quem chama recarrega o personagem. */
+export function restoreVersion(url: string, name: string): AvatarRecipe | null {
+  const found = listVersions(url).find((v) => v.name === name)?.recipe
+  if (!found) return null
+  const recipe = { ...found, savedAt: Date.now() }
+  kept.set(rigKey(url), { view: recipe.view, live: recipe.live })
+  saveRecipe(url, recipe)
+  return recipe
+}
+
 /** A receita mais recente entre o navegador e o motor local; null = modelo cru. */
 export async function loadRecipe(url: string): Promise<AvatarRecipe | null> {
   if (!url) return null

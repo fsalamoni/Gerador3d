@@ -20,7 +20,7 @@ import FaceRigPanel from '../components/FaceRigPanel'
 import ModelHeadPanel, { CreatureTint } from '../components/ModelHeadPanel'
 import { useFaceTracking } from '../hooks/useFaceTracking'
 import { subscribeJobs } from '../lib/jobs-store'
-import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, loadRecipe, obsPath, saveView, type AvatarLive, type AvatarView } from '../lib/avatar-recipe'
+import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, restoreVersion, saveView, type AvatarLive, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
 import { upload3DModel } from '../lib/upload-service'
 import { IS_LOCAL } from '../lib/runtime'
 import type { GenerationJob } from '../lib/firestore-types'
@@ -117,6 +117,12 @@ export default function StudioPage() {
 
   // Enquadramento: vale na hora no Studio e vai na receita, para o OBS mostrar igual.
   const modelUrl = source.kind === 'none' ? '' : source.url
+  // Versões salvas com nome: voltar a uma delas troca a receita e recarrega o personagem.
+  const [reload, setReload] = useState(0)
+  const [versions, setVersions] = useState<NamedRecipe[]>([])
+  const [versionName, setVersionName] = useState('')
+  const [versionNote, setVersionNote] = useState('')
+  useEffect(() => { setVersions(listVersions(modelUrl)); setVersionNote('') }, [modelUrl])
   const [view, setView] = useState<AvatarView>(DEFAULT_VIEW)
   const [live, setLive] = useState<AvatarLive>(DEFAULT_LIVE)
   useEffect(() => {
@@ -129,7 +135,7 @@ export default function StudioPage() {
       if (r?.live) setLive(r.live)
     })
     return () => { stale = true }
-  }, [modelUrl])
+  }, [modelUrl, reload])
   const keepAll = (v: AvatarView, l: AvatarLive) =>
     void saveView(modelUrl, v, { ...DEFAULT_RECIPE, hair: modelUrl === MODEL_HEAD }, l).then(() => setEdits((n) => n + 1))
   const frame = (next: AvatarView, keep = false) => {
@@ -205,6 +211,7 @@ export default function StudioPage() {
         <div className="lg:col-span-2">
           <div ref={stage} className={`relative h-[28rem] overflow-hidden rounded-2xl border border-white/10 bg-slate-900 ${rigMode || !modelUrl ? '' : 'cursor-grab touch-none'}`}>
             <AvatarCanvas
+              key={reload}
               ref={avatarRef}
               modelUrl={source.kind === 'none' ? undefined : source.url}
               modelKind={source.kind === 'none' ? undefined : source.kind}
@@ -401,6 +408,51 @@ export default function StudioPage() {
                 }}
               />
               <p className="mt-1 text-[11px] text-slate-500">Vale na hora e fica guardado com o personagem. O OBS mostra igual.</p>
+            </div>
+          )}
+
+          {modelUrl && (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+              <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-500">Versões salvas</p>
+              <form
+                className="flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void keepVersion(modelUrl, versionName).then((done) => {
+                    setVersionNote(done ? `"${versionName.trim()}" salva.` : 'Não deu para salvar: dê um nome e configure o personagem antes (ou falta espaço).')
+                    if (done) setVersionName('')
+                    setVersions(listVersions(modelUrl))
+                  })
+                }}
+              >
+                <input
+                  value={versionName} onChange={(e) => setVersionName(e.target.value)} maxLength={60} placeholder="Nome desta versão" aria-label="Nome desta versão"
+                  className="min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-800 px-2 py-1.5 text-sm text-slate-200 placeholder:text-slate-500"
+                />
+                <button type="submit" disabled={!versionName.trim()} className="rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40">
+                  Salvar
+                </button>
+              </form>
+              {versions.map((v) => (
+                <div key={v.name} className="mt-2 flex items-center gap-2 text-sm text-slate-200">
+                  <span className="min-w-0 flex-1 truncate">{v.name}</span>
+                  <button
+                    type="button" className="text-xs text-brand-200 hover:text-white"
+                    onClick={() => { if (restoreVersion(modelUrl, v.name)) { setReload((n) => n + 1); setEdits((n) => n + 1); setVersionNote(`Usando "${v.name}".`) } }}
+                  >
+                    Usar
+                  </button>
+                  <button
+                    type="button" className="text-xs text-slate-400 hover:text-red-300" aria-label={`Apagar a versão ${v.name}`}
+                    onClick={() => { dropVersion(modelUrl, v.name); setVersions(listVersions(modelUrl)) }}
+                  >
+                    Apagar
+                  </button>
+                </div>
+              ))}
+              <p className="mt-2 text-[11px] text-slate-500" role="status">
+                {versionNote || 'Guarda tudo deste personagem (rosto, cores, olhos, boca, fundo e enquadramento) para voltar depois.'}
+              </p>
             </div>
           )}
 
