@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { parseFaceTemplate } from '../src/lib/face-template'
 import { applyFaceToGlbMorphs } from '../src/lib/avatar-mapping'
+import { blinkAtLevel, FaceStabilizer } from '../src/lib/face-smoothing'
 import templateFile from '../src/assets/ict-face.bin'
 
 const bin = readFileSync(new URL(templateFile, `file:///${__dirname.replace(/\\/g, '/')}/`))
@@ -56,6 +57,34 @@ for (const c of [true, false]) {
   ok('sorriso largo não fecha o olho' + tag, seen(0.224, 0.381, c) < 0.3, seen(0.224, 0.381, c))
 }
 ok('personagem sem a forma de olhar para baixo também fecha todo', closes(0.726, 0.859, ['eyeBlinkLeft']) > 0.94)
+
+// Cabeça erguida olhando a câmera (renders do rosto modelo): graus, [eyeBlink E, D, eyeLookDown] aberto e fechado.
+const lifted: [number, [number, number, number], [number, number, number]][] = [
+  [-20, [0.178, 0.144, 0.109], [0.68, 0.653, 0.802]], [-10, [0.126, 0.072, 0.18], [0.687, 0.654, 0.857]],
+  [0, [0.134, 0.071, 0.295], [0.756, 0.687, 0.862]], [5, [0.18, 0.131, 0.285], [0.68, 0.629, 0.852]],
+  [10, [0.26, 0.22, 0.282], [0.72, 0.707, 0.872]], [15, [0.241, 0.239, 0.459], [0.679, 0.679, 0.878]],
+  [20, [0.297, 0.313, 0.532], [0.69, 0.652, 0.849]], [25, [0.375, 0.388, 0.584], [0.654, 0.589, 0.808]],
+]
+const worst = (fix: boolean, pick: 1 | 2, most: boolean) => lifted.map((row) => {
+  const [l, r, d] = row[pick]
+  const each = [l, r].map((b) => closes(fix ? blinkAtLevel(b, row[0]) : b, d))
+  return most ? Math.max(...each) : Math.min(...each)
+})
+console.log('fechado, antes ', worst(false, 2, false).map((x) => +x.toFixed(2)).join(' '))
+console.log('fechado, depois', worst(true, 2, false).map((x) => +x.toFixed(2)).join(' '))
+console.log('aberto, antes  ', worst(false, 1, true).map((x) => +x.toFixed(2)).join(' '))
+console.log('aberto, depois ', worst(true, 1, true).map((x) => +x.toFixed(2)).join(' '))
+ok('cabeça de -20° a 25°: olho fechado fecha 99% ou mais, nos dois olhos', Math.min(...worst(true, 2, false)) > 0.99, worst(true, 2, false))
+ok('cabeça de -20° a 25°: olho aberto não passa de 35% fechado', Math.max(...worst(true, 1, true)) < 0.35, worst(true, 1, true))
+ok('cabeça reta ou baixa: a leitura não muda', [-20, 0, 3].every((up) => blinkAtLevel(0.4, up) === 0.4))
+{
+  // Pelo estabilizador, com a matriz da cabeça 25° erguida: confere o sinal da inclinação.
+  const stab = new FaceStabilizer()
+  const m = new THREE.Matrix4().makeRotationX((-25 * Math.PI) / 180).toArray()
+  let out = 0
+  for (let t = 0; t < 60; t++) out = stab.process({ blendshapes: { eyeBlinkLeft: 0.654 }, matrix: m }, t * 33).blendshapes.eyeBlinkLeft
+  ok('estabilizador: cabeça 25° erguida, olho fechado lê como fechado', out > 0.66, out)
+}
 
 // Alcance escolhido pelo usuário (receita, `live`): a piscada fecha mais cedo e a boca abre mais.
 function driven(shapes: Record<string, number>, reach: { blink: number; jaw: number; tongue?: number }, name: string): number {
