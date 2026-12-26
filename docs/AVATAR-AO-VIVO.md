@@ -149,6 +149,15 @@ calibração: diante de uma câmera vazia terminava em 30 quadros com o repouso 
 com rosto conta (`tests/olhar.ts`), o botão fica desligado sem rosto e o Estúdio tem "Desfazer
 calibração". A mesa ainda não tem o botão de desfazer.
 
+**Risada lida errado (corrigido na 0.7.49, primeira medida com pessoa real):** quatro fotos do dono na
+câmera, lidas pelo MediaPipe em recortes ampliados. Rindo de olhos abertos: `eyeBlink` 0,52 a 0,58,
+`eyeLookDown` 0,53 a 0,64, sorriso 0,8 a 0,9. Gargalhada de olhos fechados e boca aberta: `eyeBlink` 0,79,
+`eyeLookDown` 0,84, `jawOpen` só 0,20, lábios afastados 0,081 da altura do rosto (no rosto modelo, mandíbula
+inteira = 0,164). Boca em "o": `jawOpen` 0,70, lábios 0,093. Daí `blinkWhileSmiling`, `jawWhileSmiling`
+(`face-smoothing.ts`) e o desconto do olhar que some com o olho fechado (`avatar-mapping.ts`); a distância dos
+lábios vem dos pontos 13/14 e 10/152 em `toFaceFrame`, quatro leituras por quadro, sem alocar. Limites: uma
+pessoa, fotos de 125 px; os números 0,45 e 0,015 pedem conferência com mais gente e com vídeo.
+
 ## Plano, em ordem
 
 **Etapa 1: o que se monta é o que se transmite (M1, M2). Feita, falta validar no PC do Flavio.**

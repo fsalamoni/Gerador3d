@@ -102,7 +102,10 @@ const BLINK_SHUTS = 0.95
  * piscada inteira, fechava o olho sozinha. A piscada fica só com o que o olhar não fechou.
  */
 export function blinkBesidesGaze(blink: number, lookDown: number): number {
-  return Math.max(0, lidShut(blink) - GAZE_SHUTS * clamp01(lookDown)) / BLINK_SHUTS
+  // Com o olho fechado a câmera também lê "olhando para baixo" (0,84 na foto do dono de olhos fechados):
+  // acima da leitura de olho fechado o desconto some, senão sobrava uma fresta.
+  const sure = clamp01((blink - LID_SHUT) / 0.13)
+  return Math.max(0, lidShut(blink) - GAZE_SHUTS * clamp01(lookDown) * (1 - sure)) / BLINK_SHUTS
 }
 
 /**

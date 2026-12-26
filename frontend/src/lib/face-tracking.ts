@@ -21,6 +21,8 @@ export interface FaceFrame {
   blendshapes: Record<string, number>
   /** 4x4 column-major facial transformation matrix, or null if unavailable. */
   matrix: number[] | null
+  /** Distância entre os lábios (por dentro) sobre a altura do rosto, pelos pontos do rosto. */
+  lipGap?: number
 }
 
 export type FaceFrameHandler = (frame: FaceFrame) => void
@@ -78,7 +80,7 @@ export class FaceTracker {
       if (video.readyState >= 2 && video.currentTime !== this.lastVideoTime) {
         this.lastVideoTime = video.currentTime
         const result = this.landmarker.detectForVideo(video, performance.now())
-        onFrame(toFaceFrame(result))
+        onFrame(toFaceFrame(result, video.videoWidth / (video.videoHeight || 1)))
       }
       if (this.clock) this.clock.postMessage(0)
       else next()
@@ -118,7 +120,7 @@ export class FaceTracker {
   }
 }
 
-function toFaceFrame(result: FaceLandmarkerResult): FaceFrame {
+function toFaceFrame(result: FaceLandmarkerResult, aspect = 1): FaceFrame {
   const blendshapes: Record<string, number> = {}
   const categories = result.faceBlendshapes?.[0]?.categories
   if (categories) {
@@ -127,7 +129,11 @@ function toFaceFrame(result: FaceLandmarkerResult): FaceFrame {
     }
   }
   const matrix = result.facialTransformationMatrixes?.[0]?.data
-  return { blendshapes, matrix: matrix ? Array.from(matrix) : null }
+  // Pontos 13 e 14: meio dos lábios por dentro; 10 e 152: alto da testa e queixo. x e y vêm em frações do quadro.
+  const p = result.faceLandmarks?.[0]
+  const far = (i: number, j: number) => Math.hypot((p[i].x - p[j].x) * aspect, p[i].y - p[j].y)
+  const lipGap = p && p.length > 152 ? far(13, 14) / Math.max(1e-6, far(10, 152)) : undefined
+  return { blendshapes, matrix: matrix ? Array.from(matrix) : null, lipGap }
 }
 
 /**

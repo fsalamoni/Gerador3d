@@ -2,6 +2,20 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.49 — 2026-12-26 (risada na câmera: olhos e boca)
+
+Medido nas quatro fotos do dono na câmera (recortes pequenos, uma pessoa só):
+
+- Rindo de olhos abertos, a câmera lê piscada de 0,52 a 0,58 e o personagem fechava os olhos. A parte da
+  piscada que o sorriso explica sai (`blinkWhileSmiling`); o aperto dos olhos segue por `eyeSquint` e bochecha.
+- Na gargalhada a câmera lê a boca quase fechada (`jawOpen` 0,20 com a boca bem aberta). Com sorriso, a
+  abertura vem também da distância entre os lábios, pelos pontos do rosto (`FaceFrame.lipGap`, `jawWhileSmiling`).
+- De olhos fechados a câmera também lê "olhando para baixo" e sobrava uma fresta: acima da leitura de olho
+  fechado esse desconto some (`blinkBesidesGaze`).
+
+Os defeitos de dentes e de malha do mesmo teste (dentes gigantes, dente atravessando o lábio, rasgos na testa)
+não estão nesta versão.
+
 ## 0.7.48 — 2026-12-26 (voltar, cancelar e concluir no painel do rosto; calibração)
 
 - Painel do rosto: rodapé sempre à vista com "Voltar" (sai mantendo o que foi feito; quem veio da biblioteca
