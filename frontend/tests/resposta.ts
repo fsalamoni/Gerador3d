@@ -18,16 +18,16 @@ function noise(amp: number) {
 function run(signal: (t: number) => number, seconds: number, camFps = 30, drawFps = 60, amp = 0.012): [number, number][] {
   const stab = new FaceStabilizer()
   const mesh = new THREE.Mesh()
-  mesh.morphTargetDictionary = { mouthFunnel: 0 }
+  mesh.morphTargetDictionary = { mouthPucker: 0 }
   mesh.morphTargetInfluences = [0]
   const jitter = noise(amp)
-  let frame = { blendshapes: { mouthFunnel: 0 }, matrix: null as number[] | null }
+  let frame = { blendshapes: { mouthPucker: 0 }, matrix: null as number[] | null }
   const out: [number, number][] = []
   let nextCam = 0
   for (let i = 0; i < seconds * drawFps; i++) {
     const t = i / drawFps
     while (nextCam <= t + 1e-9) {
-      frame = stab.process({ blendshapes: { mouthFunnel: Math.min(1, Math.max(0, signal(nextCam) + jitter())) }, matrix: null }, nextCam * 1000)
+      frame = stab.process({ blendshapes: { mouthPucker: Math.min(1, Math.max(0, signal(nextCam) + jitter())) }, matrix: null }, nextCam * 1000)
       nextCam += 1 / camFps
     }
     applyFaceToGlbMorphs(mesh, frame, renderLerp(1 / drawFps))

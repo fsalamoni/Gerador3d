@@ -100,6 +100,29 @@ export function blinkAtLevel(blink: number, up: number, rest = 0.1): number {
 }
 
 /**
+ * Formas da boca que o MediaPipe lê fraco. Medido em renders do rosto modelo com cada forma a 100%
+ * (leitura entre parênteses); o ganho leva a forma inteira perto de 0,9, sem passar de 2 porque é um rosto só.
+ * Sorriso (0,91), bico (0,95) e queixo (0,81) já chegam inteiros e ficam de fora.
+ */
+const WEAK: [string, number][] = [
+  ['mouthFunnel', 2], // 0,18: o "o" da fala
+  ['mouthFrown', 2], // 0,18
+  ['mouthStretch', 1.8], // 0,49
+  ['mouthUpperUp', 1.5], // 0,61
+  ['mouthLowerDown', 2], // 0,01
+  ['mouthShrugUpper', 2], // 0,26
+  ['mouthShrugLower', 1.8], // 0,50
+  ['mouthPress', 2], // 0,08
+  ['mouthRollLower', 2], // 0,14
+  ['mouthRollUpper', 2], // 0,02
+]
+export const READ_GAIN: Record<string, number> = Object.fromEntries(
+  WEAK.flatMap(([n, g]) => (n === 'mouthFunnel' || n.startsWith('mouthShrug') || n.startsWith('mouthRoll') ? [[n, g]] : [[n + 'Left', g], [n + 'Right', g]])),
+)
+/** A bochecha sobe com o sorriso; a câmera nunca a lê (0 com a forma a 100%), e sem ela a risada fica só na boca. */
+export const CHEEK_WITH_SMILE = 0.6
+
+/**
  * Stabilizes a stream of {@link FaceFrame}s: per-channel One-Euro smoothing,
  * neutral-face calibration, and an optional expression gain. Stateful — keep
  * one instance per tracking session.
@@ -219,8 +242,11 @@ export class FaceStabilizer {
         v = (v - base) / Math.max(1e-3, 1 - base)
         v = clamp01(v * this.gain)
       }
+      v *= READ_GAIN[name] ?? 1
       out[name] = clamp01(this.filterFor(name).filter(v, tMs))
     }
+    if ('mouthSmileLeft' in out) out.cheekSquintLeft = Math.max(out.cheekSquintLeft ?? 0, CHEEK_WITH_SMILE * out.mouthSmileLeft)
+    if ('mouthSmileRight' in out) out.cheekSquintRight = Math.max(out.cheekSquintRight ?? 0, CHEEK_WITH_SMILE * out.mouthSmileRight)
     return out
   }
 

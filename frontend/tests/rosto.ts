@@ -684,4 +684,41 @@ for (const deep of [2, 4]) {
   ok('boca pouco inclinada segue valendo', Math.abs(facing(10) - 10) < 0.01, facing(10))
 }
 
+// ── Olho fechado com sorriso ──
+{
+  const face = rig(eyeAt(2.8, 1.1, 0.55), true)
+  const g = face.mesh.geometry
+  const [at, dict] = [g.getAttribute('position'), face.mesh.morphTargetDictionary!]
+  for (const [what, names] of [['só a piscada', []], ['sorriso', ['mouthSmileLeft']], ['bochecha', ['cheekSquintLeft']], ['aperto', ['eyeSquintLeft']], ['tudo', ['mouthSmileLeft', 'cheekSquintLeft', 'eyeSquintLeft']]] as [string, string[]][]) {
+    const e = marks(false).eyeLeft
+    const pos = new Float32Array(at.count * 3)
+    for (let v = 0; v < at.count; v++) for (let c = 0; c < 3; c++) pos[v * 3 + c] = at.getComponent(v, c) + ['eyeBlinkLeft', ...names].reduce((a, n) => a + g.morphAttributes.position[dict[n]].getComponent(v, c), 0)
+    const [up, low] = [true, false].map((top) => {
+      const id = [...g.index!.array].filter((_, i, t) => { const q = t.slice(i - (i % 3), i - (i % 3) + 3); const y = (at.getY(q[0]) + at.getY(q[1]) + at.getY(q[2])) / 3; const near = Math.abs(at.getX(q[0]) - e[0]) < 2.2 && Math.abs(y - e[1]) < 2.5 && at.getZ(q[0]) > 0; return near && (y > e[1]) === top })
+      return front(new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)).setIndex(id)), '')
+    })
+    // De cima para baixo a pele visível troca uma vez só, da pálpebra de cima para a de baixo.
+    let torn = 0
+    for (let x = -1; x <= 1; x += 0.1) {
+      let passed = false
+      for (let y = 1; y > -1.6; y -= 0.02) {
+        const [u, l] = [up(e[0] + x, e[1] + y), low(e[0] + x, e[1] + y)]
+        if (l > u) passed = true; else if (passed && u > l) torn++
+      }
+    }
+    ok(`olho fechado com ${what}: a pálpebra de cima não atravessa a de baixo`, torn === 0, torn)
+  }
+}
+
+// Reflexo do olho de desenho: no meio do globo a superfície é redonda; achatada, a luz virava névoa.
+{
+  const e = marks(false).eyeLeft
+  const spots = ridge.parts.filter((m) => /_Left_(iris|painted)$/.test(m.name)).flatMap((m) => {
+    const [q, n] = ['position', 'normal'].map((k) => m.geometry.getAttribute(k))
+    return Array.from({ length: q.count }, (_, v) => ({ x: q.getX(v) - e[0], y: q.getY(v) - e[1], z: q.getZ(v), n: n.getX(v) })).filter((s) => s.z > 0 && Math.abs(s.y) < 0.3 && Math.abs(Math.abs(s.x) - 0.8) < 0.2)
+  })
+  const side = (k: number) => { const l = spots.filter((s) => s.x * k > 0); return l.reduce((a, s) => a + s.n, 0) / l.length }
+  ok('desenho: o meio do globo é redondo', side(1) - side(-1) > 0.25, side(1) - side(-1))
+}
+
 if (failed) process.exit(1)
