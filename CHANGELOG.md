@@ -2,6 +2,23 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.51 — 2026-12-26 (olhos dos personagens gerados: piscada sem remendo)
+
+Achado ao gerar doze personagens do dono (humanos realistas, ilustrações, anões, orc, hobgoblin, gatos, lagarto):
+
+- Piscada com remendo de pele em volta do olho, em quatro deles: sobrancelha grossa colada ao olho e pintura
+  de guerra escura eram tomadas por "olho grande de desenho". Agora não são (`notAnEye` em `face-rig.ts`).
+- Branco do olho tingido da cor da pele volta ao neutro, e a pupila que a textura perdeu volta. Olho amarelo
+  ou vermelho de criatura fica como está (`ownPaint`).
+- Réptil: o anel escuro em volta do olho não vira pálpebra cobrindo meia cara (`muzzle-rig.ts`).
+- Detecção do rosto: segunda tentativa só com a pintura, sem luz, para pele verde e olho fundo na sombra
+  (orc); boca lida na roupa é descartada (`tooLow`). A segunda tentativa não tem teste automático.
+- Brilho do olho sem cor: a superfície por baixo do verniz reflete 0,15 em vez de 1; o olho escuro perdia a
+  cor numa névoa cinza (`applyEyeShine`).
+- Aviso do Estúdio para rosto parado diz que os pontos podem precisar ser marcados de novo.
+
+As receitas já salvas valem: basta atualizar o app.
+
 ## 0.7.50 — 2026-12-26 (dentes, boca aberta e moldura do olho no riso)
 
 Os defeitos de montagem do teste do dono com a câmera, reproduzidos no personagem dele pelo caminho do Estúdio:

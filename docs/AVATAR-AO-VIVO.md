@@ -168,6 +168,14 @@ conta escalar por canal, sem alocar. **Em aberto:** rasgos na testa quando os po
 da sobrancelha (o painel monta com o que recebe; falta saber se o detector falha no PC do dono); o palpite de
 `estimateFaceLandmarks` nesse personagem põe o olho 0,09 e a boca 0,10 acima do lugar.
 
+**Doze personagens do dono, da imagem ao busto (2026-12-26, 0.7.50 e 0.7.51):** da imagem ao 3D, 78 a
+139 s cada na placa dele. Oito montaram bem na 0.7.50; quatro piscavam com remendo de pele (corrigido na
+0.7.51, medido em 20 personagens e 160 fotos: muda só dentro do olho, no máximo 0,44% da imagem). **Em
+aberto:** imagem escura estraga cor e rosto e o app ainda não clareia sozinho; o recorte de fundo perde ombro
+escuro; gato preto e lagarto de três quartos não são achados pelo detector (pontos à mão); o detector falhou
+1 vez em 4 no hobgoblin com duas detecções ao mesmo tempo; um olho do meio-orc fecha menos que o outro; olhos
+do hobgoblin saem escuros em vez de laranja. Nada disso foi visto ainda com a câmera real.
+
 ## Plano, em ordem
 
 **Etapa 1: o que se monta é o que se transmite (M1, M2). Feita, falta validar no PC do Flavio.**

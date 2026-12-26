@@ -11,7 +11,7 @@ import { buttonEye, goggleEye, ownIrises, paintedEye, paleSkin } from '../src/li
 import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
 import { computeFaceFrame, restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
-import { crooked, facing, missesMouth, sameFace, sunk } from '../src/lib/face-landmark-detect'
+import { crooked, facing, missesMouth, sameFace, sunk, tooLow } from '../src/lib/face-landmark-detect'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
 import { beastFace, behindBeak, mouthEnd, openBeak, paintedFace, underMoustache } from '../src/lib/painted-face'
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
@@ -812,6 +812,53 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   let far = 0
   for (let i = 0; i < at.count; i++) if (d.getX(i) || d.getY(i) || d.getZ(i)) far = Math.max(far, Math.hypot(...c.map((q, k) => at.getComponent(i, k) + d.getComponent(i, k) - q)))
   ok('focinho: a pálpebra vai para o olho espelhado, e não para a sobrancelha', far > 0 && far < 1.4 * r, far)
+}
+
+// ── Pintura que parece olho grande e não é, e o olho da foto limpo da pele ──
+{
+  const drawnAs = (paint: (x: number, y: number) => Rgb) => rig(paint, true).parts.some((m) => /lids/.test(m.name))
+  const [eye, brow] = [marks(true).eyeLeft, onHead(ref(19))]
+  const rise = brow[1] - eye[1]
+  const toon = eyeAt(4.2, 3.6, 1.2)
+  ok('olho de desenho no lugar certo continua de desenho', drawnAs(toon))
+  ok('mancha que sobe até a sobrancelha não é o olho', !drawnAs((x, y) => toon(x, y - (0.8 * rise - 1.8))), rise)
+  // Pintura de guerra: a mancha escura em volta da íris, sem branco nenhum.
+  ok('mancha de tinta mais escura que a pele não é o olho', !drawnAs((x, y) => { const q = toon(x, y); return q[0] === 245 ? [120, 60, 70] : q }))
+  // Branco que a textura tingiu de pele, e a pupila perdida.
+  const own = (white: Rgb) => {
+    const face = rig((x, y) => { const d = Math.hypot(x, y); return d < 0.55 && Math.abs(y) < 0.55 ? [92, 70, 52] : (x / 1.4) ** 2 + (y / 0.55) ** 2 < 1 ? white : [190, 130, 100] }, true)
+    const m = face.parts.find((o) => o.name.endsWith('Left_painted'))
+    if (!m) return null
+    const [q, tone, base] = [m.geometry.getAttribute('position'), m.geometry.getAttribute('color'), (m.material as THREE.MeshStandardMaterial).color]
+    const at = (r: number) => { let best = 0; const off = (v: number) => Math.hypot(q.getX(v) - eye[0] - r, q.getY(v) - eye[1]) + (q.getZ(v) < 0 ? 99 : 0); for (let v = 1; v < q.count; v++) if (off(v) < off(best)) best = v; const c = new THREE.Color(tone.getX(best) * base.r, tone.getY(best) * base.g, tone.getZ(best) * base.b).convertLinearToSRGB(); return [c.r, c.g, c.b].map((x) => Math.round(x * 255)) }
+    return at(0.95)
+  }
+  const tinted = own([222, 176, 150])
+  ok('branco tingido de pele volta ao neutro', !!tinted && tinted[0] - tinted[2] < 45, tinted)
+  const yellow = own([205, 185, 100])
+  ok('olho amarelo de criatura continua amarelo', !!yellow && yellow[0] - yellow[2] > 95, yellow)
+  const low = (mouth: number) => tooLow({ eyeLeft: [-1, 0, 0], eyeRight: [1, 0, 0], upperLip: [0, -mouth + 0.1, 0], lowerLip: [0, -mouth - 0.1, 0] } as unknown as FaceLandmarks)
+  ok('boca lida na roupa não vale; a de rosto comprido, sim', low(5.1) && !low(4.4))
+}
+
+// ── Réptil: o anel escuro em volta do olho não é olho, e a pálpebra não cobre meia cara ──
+{
+  const [c, r] = [[0.42, 0.34, 0.2], 0.13]
+  const head = new THREE.SphereGeometry(1, 240, 180).scale(0.6, 0.5, 1.5)
+  const ring = 0.3
+  const tint = (g: THREE.BufferGeometry, dark: (x: number, y: number, z: number) => boolean) => {
+    const q = g.getAttribute('position')
+    g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => (dark(q.getX(i), q.getY(i), q.getZ(i)) ? [0.01, 0.01, 0.02] : [0.3, 0.35, 0.1])).flat(), 3))
+    return g
+  }
+  const ball = (s: number) => tint(new THREE.SphereGeometry(r, 40, 30).translate(c[0] * s, c[1], c[2]), () => true)
+  const geo = mergeGeometries([tint(head, (x, y, z) => Math.hypot(Math.abs(x) - c[0], y - c[1], z - c[2]) < ring), ball(-1), ball(1)])!
+  const m = { eyeLeft: [-0.51, 0.43, 0.2], eyeRight: [0.51, 0.43, 0.2], mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
+  const { lids } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ vertexColors: true }), 'm', 'l')
+  const q = lids!.geometry.getAttribute('position')
+  let far = 0
+  for (let i = 0; i < q.count; i++) far = Math.max(far, Math.hypot(Math.abs(q.getX(i)) - c[0], q.getY(i) - c[1], q.getZ(i) - c[2]))
+  ok('focinho: anel escuro em volta do olho não vira pálpebra', far < 1.7 * r, far / r)
 }
 
 // ── Boca larga (macaco): cantos na lateral de um focinho, com vinco e queixo que recua ──
