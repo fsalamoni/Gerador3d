@@ -1248,7 +1248,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       return [paintedEye(seeColor, [mx, my], human), paintedEye((x, y) => (map.at(x, y) > near ? null : seeColor(x, y)), [mx, my], human)]
     })
     // Se isso acontece num dos olhos, os dois valem pela medida sem o que está bem à frente deles.
-    const crowded = views.some(([whole, clear]) => clear && !(whole && clear.height >= 0.75 * whole.height))
+    const crowded = views.some(([whole, clear]) => clear && !(whole && clear.height >= 0.85 * whole.height))
     const seen = fits.map((e, k) => {
       const [w, h] = box(e)
       const [whole, clear] = views[k]
@@ -1320,7 +1320,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         side: e.side, rim, closed, radius,
         center: [s.center[0], s.center[1], old[2] - radius * 0.8],
         stretch: e.stretch,
-        drawn: { human: e, lid, paint: paints[k], ...lidPaint(looks[k], s, lid), look: s.look, skin: s.skin, iris: s.iris && { color: s.iris.color, radius: (cap * radii.reduce((a, b) => a + b, 0)) / radii.length } },
+        drawn: { human: e, lid, paint: paints[k], ...lidPaint(looks[k], s, lid, pair[1 - k].skin), look: s.look, iris: s.iris && { color: s.iris.color, radius: (cap * radii.reduce((a, b) => a + b, 0)) / radii.length } },
       }
     })
   }
@@ -1329,19 +1329,24 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
    * Cores da pálpebra fabricada: a pele logo além de cada ponto da borda (rubor, sombra do
    * rosto), sem cabelo nem sobrancelha, e a do traço dos cílios pintado em volta do olho.
    */
-  function lidPaint(see: (x: number, y: number) => V3 | null, eye: PaintedEye, ring: V3[]): { around: V3[]; lash: V3 } {
-    const base = lab(eye.skin)
+  function lidPaint(see: (x: number, y: number) => V3 | null, eye: PaintedEye, ring: V3[], other: V3): { around: V3[]; lash: V3; skin: V3 } {
     const from = (p: V3, t: number) => see(eye.center[0] + (p[0] - eye.center[0]) * t, eye.center[1] + (p[1] - eye.center[1]) * t)
+    // Brilho forte de um lado do rosto passa por pele: vale, das peles lidas nos dois olhos, a que mais aparece por cima deste, de onde a pálpebra desce.
+    const near = ring.filter((p) => p[1] > eye.center[1]).flatMap((p) => [1.08, 1.2, 1.32].flatMap((t) => { const c = from(p, t); return c ? [lab(c)] : [] }))
+    const [mine, theirs] = [lab(eye.skin), lab(other)]
+    const votes = near.reduce((s, n) => { const [a, b] = [gapOf(n, mine), gapOf(n, theirs)]; return Math.min(a, b) < 22 ? s + Math.sign(b - a) : s }, 0)
+    const skin = votes < 0 ? other : eye.skin
+    const base = lab(skin)
     let around = ring.map((p): V3 => {
       const near = [1.02, 1.08, 1.14, 1.2, 1.26, 1.32].flatMap((t) => { const c = from(p, t); return c && gapOf(lab(c), base) < 22 ? [c] : [] })
-      return near.length < 2 ? eye.skin : [0, 1, 2].map((c) => near.map((q) => q[c]).sort((a, b) => a - b)[near.length >> 1]) as V3
+      return near.length < 2 ? skin : [0, 1, 2].map((c) => near.map((q) => q[c]).sort((a, b) => a - b)[near.length >> 1]) as V3
     })
     const n = ring.length
     for (let pass = 0; pass < 10; pass++) around = around.map((_, i) => [0, 1, 2].map((c) => (around[(i + n - 1) % n][c] + 2 * around[i][c] + around[(i + 1) % n][c]) / 4) as V3)
     const dark = ring.filter((p) => p[1] > eye.center[1]).flatMap((p) => [0.8, 0.84, 0.88, 0.92, 0.96].flatMap((t) => { const c = from(p, t); return c ? [c] : [] }))
       .sort((a, b) => lab(a)[0] - lab(b)[0])
     const line = dark[Math.floor(0.2 * dark.length)]
-    return { around, lash: line && lab(line)[0] < base[0] - 25 ? line : eye.skin.map((c) => c * 0.35) as V3 }
+    return { around, skin, lash: line && lab(line)[0] < base[0] - 25 ? line : skin.map((c) => c * 0.35) as V3 }
   }
 
   /**
@@ -2290,8 +2295,22 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const p = spots.get(i)!
       if (tuck.has(i) && p[2] < gumMap.at(p[0], p[1])) tuck.set(i, tuck.get(i)! + 0.08)
     }
+    // Aberta, a arcada de baixo desce inteira, e a pele de um queixo fino ou preso ao pescoço desce menos: a gengiva
+    // saía por baixo dele. Dente e gengiva que ficariam para fora não são criados: é o fundo, que de frente não se vê.
+    const opened = P.slice(0, n0 * 3).map((x, i) => x + moves.get('jawOpen')![i])
+    // A primeira pele virada para baixo, abaixo dos lábios e atrás deles: é a de fora do queixo, não o tronco.
+    const chin = skinTri.filter((_, i) => {
+      const [a, b, c] = [0, 1, 2].map((k) => skinTri[i - (i % 3) + k] * 3)
+      const up = (opened[b + 2] - opened[a + 2]) * (opened[c] - opened[a]) - (opened[b] - opened[a]) * (opened[c + 2] - opened[a + 2])
+      return (mirrored ? up > 0 : up < 0) && [a, b, c].every((v) => opened[v + 1] < along(seam, opened[v])[1] - 0.4 && opened[v + 2] < front - 1)
+    })
+    const under = new DepthMap(Float32Array.from({ length: n0 * 3 }, (_, i) => opened[i - (i % 3) + [0, 2, 1][i % 3]]), chin, -5, front - 10, 101, 96, 0.1)
+    const lows = [...verts.get('gums')!, ...verts.get('teeth')!].filter((i) => jawAt.has(i))
+    const outside = lows.filter((i) => { const [p, fall] = [spots.get(i)!, jawAt.get(i)!]; return under.at(p[0] + fall[0], squeeze(p[2] - back) + fall[2]) > p[1] + fall[1] - 0.1 })
+    const out = new Set<number>(outside.length > 0.1 * lows.length ? outside : [])
+    for (const tooth of out.size ? islands(tpl.parts.teeth) : []) if (tooth.some((i) => out.has(i))) for (const i of tooth) out.add(i)
     const color = { inner: 0x6e2c32, gums: o.gumColor ?? 0xb4585c, tongue: o.tongueColor ?? 0xe07a7e, teeth: wish.color ?? o.teethColor ?? 0xf3eee4 }
-    const rough = { inner: 0.75, gums: 0.4, tongue: 0.55, teeth: 0.25 }
+    const rough = { inner: 0.75, gums: 0.4, tongue: 0.55, teeth: 0.4 }
     // Queixo curto demais para o interior: alguma parte dele fica na frente da pele que se vê ali (o pescoço) ou no vazio.
     const short = verts.get('inner')!.some((i) => {
       const [x, y, z] = spots.get(i)!
@@ -2354,7 +2373,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const wide = Math.max(...pos.map((x, i) => (i % 3 ? 0 : Math.abs(x - (xL + xR) / 2))), 1e-3)
       const dark = (k: number) => {
         const t = clamp01((front - pos[k * 3 + 2] - 0.8 - (part === 'inner' ? 0 : back)) / (broad ? 9 : 4.5))
-        const tone = (1 - t) ** (part === 'inner' ? 3 : 2) * 0.95 + 0.05
+        // O brilho não escurece com a cor: dente quase preto e brilhando parecia metal amassado.
+        const least = part === 'teeth' ? 0.3 : 0.05
+        const tone = (1 - t) ** (part === 'inner' ? 3 : 2) * (1 - least) + least
         // Sulco no meio e beira escura: lisa e da cor da gengiva, a língua sumia no fundo da boca.
         if (part === 'tongue') {
           const u = Math.abs(pos[k * 3] - (xL + xR) / 2) / wide
@@ -2368,6 +2389,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         const high = (k: number) => pos[k * 3 + 1] > along(seam, pos[k * 3])[1] + 1.2 && pos[k * 3 + 2] > front - 2.5
         tri = tri.filter((_, i) => { const t = i - (i % 3); return !(high(tri[t]) && high(tri[t + 1]) && high(tri[t + 2])) })
       }
+      if (out.size && part !== 'inner' && !made) tri = tri.filter((_, i) => { const t = i - (i % 3); return ![0, 1, 2].some((k) => out.has(ids[tri[t + k]])) })
       if (part === 'teeth') {
         // A raiz dos dentes de cima fica dentro da gengiva; a ponta dela furava a pele com o lábio erguido.
         const deepRoot = (k: number) => !below.has(ids[k]) && pos[k * 3 + 1] > along(seam, pos[k * 3])[1] + Math.max(1.3, tall * M[1])

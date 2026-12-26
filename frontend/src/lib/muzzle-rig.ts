@@ -318,15 +318,16 @@ export function buildMuzzleRig(
   }
 
   // ── Olhos: o globo já está esculpido; acha-se a esfera dele e a abertura das pálpebras ──
-  interface Eye { name: 'Left' | 'Right'; c: V3; R: number; n: V3; a: V3; b: V3; top: number; bottom: number; az: [number, number]; paint?: Paint }
+  interface Eye { name: 'Left' | 'Right'; score: number; c: V3; R: number; n: V3; a: V3; b: V3; top: number; bottom: number; az: [number, number]; paint?: Paint }
   /** Olho pintado que sai da esfera: contorno da pintura e altura da pele, em ângulos vistos do centro do globo. */
   interface Paint { c: V3; R: number; n: V3; a: V3; b: V3; color: THREE.Color; az: [number, number]; edge: (az: number) => [number, number]; skin: (az: number, el: number) => number }
   const eyes: Eye[] = []
   const around: number[] = []
   const eyeSpan = Math.hypot(...eyePoints[0].map((q, k) => q - eyePoints[1][k])) / W
   /** Acha o globo de um olho. `twin` = raio do outro olho, já achado: com essa pista procura mais longe e aceita menos. */
-  const findEye = (e: 0 | 1, name: Eye['name'], twin?: number): Eye | undefined => {
-    let E = toFace(...eyePoints[e])
+  const findEye = (e: 0 | 1, name: Eye['name'], twin?: number, like?: Eye): Eye | undefined => {
+    // `like`: o outro olho, já espelhado para este lado.
+    let E: V3 = like ? [0, 1, 2].map((k) => like.c[k] + like.R * like.n[k]) as V3 : toFace(...eyePoints[e])
     const near: number[] = []
     for (let i = 0; i < n; i++) if (Math.hypot(P[i * 3] - E[0], P[i * 3 + 1] - E[1], P[i * 3 + 2] - E[2]) < 0.3 * eyeSpan) near.push(i)
     // Amostras da superfície em volta do clique (pontos dentro dos triângulos: o globo é liso e
@@ -362,6 +363,7 @@ export function buildMuzzleRig(
       if (!(Math.hypot(...nE) > 0)) return null
       let nn = nrm(nE)
       if (m.mirrored) nn = [-nn[0], -nn[1], -nn[2]]
+      if (like && !facing(nn, like.n)) return null
       // O centro fica atrás do clique, na direção da normal; falta só o raio: o que deixa mais
       // superfície em volta do clique em cima da esfera.
       const tried: [number, number][] = []
@@ -384,7 +386,7 @@ export function buildMuzzleRig(
       // Marca na borda do olho (à mão ou automática): o globo está ali perto. Mais exigente, porque é palpite.
       const close: V3[] = []
       const tries = twin ? 150 : 60
-      for (let q = 0; q < pts.length; q += 4) if (Math.hypot(pts[q] - E[0], pts[q + 1] - E[1], pts[q + 2] - E[2]) < (twin ? 0.25 : 0.14) * eyeSpan) close.push([pts[q], pts[q + 1], pts[q + 2]])
+      for (let q = 0; q < pts.length; q += 4) if (Math.hypot(pts[q] - E[0], pts[q + 1] - E[1], pts[q + 2] - E[2]) < (like ? 0.6 * like.R : (twin ? 0.25 : 0.14) * eyeSpan)) close.push([pts[q], pts[q + 1], pts[q + 2]])
       const best = Array.from({ length: Math.min(tries, close.length) }, (_, k) => globe(close[Math.floor((k * close.length) / Math.min(tries, close.length))]))
         .reduce((x, y) => (y && y.score > (x?.score ?? (twin ? 0.5 : 0.75)) ? y : x), null)
       if (!best) return undefined
@@ -422,7 +424,7 @@ export function buildMuzzleRig(
       const off = Math.acos(Math.max(-1, Math.min(1, (d[0] * nn[0] + d[1] * nn[1] + d[2] * nn[2]) / len))) - half
       if (Math.abs(len / R - 1) > 0.12 && len > 0.7 * R && len < 2.2 * R && off > 0.05 && off < 0.6 && d[0] * b[0] + d[1] * b[1] + d[2] * b[2] < 0 && i < source.getAttribute('position').count) around.push(i)
     }
-    return { name, c, R, n: nn, a, b, top, bottom, az: [at(azs, 0.03), at(azs, 0.97)] }
+    return { name, score, c, R, n: nn, a, b, top, bottom, az: [at(azs, 0.03), at(azs, 0.97)] }
   }
   /**
    * Olho pintado numa pele que não é esfera (águia): a casca redonda afundava na pele e deixava um canto do olho
@@ -560,14 +562,23 @@ export function buildMuzzleRig(
         const [x, y] = [az, el].map((q) => Math.max(0, Math.min(SIDE - 1.001, q / STEP + HALF)))
         const k = Math.floor(y) * SIDE + Math.floor(x)
         const [f, g] = [x % 1, y % 1]
-        const at = (i: number) => skinFar[i] || eye.R
+        const at = (i: number) => Math.min(skinFar[i] || eye.R, 1.2 * eye.R)
         return (at(k) * (1 - f) + at(k + 1) * f) * (1 - g) + (at(k + SIDE) * (1 - f) + at(k + SIDE + 1) * f) * g
       },
     }
   }
+  const facing = (p: V3, q: V3) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2] > 0.85
   let [eyeL, eyeR] = [findEye(0, 'Left'), findEye(1, 'Right')]
   if (eyeL && !eyeR) eyeR = findEye(1, 'Right', eyeL.R)
   if (eyeR && !eyeL) eyeL = findEye(0, 'Left', eyeR.R)
+  // Um olho confere o outro: virados para lados diferentes, um deles assentou na sobrancelha. O de encaixe pior
+  // é procurado de novo no lugar espelhado do melhor; sem nada redondo ali, vale o próprio espelhado.
+  const flip = (eye: Eye): Eye => ({ ...eye, c: [-eye.c[0], eye.c[1], eye.c[2]], n: [-eye.n[0], eye.n[1], eye.n[2]],
+    a: [eye.a[0], 0, -eye.a[2]], b: [-eye.b[0], eye.b[1], eye.b[2]], az: [-eye.az[1], -eye.az[0]], name: eye.name === 'Left' ? 'Right' : 'Left' })
+  if (eyeL && eyeR && !facing(flip(eyeL).n, eyeR.n)) {
+    if (eyeL.score < eyeR.score) eyeL = findEye(0, 'Left', eyeR.R, flip(eyeR)) ?? flip(eyeR)
+    else eyeR = findEye(1, 'Right', eyeL.R, flip(eyeL)) ?? flip(eyeL)
+  }
   for (const eye of [eyeL, eyeR]) if (eye) eyes.push(eye)
   if (opts.eyes) for (const eye of eyes) eye.paint = paintOf(eye)
   // Sobrancelha: a pele acima do olho sobe ou desce (deformação, complemento das pálpebras).

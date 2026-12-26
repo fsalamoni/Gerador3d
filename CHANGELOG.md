@@ -2,6 +2,18 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.42 — 2026-12-26 (dentes do fundo, queixo fino, pálpebra)
+
+- Dente do fundo: era quase preto e brilhante, parecia metal. Escurece até 0,3 e brilha menos.
+- Queixo fino ou preso ao pescoço: dente e gengiva de baixo que sairiam pela pele do queixo com a boca aberta não
+  são criados.
+- Cor da pálpebra: brilho forte de um lado do rosto era lido como pele e a pálpebra saía clara demais.
+- Focinho: quando a marca de um olho assenta na sobrancelha, o olho é refeito no lugar espelhado do outro. A
+  pálpebra pintada não passa de 1,2 raio do globo.
+- Olho de desenho: a sobrancelha não entra mais no contorno do olho (limite de 0,75 para 0,85 da altura).
+- Limites: os limites 0,85 e 1,2 não têm teste próprio. Imagem com a boca já aberta: a boca não fecha. Dragão de
+  perfil pede os cliques. Fala e risada foram medidas com sinal simulado, sem câmera.
+
 ## 0.7.41 — 2026-12-26 (olho de desenho fecha inteiro)
 
 - Olho de desenho bem maior que o contorno dos pontos (gnomo, palhaço, monstro, policial): sobrava íris e branco
