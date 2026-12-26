@@ -36,6 +36,13 @@ check("receita sem job -> 404", client.put("/api/local/jobs/nope/recipe", json={
 check("receita com imagem de fundo cabe", client.put(ru, json={"x": "a" * 900_000}).status_code == 200)
 check("receita gigante -> 413", client.put(ru, json={"x": "a" * 1_600_000}).status_code == 413)
 
+# nome dado na biblioteca
+nu = f"/api/local/jobs/{job['id']}/name"
+check("renomeia", client.put(nu, json={"name": "  Orc do pântano  "}).status_code == 200
+      and client.get(f"/api/local/jobs/{job['id']}").json()["name"] == "Orc do pântano")
+check("nome vazio -> 422", client.put(nu, json={"name": "  "}).status_code == 422)
+check("nome sem job -> 404", client.put("/api/local/jobs/nope/name", json={"name": "x"}).status_code == 404)
+
 # porta fixa: outro site não fala com o motor
 check("origem do app aceita", client.get(ru, headers={"origin": "http://127.0.0.1:8765"}).status_code == 200)
 check("outra origem barrada", client.post("/api/local/upload", headers={"origin": "https://exemplo.com"},

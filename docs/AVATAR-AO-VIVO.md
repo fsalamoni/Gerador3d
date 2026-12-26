@@ -136,6 +136,14 @@ mas pôr a língua para fora exige outra detecção. Em VRM
 de terceiros só cerca de 13 expressões são dirigidas, a não ser que os morphs da malha
 tenham os nomes ARKit exatos.
 
+**Câmera errada (corrigido na 0.7.47):** `startWebcam` pedia só `facingMode: 'user'`, e num PC com
+câmeras virtuais (OBS, OBSBOT, Animaze) o sistema entregou a tela de espera de uma delas; o Estúdio
+dizia "Rastreando seu rosto" sem rosto algum. Agora há seletor de câmera (guardado em `localStorage`,
+por navegador), sem escolha feita uma câmera de nome "virtual" cede a vez a uma física (vale também
+no `/obs` e na mesa), e o Estúdio avisa quando passa 1,5 s sem rosto (`faceSeen`, mudança de estado
+só na transição, nada por quadro). Limites: o seletor só existe no Estúdio; a troca automática foi
+conferida só por leitura, não num PC com as duas câmeras.
+
 ## Plano, em ordem
 
 **Etapa 1: o que se monta é o que se transmite (M1, M2). Feita, falta validar no PC do Flavio.**

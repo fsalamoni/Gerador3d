@@ -1294,6 +1294,16 @@ def create_app(data_dir: Path) -> FastAPI:
         tmp.replace(f)  # troca atômica: o OBS nunca lê pela metade
         return {"ok": True}
 
+    # Nome dado pelo usuário na biblioteca (o texto do pedido fica como estava).
+    @app.put("/api/local/jobs/{jid}/name")
+    def job_rename(jid: str, body: dict = Body(...)):
+        name = str(body.get("name") or "").strip()[:80]
+        if not name:
+            raise HTTPException(422, "nome vazio")
+        if not store.update(jid, name=name):
+            raise HTTPException(404, "Job not found")
+        return {"ok": True}
+
     @app.delete("/api/local/jobs/{jid}")
     def job_delete(jid: str):
         store.delete(jid)

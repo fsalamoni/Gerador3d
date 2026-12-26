@@ -18,7 +18,7 @@ import {
 } from 'firebase/firestore'
 import { IS_FIREBASE, db } from './firebase'
 import { IS_LOCAL } from './runtime'
-import { localListJobs, localGetJob, localDeleteJob } from './local-api'
+import { localListJobs, localGetJob, localDeleteJob, localRenameJob } from './local-api'
 import { getCurrentUserId } from './firestore-service'
 import type { GenerationJob } from './firestore-types'
 
@@ -83,6 +83,20 @@ export async function updateJob(
   const jobs = readDemoJobs(resolved)
   const next = jobs.map((j) => (j.id === jobId ? { ...j, ...patch } : j))
   writeDemoJobs(resolved, next)
+}
+
+/** O nome que as listas mostram: o dado pelo usuário, senão o texto do pedido. */
+export function jobName(job: GenerationJob): string {
+  // Arquivo enviado chega como "Upload: nome.glb": o prefixo e a extensão só ocupam a linha.
+  return job.name || (typeof job.params?.prompt === 'string' ? job.params.prompt.replace(/^Upload: /, '').replace(/\.(glb|gltf|vrm)$/i, '') : '')
+}
+
+/** Dá um nome ao modelo. No desktop é o motor quem guarda. */
+export async function renameJob(jobId: string, name: string): Promise<void> {
+  const clean = name.trim().slice(0, 80)
+  if (!clean) return
+  if (IS_LOCAL) return localRenameJob(jobId, clean)
+  return updateJob(jobId, { name: clean })
 }
 
 /** Delete a job document. */

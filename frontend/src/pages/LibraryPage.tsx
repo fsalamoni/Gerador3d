@@ -3,9 +3,9 @@
  */
 import { useEffect, useState, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Download, Sparkles, Video, Bone, UploadCloud, Trash2 } from 'lucide-react'
+import { Download, Sparkles, Video, UploadCloud, Trash2, Pencil, SlidersHorizontal } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { subscribeJobs, deleteJob } from '../lib/jobs-store'
+import { subscribeJobs, deleteJob, jobName, renameJob } from '../lib/jobs-store'
 import { useJobPolling } from '../lib/job-poller'
 import type { GenerationJob } from '../lib/firestore-types'
 import ModelViewer from '../components/ModelViewer'
@@ -24,6 +24,14 @@ export default function LibraryPage() {
   const navigate = useNavigate()
   const [jobs, setJobs] = useState<GenerationJob[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // Renomear no próprio card: qual está aberto e o texto digitado.
+  const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null)
+  const saveName = (id: string, text: string) => {
+    setRenaming(null)
+    if (!text.trim()) return
+    setJobs((list) => list.map((j) => (j.id === id ? { ...j, name: text.trim().slice(0, 80) } : j)))
+    void renameJob(id, text).catch(() => alert('Não consegui salvar o nome.'))
+  }
 
   useEffect(() => subscribeJobs(setJobs), [])
 
@@ -53,9 +61,9 @@ export default function LibraryPage() {
   // works for ANY topology (humans and creatures), unlike the old human-template
   // transfer, and lets the user verify/test the result live.
   const handleRigging = (job: GenerationJob) => {
-    const url = job.outputs?.glbUrl
+    const url = job.outputs?.vrmUrl || job.outputs?.glbUrl
     if (!url) return
-    const kind = url.toLowerCase().endsWith('.vrm') ? 'vrm' : 'glb'
+    const kind = job.outputs?.vrmUrl || url.toLowerCase().endsWith('.vrm') ? 'vrm' : 'glb'
     navigate(`/app/studio?model=${encodeURIComponent(url)}&kind=${kind}&rig=1`)
   }
 
@@ -165,10 +173,19 @@ export default function LibraryPage() {
                 </span>
                 <span>{job.providerId}</span>
               </div>
-              {typeof job.params?.prompt === 'string' && job.params.prompt && (
-                <p className="mt-2 line-clamp-2 text-sm text-slate-300">
-                  {job.params.prompt as string}
-                </p>
+              {renaming?.id === job.id ? (
+                <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); saveName(job.id, renaming.text) }}>
+                  <input
+                    autoFocus value={renaming.text} maxLength={80} aria-label="Nome do modelo"
+                    onChange={(e) => setRenaming({ id: job.id, text: e.target.value })}
+                    onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null) }}
+                    className="min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-800 px-2 py-1 text-sm text-slate-200"
+                  />
+                  <button type="submit" className="rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-medium text-white">Salvar</button>
+                  <button type="button" onClick={() => setRenaming(null)} className="text-xs text-slate-400 hover:text-white">Cancelar</button>
+                </form>
+              ) : jobName(job) && (
+                <p className="mt-2 line-clamp-2 text-sm text-slate-300">{jobName(job)}</p>
               )}
 
               {job.status === 'failed' && job.error && (
@@ -189,18 +206,26 @@ export default function LibraryPage() {
                       {t('library.download')}
                     </a>
                   )}
-                  {job.outputs?.glbUrl && !job.outputs?.vrmUrl && (
+                  <button
+                    onClick={() => setRenaming({ id: job.id, text: jobName(job) })}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-slate-200 transition hover:bg-white/5"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Renomear
+                  </button>
+                  {(job.outputs?.vrmUrl || job.outputs?.glbUrl) && (
                     <button
                       onClick={() => handleRigging(job)}
+                      title="Rosto, dentes, língua, olhos e cores"
                       className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-slate-200 transition hover:bg-white/5"
                     >
-                      <Bone className="h-3.5 w-3.5" />
-                      {t('library.prepareRig')}
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      Editar
                     </button>
                   )}
                   {(job.outputs?.vrmUrl || job.outputs?.glbUrl) && (
                     <Link
-                      to="/app/studio"
+                      to={`/app/studio?model=${encodeURIComponent(job.outputs.vrmUrl || job.outputs.glbUrl || '')}&kind=${job.outputs.vrmUrl ? 'vrm' : 'glb'}`}
                       className="inline-flex items-center gap-1 rounded-lg bg-brand-600/20 px-2.5 py-1.5 text-xs font-medium text-brand-200 transition hover:bg-brand-600/30"
                     >
                       <Video className="h-3.5 w-3.5" />

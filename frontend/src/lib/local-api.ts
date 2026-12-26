@@ -96,6 +96,13 @@ export async function localGetJob(jobId: string): Promise<GenerationJob | null> 
   return asJson<GenerationJob>(res)
 }
 
+export async function localRenameJob(jobId: string, name: string): Promise<void> {
+  const res = await fetch(`${LOCAL_API}/jobs/${jobId}/name`, {
+    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }),
+  })
+  if (!res.ok) throw new Error(`renomear: ${res.status}`)
+}
+
 export async function localDeleteJob(jobId: string): Promise<void> {
   await fetch(`${LOCAL_API}/jobs/${jobId}`, { method: 'DELETE' })
 }

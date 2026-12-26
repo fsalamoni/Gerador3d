@@ -134,12 +134,24 @@ function toFaceFrame(result: FaceLandmarkerResult): FaceFrame {
  * Acquire a webcam stream and bind it to a <video> element.
  * Returns the MediaStream so callers can stop tracks on teardown.
  */
-export async function startWebcam(video: HTMLVideoElement): Promise<MediaStream> {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    // `ideal`: a câmera que não chega a 60 quadros entrega o que tem. A 60 a fala chega mais inteira e mais cedo.
-    video: { width: 640, height: 480, facingMode: 'user', frameRate: { ideal: 60 } },
-    audio: false,
-  })
+export async function startWebcam(video: HTMLVideoElement, deviceId = ''): Promise<MediaStream> {
+  // `ideal`: a câmera que não chega a 60 quadros entrega o que tem. A 60 a fala chega mais inteira e mais cedo.
+  const base = { width: 640, height: 480, frameRate: { ideal: 60 } }
+  const open = (video: MediaTrackConstraints) => navigator.mediaDevices.getUserMedia({ video, audio: false })
+  // A câmera escolhida pode ter sido desligada do PC: cai na padrão em vez de falhar.
+  let stream = deviceId
+    ? await open({ ...base, deviceId: { exact: deviceId } }).catch(() => open({ ...base, facingMode: 'user' }))
+    : await open({ ...base, facingMode: 'user' })
+  // Sem escolha do usuário, o sistema pode entregar a câmera virtual de outro programa (OBS, OBSBOT,
+  // Animaze), que sem sinal mostra só uma tela de espera. Havendo uma câmera física, é ela que vale.
+  // ponytail: reconhece pelo nome ("virtual"); quem usa uma virtual de propósito escolhe no seletor.
+  if (!deviceId && /virtual/i.test(stream.getVideoTracks()[0]?.label ?? '')) {
+    const real = (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === 'videoinput' && d.label && !/virtual/i.test(d.label))
+    if (real) {
+      stopWebcam(stream)
+      stream = await open({ ...base, deviceId: { exact: real.deviceId } }).catch(() => open({ ...base, facingMode: 'user' }))
+    }
+  }
   video.srcObject = stream
   await video.play()
   return stream
