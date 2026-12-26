@@ -2,6 +2,14 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.43 — 2026-12-26 (boca que veio aberta fecha)
+
+- Personagem gerado de imagem com a boca aberta: em repouso a boca fecha, e abrir devolve a abertura do modelo.
+  Vale para focinho, bico e rosto humano.
+- Fundo da boca que o gerador pinta com pedaços da pele: ganha uma película escura por cima.
+- Limites: risada de orelha a orelha (a beira de baixo teria de subir mais de 0,3 da largura da boca) fica como
+  veio. A ligação no rosto humano foi vista em foto de 5 personagens, sem teste próprio.
+
 ## 0.7.42 — 2026-12-26 (dentes do fundo, queixo fino, pálpebra)
 
 - Dente do fundo: era quase preto e brilhante, parecia metal. Escurece até 0,3 e brilha menos.

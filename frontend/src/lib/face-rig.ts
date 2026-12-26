@@ -18,7 +18,7 @@ import type { FaceTemplate, TemplatePart, V3 } from './face-template'
 import { EditMesh } from './face-mesh-cut'
 import { reduceGeometry } from './mesh-reduce'
 import { buildMuzzleRig, muzzleFrame, readTexels, skinColor, TOOTH_SIZE } from './muzzle-rig'
-import { findMouthGap, type MouthGap } from './mouth-gap'
+import { findMouthGap, shutMouth, throatDark, throatFilm, type MouthGap } from './mouth-gap'
 import { gapOf, hull, buttonEye, goggleEye, lab, ownIrises, paintedEye, paleSkin, type OwnIris, type PaintedEye } from './painted-eye'
 import { computeFaceFrame, faceForward, meshCentroid, type FaceLandmarks } from './face-frame'
 
@@ -800,7 +800,21 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     }
     moves.set(name, d)
   }
-  if (gap) followGap(gap)
+  const dark = gap && throatDark(gap, P, edit.count)
+  if (gap) {
+    followGap(gap)
+    // Quanto do abrir da referência cabe no vão do modelo, no meio dos lábios.
+    const open = moves.get('jawOpen')!
+    const x = (gap.x0 + gap.x1) / 2
+    let [best, low] = [Infinity, -1]
+    for (const [v, s] of lip) {
+      const d = s < 0 ? dist([P[v * 3], P[v * 3 + 1], P[v * 3 + 2]], [x, gap.lower(x), gap.front(x)]) : Infinity
+      if (d < best) [best, low] = [d, v]
+    }
+    const amount = low < 0 ? 0 : (gap.upper(x) - gap.lower(x)) / -open[low * 3 + 1]
+    const again = amount > 0 && Number.isFinite(amount) && shutMouth(gap, P, open.map((q) => -q * amount), jaws!, amount)
+    if (again) moves.set('jawOpen', again)
+  }
   easeTears()
   for (const eye of eyes) closeLid(eye)
 
@@ -884,6 +898,13 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
 
   // ── 4. Anatomia ───────────────────────────────────────────────────────────
   if (opts.mouth && !gap) mesh.add(buildMouth(opts.mouthOptions ?? {}))
+  const film = dark && throatFilm(built, skinTri, dark, `${MOUTH_INTERIOR_NAME}_throat`)
+  if (film) {
+    const group = new THREE.Group()
+    group.name = MOUTH_INTERIOR_NAME
+    group.add(film)
+    mesh.add(group)
+  }
   const eyeOptions = opts.eyeOptions ?? {}
   if (eyes.length) mesh.add(buildEyes(eyeOptions.irisColor === undefined ? { ...eyeOptions, irisColor: seenIris() ?? drawnIris() } : eyeOptions))
   return names
