@@ -272,6 +272,7 @@ export default function StudioPage() {
             <FaceRigPanel
               avatar={avatarRef}
               modelUrl={source.kind === 'none' ? '' : source.url}
+              auto={searchParams.get('rig') === '1'}
               onClose={() => setRigMode(false)}
               onBuilt={() => {}}
             />

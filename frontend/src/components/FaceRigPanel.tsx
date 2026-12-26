@@ -78,11 +78,14 @@ function downloadBytes(buf: ArrayBuffer, filename: string, mime = 'model/gltf-bi
 export default function FaceRigPanel({
   avatar,
   modelUrl,
+  auto = false,
   onClose,
   onBuilt,
 }: {
   avatar: RefObject<AvatarCanvasHandle>
   modelUrl: string
+  /** Monta o rosto sozinho ao abrir, se o personagem ainda não tem rosto montado. */
+  auto?: boolean
   onClose: () => void
   onBuilt: () => void
 }) {
@@ -109,6 +112,8 @@ export default function FaceRigPanel({
 
   // O que está de fato aplicado ao avatar na tela (e, portanto, salvo).
   const recipeRef = useRef<AvatarRecipe>(DEFAULT_RECIPE)
+  /** A receita salva já foi lida (exista ou não)? */
+  const recipeChecked = useRef(false)
   /** Cor da íris que o detector leu na textura, até a pessoa montar. */
   const irisSeen = useRef<string>()
   const scleraSeen = useRef<string>()
@@ -130,8 +135,11 @@ export default function FaceRigPanel({
   // Reabrir o painel continua de onde parou, em vez de recomeçar do zero.
   useEffect(() => {
     let cancelled = false
+    recipeChecked.current = false
     void loadRecipe(modelUrl).then((r) => {
-      if (cancelled || !r) return
+      if (cancelled) return
+      recipeChecked.current = true
+      if (!r) return
       recipeRef.current = r
       // O modelo pode ter carregado antes da receita: o editor de material já foi semeado sem ela.
       setMat((m) => m && { ...m, ...definedOnly(r.material) })
@@ -300,6 +308,23 @@ export default function FaceRigPanel({
       setBusy('')
     }
   }, [avatar, gain, hair, presetId, applyAndSave, irisChosen, onBuilt, showLandmarks])
+
+  // Vindo de "Preparar rig" ou do fim da geração: monta sozinho, uma vez, quando o modelo e a receita
+  // chegaram e ainda não há rosto montado. Rosto não reconhecido para nos pontos, como no botão.
+  const autoRef = useRef(autoRigAll)
+  autoRef.current = autoRigAll
+  useEffect(() => {
+    if (!auto) return
+    let tries = 0
+    const id = setInterval(() => {
+      const a = avatar.current
+      if (++tries > 75) return clearInterval(id)
+      if (!recipeChecked.current || !a?.hasRiggableMesh()) return
+      clearInterval(id)
+      if (!recipeRef.current.landmarks && !a.hasArkitMorphs()) void autoRef.current()
+    }, 400)
+    return () => clearInterval(id)
+  }, [auto, avatar, modelUrl])
 
   const reset = useCallback(() => {
     avatar.current?.clearMarkers()

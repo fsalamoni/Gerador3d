@@ -455,6 +455,15 @@ export default function GeneratePage() {
             </p>
           ) : null}
 
+          {activeJob?.status === 'succeeded' && activeJob.outputs?.glbUrl && (
+            <Link
+              to={`/app/studio?model=${encodeURIComponent(activeJob.outputs.glbUrl)}&kind=glb&rig=1`}
+              className="mt-3 inline-flex items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-500"
+            >
+              {t('generate.useLive')}
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          )}
           {activeJob?.status === 'succeeded' && (
             <Link
               to="/app/library"

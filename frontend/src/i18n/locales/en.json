@@ -154,6 +154,7 @@
     "generating": "Generating…",
     "jobStarted": "Generation started!",
     "viewInLibrary": "View in library",
+    "useLive": "Use on camera (builds the face)",
     "noModelForTask": "No model configured for this task. Open Settings to choose a model.",
     "configure": "Configure"
   },
