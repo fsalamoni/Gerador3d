@@ -157,33 +157,38 @@ function polygonHas(rim: [number, number][], x: number, y: number): boolean {
  * Olho de botão: uma mancha escura cercada direto pela pele, sem branco (cachorro de desenho, bicho de pelúcia).
  * `paintedEye` tomava por branco do olho o focinho claro ao lado dela. `apart` = distância entre os dois olhos.
  * `lens` = olho de robô: em volta há um aro de outra cor, então o que se exige é a mancha ser grande e bem redonda.
+ * `pale` = a pele (Lab), quando é quase tão clara quanto o branco do olho (dragão branco): o olho inteiro é a mancha que não é pele.
  */
-export function buttonEye(at: (x: number, y: number) => Rgb | null, c: [number, number], apart: number, lens = false): PaintedEye | null {
+export function buttonEye(at: (x: number, y: number) => Rgb | null, c: [number, number], apart: number, lens = false, pale?: Rgb): PaintedEye | null {
   const step = apart / 200
   const tone = (x: number, y: number) => { const q = at(x, y); return q && lab(q) }
   const core = tone(...c)
-  if (!core || core[0] > 35) return null
+  if (!core || (!pale && core[0] > 35)) return null
+  const part = (q: Rgb) => (pale ? gapOf(q, pale) > 20 : q[0] < core[0] + 25)
   const rays = Array.from({ length: 48 }, (_, k) => [Math.cos((k * Math.PI) / 24), Math.sin((k * Math.PI) / 24)])
   /** Até onde vai o escuro em cada raio; `skip` = quanto de brilho pintado se pode saltar. O brilho que ainda corta uns poucos raios some na mediana dos vizinhos. */
   const reach = (from: [number, number], skip: number) => rays.map(([x, y]) => {
     let last = 0
-    for (let r = 0; r < 0.4 * apart && r - last <= skip + step; r += step) { const q = tone(from[0] + r * x, from[1] + r * y); if (q && q[0] < core[0] + 25) last = r }
+    for (let r = 0; r < 0.4 * apart && r - last <= skip + step; r += step) { const q = tone(from[0] + r * x, from[1] + r * y); if (q && part(q)) last = r }
     return last
   }).map((_, i, all) => median(Array.from({ length: 15 }, (_, k) => all[(i + k + 41) % 48])))
   let look = c
-  for (let n = 0, skip = 0; n < 5; n++) {
+  // Na mancha pálida o brilho e o branco do olho têm a cor da pele: salta-se mais.
+  const leap = pale ? 0.7 : 0.4
+  for (let n = 0, skip = pale ? 0.15 * apart : 0; n < 5; n++) {
     const r = reach(look, skip)
-    skip = 0.4 * median(r)
+    skip = leap * median(r)
     look = [0, 1].map((k) => look[k] + (2 * rays.reduce((s, q, i) => s + q[k] * r[i], 0)) / rays.length) as [number, number]
   }
-  const edge = reach(look, 0.4 * median(reach(look, 0)))
+  const edge = reach(look, leap * median(reach(look, pale ? 0.15 * apart : 0)))
   const R = median(edge)
   if (R < 0.09 * apart || Math.min(...edge) < 0.55 * R || Math.max(...edge) > 1.6 * R) return null
   if (lens && (R < 0.1 * apart || Math.max(...edge) > 1.4 * Math.min(...edge))) return null
   // Com branco ou íris em volta, a cor muda de novo antes de três raios; o pelo continua em boa parte da volta
   // (medido: 21 e 32 dos 48 raios no cachorro, nenhum em olhos com branco).
   const around = rays.map(([x, y], i) => [1.35, 3].map((k) => tone(look[0] + k * edge[i] * x, look[1] + k * edge[i] * y)))
-  if (!lens && around.filter(([p, q]) => p && q && p[0] > core[0] + 25 && gapOf(p, q) < 16).length < 18) return null
+  if (pale && around.filter(([p]) => p && gapOf(p, pale) < 20).length < 34) return null
+  if (!lens && !pale && around.filter(([p, q]) => p && q && p[0] > core[0] + 25 && gapOf(p, q) < 16).length < 18) return null
   const outline = hull(rays.map(([x, y], i): [number, number] => [look[0] + 1.06 * edge[i] * x, look[1] + 1.06 * edge[i] * y]))
   const [xs, ys] = [0, 1].map((k) => outline.map((p) => p[k]))
   const [width, height] = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]
@@ -193,6 +198,14 @@ export function buttonEye(at: (x: number, y: number) => Rgb | null, c: [number, 
     outline, width, height, center: [(Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2],
     skin: medianRgb(above.length ? above : [color]), white: color, iris: { radius: Math.min(width, height) / 2, color }, look, blank: [],
   }
+}
+
+/** A pele em volta do olho, se for branca; `null` se tiver cor, for escura ou variar demais. */
+export function paleSkin(at: (x: number, y: number) => Rgb | null, c: [number, number], apart: number): Rgb | null {
+  const ring = Array.from({ length: 48 }, (_, k) => at(c[0] + 0.45 * apart * Math.cos((k * Math.PI) / 24), c[1] + 0.45 * apart * Math.sin((k * Math.PI) / 24))).filter((q): q is Rgb => !!q).map(lab)
+  if (ring.length < 24) return null
+  const skin = medianRgb(ring)
+  return skin[0] > 80 && Math.hypot(skin[1], skin[2]) < 12 && ring.filter((q) => gapOf(q, skin) < 15).length > 0.5 * ring.length ? skin : null
 }
 
 /**

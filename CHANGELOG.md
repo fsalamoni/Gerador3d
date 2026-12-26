@@ -2,6 +2,22 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.36 — 2026-12-26 (cabeça virada na imagem, montagem mais rápida, mesa e fundo)
+
+- Personagem gerado com a cabeça virada (dragão, raposa, águia): o rosto passa a ser achado sozinho, lendo a
+  pintura de frente para onde a cabeça olha. Só vale quando olhos e boca batem com o reconhecimento de criaturas.
+- Olho grande em pele quase branca (dragão branco) é medido inteiro.
+- Interior da boca que aparecia embaixo de um queixo curto sobe até ter pele na frente.
+- Montagem do rosto de 24 a 33% mais rápida (ruivo 4,7 para 3,2 s; outro 5,0 para 3,8 s, sem contar a detecção).
+- Mesa: personagem que nunca passou pelo Estúdio tem o rosto montado sozinho ao entrar (11 a 15 s; antes só a
+  cabeça mexia). Rosto não reconhecido entra só com a cabeça, com aviso. Medido num PC só: 8 personagens falando
+  em 1920x1080 a 59,9 quadros por segundo.
+- Fundo com imagem enviada: foto grande aparecia no Estúdio e não chegava ao OBS, sem aviso (o motor recusava a
+  receita acima de 64 mil letras). O limite sobe, a imagem é guardada com até 1920 px, há "Trocar imagem…" e
+  aviso quando o arquivo não abre.
+- Limites: achar o rosto de cabeça virada ainda leva de 14 a 43 s; onça segue pedindo os pontos à mão; na águia
+  sobra um canto do olho ao piscar e o bico quase não abre; a tela ainda trava durante a montagem no Estúdio.
+
 ## 0.7.35 — 2026-12-26 (rosto reconhecido em desenho, robô e bicho; gerador com menos memória)
 
 - Rosto reconhecido sozinho em mais personagens: desenho de boca miúda (a sombra do pescoço ganhava da boca),

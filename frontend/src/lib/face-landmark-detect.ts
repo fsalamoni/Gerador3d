@@ -155,10 +155,10 @@ export async function detectFaceLandmarks(
       }
     }
     /** Personagem de desenho: olhos e boca pela pintura, vista de frente. */
-    const drawn = (beast: boolean): FaceLandmarks | null => {
-      const bb = new THREE.Box3().setFromBufferAttribute(source.getAttribute('position') as THREE.BufferAttribute).applyMatrix4(given)
+    const drawn = (beast: boolean, upright = given): FaceLandmarks | null => {
+      const bb = new THREE.Box3().setFromBufferAttribute(source.getAttribute('position') as THREE.BufferAttribute).applyMatrix4(upright)
       const [size, mid] = [bb.getSize(new THREE.Vector3()), bb.getCenter(new THREE.Vector3())]
-      copy.matrix.copy(given)
+      copy.matrix.copy(upright)
       copy.updateMatrixWorld(true)
       const half = Math.max(size.x, size.y) * 0.51
       const front = new THREE.OrthographicCamera(-half, half, half, -half, 0, size.z * 3)
@@ -169,12 +169,12 @@ export async function detectFaceLandmarks(
       const px = new Float32Array(pos.count * 3)
       const p = new THREE.Vector3()
       for (let i = 0; i < pos.count; i++) {
-        p.fromBufferAttribute(pos, i).applyMatrix4(given)
+        p.fromBufferAttribute(pos, i).applyMatrix4(upright)
         px.set([(0.5 + (p.x - mid.x) / (2 * half)) * SIZE, (0.5 - (p.y - mid.y) / (2 * half)) * SIZE, (p.z / (2 * half)) * SIZE], i * 3)
       }
       const relief = new DepthMap(px, source.index?.array ?? Uint32Array.from({ length: pos.count }, (_, i) => i), 0, 0, SIZE, SIZE, 1)
       const depth = (x: number, y: number) => relief.at(x, y)
-      const back = given.clone().invert()
+      const back = upright.clone().invert()
       const on = ([x, y]: [number, number]): V3 | null => {
         const p = hitBefore({ x: (x + 0.5) / SIZE, y: (y + 0.5) / SIZE }, mid.z, front)
         return p && (new THREE.Vector3(...p).applyMatrix4(back).toArray().map((c) => Number(c.toPrecision(6))) as V3)
@@ -318,11 +318,29 @@ export async function detectFaceLandmarks(
     }
     // Criatura: só o motor do app reconhece (réptil, felino, ave…). Sem ele, segue sem rosto como antes.
     if (!IS_LOCAL) return null
-    const { creatureFace } = await import('./creature-face')
-    return await creatureFace(source, mesh.material, given).catch((e) => {
+    const { creatureFace, LEAST } = await import('./creature-face')
+    const guess: { likeness?: number; yaw?: number; face?: FaceLandmarks } = {}
+    const creature = await creatureFace(source, mesh.material, given, guess).catch((e) => {
       console.warn('Reconhecimento de criatura indisponível.', e)
       return null
     })
+    if (creature || !painted || !guess.face || !(guess.likeness! >= LEAST)) return creature
+    // Bicho de cara chata com a cabeça virada: a rede diz para onde ele olha e mais ou menos onde ficam olhos e
+    // boca; a pintura, vista de frente para o rosto, acha o lugar exato. Só vale se as duas concordam.
+    // Um pouco de lado, a boca sai estreita e torta: vale a leitura em que ela olha para onde os olhos olham.
+    let best: FaceLandmarks | null = null
+    let least = Infinity
+    const span = (a: ArrayLike<number>, b: ArrayLike<number>) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+    for (const w of [0, -5, 5, -10, 10, -15, 15, -20, 20]) {
+      const found = drawn(true, new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(guess.yaw! + w)).multiply(given))
+      if (!found || !sameFace(found, guess.face)) continue
+      // Boca mais alta que meia distância entre os olhos juntou o nariz: cortada ali, abriria no meio do focinho.
+      if (span(found.upperLip, found.lowerLip) > 0.55 * span(found.eyeLeft, found.eyeRight)) continue
+      const skew = Math.abs(facing(found.mouthLeft, found.mouthRight, given) - facing(found.eyeLeft, found.eyeRight, given))
+      if (skew < least) [best, least] = [found, skew]
+      if (least < 6) break
+    }
+    return best
   } finally {
     detector.close()
     renderer.dispose()
@@ -357,6 +375,20 @@ export function crooked(face: FaceLandmarks): boolean {
   const [middle, span] = [a.clone().add(b).multiplyScalar(0.5), b.clone().sub(a)]
   const sides = [-v(face.mouthLeft as V3).sub(middle).dot(span), v(face.mouthRight as V3).sub(middle).dot(span)]
   return Math.min(...sides) < 0.3 * Math.max(...sides)
+}
+
+/** Duas leituras do mesmo rosto: cada olho e o meio da boca a menos de 0,35 da distância entre os olhos. */
+export function sameFace(a: FaceLandmarks, b: FaceLandmarks): boolean {
+  const v = (p: number[]) => new THREE.Vector3(p[0], p[1], p[2])
+  const spots = (f: FaceLandmarks) => [v(f.eyeLeft as V3), v(f.eyeRight as V3), v(f.upperLip as V3).add(v(f.lowerLip as V3)).multiplyScalar(0.5)]
+  const [p, q] = [spots(a), spots(b)]
+  return p.every((x, i) => x.distanceTo(q[i]) < 0.35 * p[0].distanceTo(p[1]))
+}
+
+/** Para onde olha a linha de `a` a `b`, em graus em volta do eixo vertical. */
+export function facing(a: ArrayLike<number>, b: ArrayLike<number>, given: THREE.Matrix4): number {
+  const [p, q] = [a, b].map((v) => new THREE.Vector3(v[0], v[1], v[2]).applyMatrix4(given))
+  return THREE.MathUtils.radToDeg(Math.atan2(q.z - p.z, q.x - p.x))
 }
 
 /** Boca bem atrás dos olhos não é do rosto: as certas ficam até 0,08 da distância entre os olhos; no peito de um robô, 0,37. */

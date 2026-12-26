@@ -33,7 +33,8 @@ check("receita salva", client.put(ru, json={"gain": 2}).status_code == 200)
 check("receita sobrevive a reabrir", TestClient(
     ls.create_app(data), base_url="http://127.0.0.1:8765").get(ru).json() == {"gain": 2})
 check("receita sem job -> 404", client.put("/api/local/jobs/nope/recipe", json={}).status_code == 404)
-check("receita gigante -> 413", client.put(ru, json={"x": "a" * 70000}).status_code == 413)
+check("receita com imagem de fundo cabe", client.put(ru, json={"x": "a" * 900_000}).status_code == 200)
+check("receita gigante -> 413", client.put(ru, json={"x": "a" * 1_600_000}).status_code == 413)
 
 # porta fixa: outro site não fala com o motor
 check("origem do app aceita", client.get(ru, headers={"origin": "http://127.0.0.1:8765"}).status_code == 200)

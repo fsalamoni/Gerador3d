@@ -868,6 +868,13 @@ bochecha (`cheekSquint`) 0. `READ_GAIN` (face-smoothing.ts) multiplica essas for
 o sorriso (`CHEEK_WITH_SMILE` 0,6). O ganho para em 2 porque a medida é de um rosto só, em render: falta medir em pessoa.
 O "o" da fala para em 0,45 (`FUNNEL_MAX`, 0.7.35): a 0,7, em 4 personagens, virava bico e mostrava dente.
 Câmera (0.7.35): `startWebcam` pede `frameRate: { ideal: 60 }` e o laço usa `requestVideoFrameCallback` onde existe.
+Fundo enviado (0.7.36): o motor recusava receita acima de 64 mil letras, e a imagem vai dentro dela. Foto grande
+aparecia no Estúdio e não chegava ao `/obs`, nem os ajustes seguintes. Limite do motor em 1,5 milhão; a imagem é
+guardada com até 1920 px e menos de 900 mil letras (`parseLive`). Na web a imagem enviada segue não indo ao OBS.
+Mesa (0.7.36): personagem sem rosto montado tem o rosto achado na página do jogador antes de ser apresentado.
+Medido num PC só, sem câmera: 8 personagens em 1920x1080 a 59,9 qps; ao entrar alguém, engasgos de até 367 ms.
+Tentado e adiado (0.7.36): montar o rosto do Estúdio no Worker. Ao remontar com outra aparência, a anatomia
+antiga ficava na cena (`applyRecipeOffthread` não substitui o que já existe); o Estúdio segue travando na montagem.
 Simulado com o filtro atual, desenho a 60: câmera a 15/30/60 quadros entrega 77/88/93% da fala a 3 Hz com 57/41/28 ms
 de atraso. Falta medir com câmera real.
 Sobrancelha e olhar não foram tirados dessa medida (o render não os mostra como um rosto de verdade). `tests/olhar.ts`.

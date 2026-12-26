@@ -175,7 +175,7 @@ async function peaks(images: string[]): Promise<Peaks[] | null> {
 }
 
 /** Semelhança média abaixo disto não é rosto de bicho. Medido: objetos (barco, baú, casa, caminhão) até 0,35; bichos de 0,38 para cima. */
-const LEAST = 0.37
+export const LEAST = 0.37
 
 export async function creatureFace(source: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], given: THREE.Matrix4, seen: { likeness?: number; yaw?: number; accord?: number; face?: FaceLandmarks } = {}): Promise<FaceLandmarks | null> {
   const stage = new Stage()

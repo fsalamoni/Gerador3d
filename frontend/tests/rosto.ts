@@ -7,11 +7,11 @@ import type { FaceLandmarks } from '../src/lib/face-frame'
 import { buildFaceRig, EYE_ANATOMY_NAME, withoutGlint, type FaceLook } from '../src/lib/face-rig'
 import { parseFaceTemplate, type V3 } from '../src/lib/face-template'
 import { findMouthGap } from '../src/lib/mouth-gap'
-import { buttonEye, goggleEye, ownIrises, paintedEye } from '../src/lib/painted-eye'
+import { buttonEye, goggleEye, ownIrises, paintedEye, paleSkin } from '../src/lib/painted-eye'
 import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
 import { computeFaceFrame, restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
-import { crooked, missesMouth, sunk } from '../src/lib/face-landmark-detect'
+import { crooked, facing, missesMouth, sameFace, sunk } from '../src/lib/face-landmark-detect'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
 import { beastFace, behindBeak, mouthEnd, openBeak, paintedFace, underMoustache } from '../src/lib/painted-face'
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
@@ -61,6 +61,16 @@ ok('pupila preta dentro de íris colorida não é olho de botão', buttonEye(eye
 const lamp = (x: number, y: number): Rgb => { const r = Math.hypot(x, y); return r < 30 ? [16, 14, 16] : r < 36 ? [70, 200, 235] : r < 46 ? [110, 105, 104] : r < 54 ? [40, 38, 40] : [222, 214, 214] }
 const lensed = buttonEye(lamp, [3, 2], 200, true)
 ok('lente de robô é o olho inteiro', !!lensed && near(lensed.width, 63.6, 5) && near(lensed.height, 63.6, 5) && buttonEye(lamp, [3, 2], 200) === null, lensed && [lensed.width, lensed.height])
+// Dragão branco: a pele é quase da cor do branco do olho, e há um brilho grande dentro da íris.
+const snow = (x: number, y: number): Rgb => {
+  const r = Math.hypot(x, y)
+  if (Math.hypot(x + 12, y - 14) < 11) return [250, 250, 250]
+  return r < 24 ? [14, 14, 18] : r < 42 ? [60, 110, 170] : r < 46 ? [30, 28, 30] : [226, 222, 214]
+}
+const white = paleSkin(snow, [0, 0], 200)
+const wide = white && buttonEye(snow, [6, -5], 200, false, white)
+ok('olho grande em pele branca é medido inteiro', !!wide && near(wide.width, 97, 9) && near(wide.height, 97, 9) && Math.hypot(...wide.center) < 5, wide && [wide.width, wide.height, wide.center])
+ok('pele com cor não passa por branca', paleSkin(button(false), [0, 0], 200) === null)
 
 // ── Rosto pintado inteiro, visto de frente (desenho que o detector humano não reconhece) ──
 const S = 512
@@ -273,6 +283,13 @@ if (gap) {
   const pup = beastFace(dog, plump, S, [56, 456])
   ok('cachorro de olhos de botão: olhos e a boca clarinha', !!pup && near(pup.eyes[0][0], 170, 8) && near(pup.eyes[1][0], 342, 8) && near((pup.mouth.upper[1] + pup.mouth.lower[1]) / 2, 340, 8), pup)
   const chest = (z: number) => ({ eyeLeft: [-0.5, 0, 0], eyeRight: [0.5, 0, 0], upperLip: [0, -0.9, z] }) as unknown as FaceLandmarks
+  const turned = (deg: number, low = 0): FaceLandmarks => {
+    const m = new THREE.Matrix4().makeRotationY(-THREE.MathUtils.degToRad(deg))
+    const at = (x: number, y: number) => new THREE.Vector3(x, y, 1).applyMatrix4(m).toArray() as V3
+    return { eyeLeft: at(-0.5, 0.5), eyeRight: at(0.5, 0.5), mouthLeft: at(-0.3, low), mouthRight: at(0.3, low), upperLip: at(0, low + 0.05), lowerLip: at(0, low - 0.05) }
+  }
+  ok('duas leituras do mesmo rosto; boca no peito é outro', sameFace(turned(40), turned(35)) && !sameFace(turned(40), turned(40, -0.5)) && !sameFace(turned(40), turned(0)))
+  ok('para onde a linha dos olhos olha', near(facing(turned(40).eyeLeft, turned(40).eyeRight, new THREE.Matrix4()), 40, 0.1))
   ok('boca lida no peito não vale; um pouco recuada, sim', sunk(chest(-0.4), new THREE.Matrix4()) && !sunk(chest(-0.1), new THREE.Matrix4()))
   ok('o mesmo desenho numa parede chata não é bicho', beastFace(beast, () => 0, S, [60, 460]) === null)
   ok('focinho sem mandíbula embaixo não tem boca', beastFace(beast, (x, y) => snouty(x, y) - (y > 330 ? 80 : 0), S, [60, 460]) === null)
