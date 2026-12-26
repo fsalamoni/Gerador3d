@@ -2,6 +2,20 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.27 — 2026-12-25 (fala e risada chegam ao personagem; ajustes de olhos, boca, brilho e fundo)
+
+- **Resposta ao vivo.** O filtro das expressões engolia o movimento rápido. Medido antes e depois
+  (`tests/resposta.ts`): fala a 5 por segundo chegava com 24% da amplitude e passa a 68%; abrir de
+  repente levava 200 ms e passa a 83 ms; sem tremor a mais com o rosto parado. O passo do desenho
+  deixou de depender da taxa de quadros.
+- **Piscada inteira e boca mais aberta.** A piscada parava em 0,9 (7 a 8% do olho à mostra) e agora
+  chega a 1; a boca abre até 30% a mais, 25% de saída.
+- **Ajustes no Studio, guardados com o personagem e iguais no OBS:** fechar dos olhos, abertura da
+  boca, força das expressões, brilho dos olhos e cor do brilho, fundo (7 prontos ou imagem enviada).
+- Roda do mouse aproxima e arrastar move o personagem; lista de avatares recolhível.
+- **Limites:** medido na cadeia do app, não com uma pessoa na câmera; o brilho não foi conferido por
+  imagem num globo fabricado; na versão web a imagem de fundo enviada não chega ao OBS.
+
 ## 0.7.26 — 2026-12-25 (furo no olho não trava; gerar só dos ombros para cima)
 
 - **Furo na malha dentro do olho** (lente de óculos vazada num busto gerado) não trava mais a

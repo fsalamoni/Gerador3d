@@ -27,10 +27,14 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm'
 import type { FaceFrame } from '../lib/face-tracking'
-import { applyFaceToProcedural, applyFaceToVrm, applyFaceToGlbMorphs } from '../lib/avatar-mapping'
+import { applyFaceToProcedural, applyFaceToVrm, applyFaceToGlbMorphs, renderLerp } from '../lib/avatar-mapping'
 import { computeFaceFrame, lipsFromCorners, restBoxes, type FaceLandmarks } from '../lib/face-frame'
 import {
+  applyEyeShine,
   applyRecipe,
+  backgroundCss,
+  DEFAULT_LIVE,
+  type AvatarLive,
   loadRecipe,
   DEFAULT_VIEW,
   modelMeshes,
@@ -81,6 +85,8 @@ export interface AvatarCanvasHandle {
   tintFaceRig: (recipe: AvatarRecipe) => void
   /** Enquadramento (aproximar e deslocar), na hora; quem chama guarda na receita. */
   setView: (view: AvatarView) => void
+  /** Ajustes ao vivo (alcance da piscada e da boca, brilho do olho, fundo). */
+  setLive: (live: AvatarLive) => void
   /** Index of the current face mesh, to store in the recipe. */
   getFaceMeshIndex: () => number | undefined
   /** Whether a riggable mesh (with vertices) is loaded. */
@@ -171,6 +177,8 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
   recipeRef.current = recipe
   const onReadyRef = useRef(onReady)
   const viewRef = useRef(DEFAULT_VIEW)
+  const liveRef = useRef<AvatarLive>(DEFAULT_LIVE)
+  const relookRef = useRef<(() => void) | null>(null)
   const refitRef = useRef<(() => void) | null>(null)
   onReadyRef.current = onReady
 
@@ -282,6 +290,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       const mesh = faceMeshRef.current
       if (!mesh) throw new Error('Nenhuma malha de rosto carregada.')
       const names = applyRecipe(mesh, r, await loadFaceTemplate())
+      relookRef.current?.() // os globos são novos: o brilho escolhido volta
       const root = rootRef.current
       if (root) {
         // As bolinhas dos pontos ficam na cena, não no modelo: giram junto, senão sobram no ar.
@@ -300,6 +309,10 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
     setView: (v) => {
       viewRef.current = v
       refitRef.current?.()
+    },
+    setLive: (l) => {
+      liveRef.current = l
+      relookRef.current?.()
     },
     getFaceMeshIndex: () => {
       const root = rootRef.current
@@ -478,6 +491,17 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
     /** Quanto o quadro precisa mostrar; a distância depende do formato da tela e do enquadramento escolhido. */
     let fit: { y: number; halfH: number; halfW: number } | null = null
     viewRef.current = DEFAULT_VIEW
+    liveRef.current = DEFAULT_LIVE
+    const plain = scene.background
+    /** Fundo e brilho do olho escolhidos: fora do laço, só quando mudam ou o rosto é montado. */
+    function applyLook() {
+      const css = backgroundCss(liveRef.current.bg)
+      container!.style.background = css
+      scene.background = css ? null : plain
+      if (rootRef.current) applyEyeShine(rootRef.current, liveRef.current)
+    }
+    relookRef.current = applyLook
+    applyLook()
     function applyFit() {
       if (!fit) return
       const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
@@ -505,6 +529,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       void (given ? Promise.resolve(given) : loadRecipe(modelUrl ?? '')).then(async (saved) => {
         if (!saved) return
         if (saved.view) viewRef.current = saved.view
+        if (saved.live) liveRef.current = saved.live
         const mesh = modelMeshes(root)[saved.meshIndex ?? -1] ?? faceMeshRef.current
         if (!mesh) return
         try {
@@ -525,6 +550,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         }
       }).then(async () => {
         if (disposed) return
+        applyLook()
         if (onReadyRef.current) await renderer.compileAsync(scene, camera).catch(() => {})
         if (disposed) return
         const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
@@ -685,7 +711,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         vrm.update(delta)
         // Also drive raw ARKit morphs directly (works when VRM expression binds
         // are missing, e.g. procedurally-rigged meshes). No-op without them.
-        if (frame) applyFaceToGlbMorphs(vrm.scene, frame, 0.5)
+        if (frame) applyFaceToGlbMorphs(vrm.scene, frame, renderLerp(delta), liveRef.current)
       } else if (glbRoot && frame) {
         if (frame.matrix && frame.matrix.length >= 16) {
           _poseM.fromArray(frame.matrix)
@@ -694,7 +720,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
           _headTgt.setFromEuler(_tmpE.set(_poseE.x * 0.55, -_poseE.y * 0.55, -_poseE.z * 0.55, 'YXZ'))
           glbRoot.quaternion.slerp(_headTgt.multiply(baseTurnRef.current), 0.4)
         }
-        applyFaceToGlbMorphs(glbRoot, frame, 0.5)
+        applyFaceToGlbMorphs(glbRoot, frame, renderLerp(delta), liveRef.current)
       } else if (proceduralHead) {
         if (frame) applyFaceToProcedural(proceduralHead, jaw, eyeL, eyeR, frame, 0.4)
       }

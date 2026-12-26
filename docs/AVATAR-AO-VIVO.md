@@ -107,6 +107,29 @@ Enquadramento: o Studio e o `/obs` passam a usar o mesmo quadro da mesa (cabeça
 `headFit`), e o Studio ganhou "Enquadramento" (aproximar, esquerda/direita, baixo/cima). O valor
 vai na receita (`view`), então chega ao OBS; conferido por imagem no rosto modelo e no lobo.
 
+**Fala e risada chegavam fracas (corrigido na 0.7.27; relato do dono com a câmera).** O filtro
+One-Euro das expressões usava `beta` 0,25 num sinal que vai de 0 a 1: o corte mal abria com o
+movimento, e o passo do desenho era 0,5 fixo por quadro (dependia da taxa de quadros). Medido em
+`tests/resposta.ts` (leitura a 30 quadros, desenho a 60, tremor de ±0,012), antes e depois: fala a
+3 por segundo chegava com 43% da amplitude e passa a 88%; a 5 por segundo, 24% e 68%; atraso a 5
+por segundo, 48 ms e 34 ms; abrir de repente até 90%, 200 ms e 83 ms; tremor com o rosto parado,
+desvio 0,002 nos dois. Agora `BS_MIN_CUTOFF` 1,5 e `BS_BETA` 6 (`face-smoothing.ts`) e
+`renderLerp(delta)` pelo tempo (`avatar-mapping.ts`). **Não medido:** a câmera e o MediaPipe, que
+somam o atraso deles, nem uma pessoa de verdade.
+
+**Olho que não fechava 100% e boca que abria pouco (0.7.27).** Medido nos personagens do dono: com
+`eyeBlink` em 1 o olho fecha inteiro, mas em 0,9 sobram 7 a 8% (a faixa de olho à mostra) e ao vivo
+o valor parava ali. `shutTight` leva 0,8–0,9 a 0,8–1 e `eyeWide` some enquanto pisca. A boca
+aceita `jawOpen` até 1,3 (acima disso o queixo entra na gola), e o padrão passa a 1,25 porque a
+câmera lê baixo a boca bem aberta.
+
+**Ajustes ao vivo na receita (`live`, 0.7.27):** fechar dos olhos, abertura da boca, força das
+expressões (não mexe em olhar nem pálpebra), brilho dos olhos com cor (`applyEyeShine`, só nos
+globos fabricados) e fundo (pronto em CSS ou imagem enviada, reduzida a 1280 px). Tudo fora do
+laço de desenho. Valem no Studio e no `/obs`; na versão web a imagem enviada não cabe no link e
+só os fundos prontos chegam ao OBS. O brilho não foi conferido por imagem num globo fabricado
+nesta sessão (o rosto modelo usa olhos próprios).
+
 **Lacunas de expressão:** o rig cobre os 52 nomes ARKit, incluindo os 8 `eyeLook*` (os olhos
 criados acompanham o olhar). O MediaPipe emite 51 sinais úteis: o morph `tongueOut` existe,
 mas pôr a língua para fora exige outra detecção. Em VRM

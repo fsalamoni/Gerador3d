@@ -71,6 +71,13 @@ export class OneEuroFilter {
   }
 }
 
+/**
+ * Filtro das expressões. Elas vão de 0 a 1, e uma fala muda a boca umas 5 unidades por segundo: com o
+ * `beta` de 0,25 o filtro mal abria e engolia a fala. Parado, o corte baixo ainda segura o tremor.
+ */
+const BS_MIN_CUTOFF = 1.5
+const BS_BETA = 6
+
 interface PoseEuler {
   pitch: number
   yaw: number
@@ -171,7 +178,7 @@ export class FaceStabilizer {
   private filterFor(name: string): OneEuroFilter {
     let f = this.bsFilters.get(name)
     if (!f) {
-      f = new OneEuroFilter()
+      f = new OneEuroFilter(BS_MIN_CUTOFF, BS_BETA)
       this.bsFilters.set(name, f)
     }
     return f

@@ -45,6 +45,8 @@ export interface AvatarRecipe {
   shape?: number[]
   /** Enquadramento escolhido no Studio; o /obs e a mesa mostram o mesmo. */
   view?: AvatarView
+  /** Ajustes de uso ao vivo (alcance da piscada e da boca, brilho do olho, fundo); o /obs mostra igual. */
+  live?: AvatarLive
   /** Date.now() da edição: decide entre a cópia local e a do motor. */
   savedAt: number
 }
@@ -52,6 +54,57 @@ export interface AvatarRecipe {
 /** `zoom` 1 = cabeça inteira com folga; `x`/`y` deslocam o personagem em meias-telas (direita e cima positivos). */
 export interface AvatarView { zoom: number; x: number; y: number }
 export const DEFAULT_VIEW: AvatarView = { zoom: 1, x: 0, y: 0 }
+
+/**
+ * `blink` e `jaw` multiplicam o quanto a pálpebra fecha e a boca abre (1 = como a câmera lê).
+ * `expr` multiplica as demais expressões (sorriso, bochecha, sobrancelha).
+ * `shine` é o reflexo do olho (0 = fosco, 1 = de fábrica, 2 = forte) e `shineColor` o tinge.
+ * `bg` é o fundo: id de {@link BACKGROUNDS} ou uma imagem em data URL; ausente = transparente no OBS.
+ */
+export interface AvatarLive { blink: number; jaw: number; expr: number; shine: number; shineColor?: string; bg?: string }
+// A câmera lê baixo a boca bem aberta: de saída o personagem abre um quarto a mais.
+export const DEFAULT_LIVE: AvatarLive = { blink: 1, jaw: 1.25, expr: 1, shine: 1 }
+
+/** Fundos prontos (CSS puro: nada para baixar, igual no Studio e no OBS). */
+export const BACKGROUNDS: Record<string, { label: string; css: string }> = {
+  noite: { label: 'Noite', css: 'radial-gradient(ellipse at 50% 35%, #27324f 0%, #0b1020 70%)' },
+  taverna: { label: 'Taverna', css: 'radial-gradient(ellipse at 50% 30%, #6b3f1d 0%, #2a160a 60%, #120904 100%)' },
+  floresta: { label: 'Floresta', css: 'linear-gradient(180deg, #0f2a1c 0%, #1e4a2c 55%, #0a1a10 100%)' },
+  masmorra: { label: 'Masmorra', css: 'radial-gradient(ellipse at 50% 20%, #3a3f47 0%, #17191d 65%, #08090a 100%)' },
+  ceu: { label: 'Céu', css: 'linear-gradient(180deg, #2b5c9e 0%, #8fbbe6 60%, #dfeaf5 100%)' },
+  fogo: { label: 'Fogo', css: 'radial-gradient(ellipse at 50% 100%, #ffb347 0%, #c2410c 35%, #3b0a04 75%, #120302 100%)' },
+  verde: { label: 'Verde (chroma)', css: '#00b140' },
+}
+const IMAGE_URL = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/
+
+/** O `background` em CSS do fundo escolhido, ou '' quando não há. */
+export function backgroundCss(bg: string | undefined): string {
+  if (!bg) return ''
+  return BACKGROUNDS[bg]?.css ?? (IMAGE_URL.test(bg) ? `center / cover no-repeat url("${bg}")` : '')
+}
+
+/**
+ * Reflexo do olho (só os globos que nós fabricamos). Barato: mexe em materiais, nada por quadro.
+ * Com cor, o reflexo é o da própria superfície (o verniz por cima é sempre branco).
+ */
+export function applyEyeShine(root: THREE.Object3D, live: AvatarLive): void {
+  root.traverse((o) => {
+    if (o.name !== EYE_ANATOMY_NAME) return
+    o.traverse((p) => {
+      const all = (p as THREE.Mesh).material
+      for (const m of (Array.isArray(all) ? all : all ? [all] : []) as THREE.MeshPhysicalMaterial[]) {
+        if (!m.isMeshPhysicalMaterial) continue
+        const rough = (m.userData.rough0 ??= m.roughness) as number
+        const k = Math.min(1, live.shine)
+        m.clearcoat = live.shineColor ? 0 : k
+        m.envMapIntensity = live.shine
+        m.roughness = live.shineColor ? 0.12 + 0.6 * (1 - k) : rough + 0.55 * (1 - k)
+        m.specularIntensity = live.shineColor ? k : 1
+        m.specularColor.set(live.shineColor ?? '#ffffff')
+      }
+    })
+  })
+}
 
 export const DEFAULT_RECIPE: AvatarRecipe = {
   gain: 1, mouth: true, eyes: true, hair: false, presetId: 'human', savedAt: 0,
@@ -177,6 +230,7 @@ export function parseRecipe(raw: unknown): AvatarRecipe | null {
     scleraColor: hex(o.scleraColor),
     shape: Array.isArray(o.shape) ? o.shape.slice(0, 32).map((w) => num(w, -3, 3) ?? 0) : undefined,
     view: parseView(o.view),
+    live: parseLive(o.live),
     savedAt: num(o.savedAt, 0, Number.MAX_SAFE_INTEGER) ?? 0,
   }
 }
@@ -185,6 +239,13 @@ function parseView(raw: unknown): AvatarView | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const v = raw as Record<string, unknown>
   return { zoom: num(v.zoom, 0.3, 3) ?? 1, x: num(v.x, -1.5, 1.5) ?? 0, y: num(v.y, -1.5, 1.5) ?? 0 }
+}
+
+function parseLive(raw: unknown): AvatarLive | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const v = raw as Record<string, unknown>
+  const bg = typeof v.bg === 'string' && v.bg.length < 900_000 && (v.bg in BACKGROUNDS || IMAGE_URL.test(v.bg)) ? v.bg : undefined
+  return { blink: num(v.blink, 0.5, 2) ?? 1, jaw: num(v.jaw, 0.5, 2) ?? DEFAULT_LIVE.jaw, expr: num(v.expr, 0.5, 2.5) ?? 1, shine: num(v.shine, 0, 2) ?? 1, shineColor: hex(v.shineColor), bg }
 }
 
 // ── Guardar / carregar ────────────────────────────────────────────────────────
@@ -216,8 +277,7 @@ const pending = new Map<string, ReturnType<typeof setTimeout>>()
 export function saveRecipe(url: string, recipe: AvatarRecipe, onError?: (e: unknown) => void): void {
   if (!url) return
   // Os painéis de cor e de rosto guardam a cópia que abriram: o enquadramento mais novo vai junto.
-  const view = views.get(rigKey(url))
-  if (view) recipe = { ...recipe, view }
+  recipe = { ...recipe, ...kept.get(rigKey(url)) }
   try {
     localStorage.setItem(STORE_PREFIX + rigKey(url), JSON.stringify(recipe))
   } catch { /* cheio: o motor local ainda guarda */ }
@@ -230,12 +290,12 @@ export function saveRecipe(url: string, recipe: AvatarRecipe, onError?: (e: unkn
   }, 250))
 }
 
-const views = new Map<string, AvatarView>()
+const kept = new Map<string, Pick<AvatarRecipe, 'view' | 'live'>>()
 
-/** Guarda o enquadramento na receita do modelo; sem receita, cria uma a partir de `fresh`. */
-export async function saveView(url: string, view: AvatarView, fresh = DEFAULT_RECIPE): Promise<void> {
+/** Guarda o enquadramento (e os ajustes ao vivo) na receita do modelo; sem receita, cria uma a partir de `fresh`. */
+export async function saveView(url: string, view: AvatarView, fresh = DEFAULT_RECIPE, live?: AvatarLive): Promise<void> {
   if (!url) return
-  views.set(rigKey(url), view)
+  kept.set(rigKey(url), { ...kept.get(rigKey(url)), view, ...(live && { live }) })
   saveRecipe(url, { ...((await loadRecipe(url)) ?? fresh), savedAt: Date.now() })
 }
 
@@ -249,7 +309,7 @@ export async function loadRecipe(url: string): Promise<AvatarRecipe | null> {
   // deles montaria a boca no lugar errado depois de uma atualização do modelo.
   if (!job && url.startsWith('/models/')) {
     const factory = await fetch(url.replace(/\.glb$/, '.rig.json')).then((r) => r.json()).then(parseRecipe).catch(() => null)
-    return factory ? { ...factory, material: mine?.material ?? factory.material, view: mine?.view ?? factory.view, savedAt: mine?.savedAt ?? 0 } : mine
+    return factory ? { ...factory, material: mine?.material ?? factory.material, view: mine?.view ?? factory.view, live: mine?.live ?? factory.live, savedAt: mine?.savedAt ?? 0 } : mine
   }
   if (!job) return mine
   const stored = await localGetRecipe(job).then(parseRecipe).catch(() => null)
@@ -261,7 +321,9 @@ export async function loadRecipe(url: string): Promise<AvatarRecipe | null> {
 export function obsPath(model: { url: string; kind: 'vrm' | 'glb' } | null): string {
   if (!model) return '/obs'
   const query = new URLSearchParams({ model: model.url, kind: model.kind })
-  const recipe = localJobId(model.url) ? null : readLocal(model.url)
+  let recipe = localJobId(model.url) ? null : readLocal(model.url)
+  // Imagem de fundo não cabe num link: na versão web o OBS fica sem ela (os fundos prontos vão).
+  if (recipe?.live?.bg && !(recipe.live.bg in BACKGROUNDS)) recipe = { ...recipe, live: { ...recipe.live, bg: undefined } }
   return `/obs?${query}${recipe ? `#rig=${encodeURIComponent(JSON.stringify(recipe))}` : ''}`
 }
 

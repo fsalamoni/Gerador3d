@@ -117,6 +117,23 @@ const LID_OPEN = 0.1
 const LID_SHUT = 0.66
 
 /**
+ * Passo do morph por quadro desenhado, pelo tempo que passou: a 30 ou a 144 quadros por segundo o
+ * personagem chega ao alvo no mesmo tempo. (Antes era 0,5 fixo por quadro, e o filtro da leitura
+ * deixava passar só 24% de uma fala a 5 por segundo; medido em `tests/resposta.ts`.)
+ */
+export const renderLerp = (delta: number): number => 1 - Math.exp(-delta / 0.02)
+
+/** Alcance escolhido pelo usuário: multiplica o quanto a pálpebra fecha e a boca abre. */
+export interface Reach { blink: number; jaw: number; expr?: number }
+const PLAIN: Reach = { blink: 1, jaw: 1 }
+/** Olhar e pálpebra não entram na força das expressões: o olhar ampliado entorta o olho. */
+const EYES = /^eye/
+// Medido nos personagens do dono: os lábios não rasgam nem em 2, mas em 1,6 o queixo já entra na gola.
+const JAW_MAX = 1.3
+/** Da piscada quase inteira para a inteira: a 0,9 ainda sobra 7% do olho à mostra (medido), a 1 nada. */
+const shutTight = (x: number): number => (x < 0.8 ? x : Math.min(1, 0.8 + (x - 0.8) * 2))
+
+/**
  * Drive a GLB's ARKit-named morph targets directly from the tracking frame.
  *
  * Generated/rigged GLBs carry morph targets named exactly like the ARKit
@@ -127,6 +144,7 @@ export function applyFaceToGlbMorphs(
   root: THREE.Object3D,
   frame: FaceFrame,
   lerp = 0.5,
+  reach: Reach = PLAIN,
 ): boolean {
   const bs = frame.blendshapes
   let drove = false
@@ -144,11 +162,15 @@ export function applyFaceToGlbMorphs(
       const idx = dict[name]
       // mouthClose junta os lábios COM a mandíbula aberta: acima dela, um lábio atravessa o outro.
       const down = LID_FROM_GAZE[name]
-      const target = clamp01(
-        name === 'mouthClose' ? Math.min(bs[name], bs.jawOpen ?? 0)
-          : down ? blinkBesidesGaze(bs[name], down in dict ? bs[down] ?? 0 : 0)
-            : bs[name],
-      )
+      const target = name === 'jawOpen' ? Math.min(Math.max(1, Math.min(reach.jaw, JAW_MAX)), clamp01(bs[name]) * reach.jaw)
+        : clamp01(
+          name === 'mouthClose' ? Math.min(bs[name], bs.jawOpen ?? 0)
+            : down ? shutTight(blinkBesidesGaze(bs[name], down in dict ? bs[down] ?? 0 : 0) * reach.blink)
+              // Olho arregalado reabre 2 a 3% de um olho fechado: some enquanto pisca.
+              : name === 'eyeWideLeft' ? bs[name] * (1 - lidShut(bs.eyeBlinkLeft ?? 0))
+              : name === 'eyeWideRight' ? bs[name] * (1 - lidShut(bs.eyeBlinkRight ?? 0))
+              : EYES.test(name) ? bs[name] : bs[name] * (reach.expr ?? 1),
+        )
       const cur = inf[idx] ?? 0
       inf[idx] = cur + (target - cur) * lerp
       if (target > 0) drove = true
