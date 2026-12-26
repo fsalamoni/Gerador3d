@@ -119,6 +119,29 @@ const WEAK: [string, number][] = [
 export const READ_GAIN: Record<string, number> = Object.fromEntries(
   WEAK.flatMap(([n, g]) => (n === 'mouthFunnel' || n.startsWith('mouthShrug') || n.startsWith('mouthRoll') ? [[n, g]] : [[n + 'Left', g], [n + 'Right', g]])),
 )
+/**
+ * Quem sorri aperta os olhos, e a câmera lê isso como piscada: nas fotos do dono rindo de olhos abertos,
+ * `eyeBlink` deu 0,52 a 0,58 com o sorriso em 0,8 a 0,9, e o personagem fechava os olhos. O aperto já vai
+ * por `eyeSquint` e pela bochecha; da piscada sai a parte que o sorriso explica. Olho fechado de verdade na
+ * gargalhada leu 0,79 com sorriso 0,52 e continua fechando. (Quatro fotos pequenas de uma pessoa só.)
+ */
+export const SMILE_SQUINT = 0.45
+export function blinkWhileSmiling(blink: number, smile: number): number {
+  const c = SMILE_SQUINT * clamp01(smile)
+  return Math.max(0, (blink - c) / (1 - c))
+}
+
+/**
+ * Na risada o `jawOpen` da câmera cai: boca aberta com sorriso leu 0,20 e 0,11 onde a distância entre os
+ * lábios era de boca bem aberta, e o personagem ria de boca fechada. Com sorriso, a abertura vem também
+ * dessa distância. No rosto modelo a mandíbula toda aberta dá 0,164 da altura do rosto (meia: 0,089); os
+ * primeiros 0,015 ficam com os lábios, que o sorriso sozinho já afasta.
+ */
+export function jawWhileSmiling(jaw: number, smile: number, lipGap: number | undefined): number {
+  if (lipGap === undefined) return jaw
+  return Math.max(jaw, clamp01(smile * 2) * clamp01((lipGap - 0.015) / 0.164))
+}
+
 /** Acima disto o "o" da fala vira bico no lábio de cima e mostra os dentes (visto em 4 personagens a 0,7). */
 export const FUNNEL_MAX = 0.45
 /** A bochecha sobe com o sorriso; a câmera nunca a lê (0 com a forma a 100%), e sem ela a risada fica só na boca. */
@@ -148,6 +171,8 @@ export class FaceStabilizer {
   private neutralPose: PoseEuler | null = null
   /** Graus que a cabeça está erguida neste quadro. */
   private lift = 0
+  /** Distância entre os lábios neste quadro (`FaceFrame.lipGap`). */
+  private lipGap: number | undefined
 
   // Calibration sampling state.
   private sampling = false
@@ -199,6 +224,7 @@ export class FaceStabilizer {
     if (!this.enabled) return frame
     const pose = this.decodePose(frame.matrix)
     // Cabeça para cima dá inclinação negativa; conta a partir da pose de repouso, quando calibrada.
+    this.lipGap = frame.lipGap
     this.lift = pose ? (-(pose.pitch - (this.neutralPose?.pitch ?? 0)) * 180) / Math.PI : 0
 
     // Quadro sem rosto não conta: senão "Calibrar" diante de uma câmera vazia guardava um repouso zerado.
@@ -235,9 +261,11 @@ export class FaceStabilizer {
     calibrate: boolean,
   ): Record<string, number> {
     const out: Record<string, number> = {}
+    const smile = ((raw.mouthSmileLeft ?? 0) + (raw.mouthSmileRight ?? 0)) / 2
     for (const name in raw) {
       let v = raw[name]
-      if (name === 'eyeBlinkLeft' || name === 'eyeBlinkRight') v = blinkAtLevel(v, this.lift, this.neutralBlend?.[name])
+      if (name === 'eyeBlinkLeft' || name === 'eyeBlinkRight') v = blinkAtLevel(blinkWhileSmiling(v, smile), this.lift, this.neutralBlend?.[name])
+      else if (name === 'jawOpen') v = jawWhileSmiling(v, smile, this.lipGap)
       if (calibrate && this.neutralBlend) {
         const base = this.neutralBlend[name] ?? 0
         // Re-center on the user's rest face and rescale the remaining range so

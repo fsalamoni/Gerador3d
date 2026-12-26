@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { parseFaceTemplate } from '../src/lib/face-template'
 import { applyFaceToGlbMorphs } from '../src/lib/avatar-mapping'
-import { blinkAtLevel, CHEEK_WITH_SMILE, FaceStabilizer, FUNNEL_MAX, READ_GAIN } from '../src/lib/face-smoothing'
+import { blinkAtLevel, blinkWhileSmiling, CHEEK_WITH_SMILE, FaceStabilizer, FUNNEL_MAX, jawWhileSmiling, READ_GAIN } from '../src/lib/face-smoothing'
+import { blinkBesidesGaze } from '../src/lib/avatar-mapping'
 import templateFile from '../src/assets/ict-face.bin'
 
 const bin = readFileSync(new URL(templateFile, `file:///${__dirname.replace(/\\/g, '/')}/`))
@@ -143,5 +144,21 @@ ok('língua: a escolha a meio leva a meio', Math.abs(driven({ ...up, jawOpen: 1 
   const face = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
   for (let t = 10; t < 13; t++) stab.process({ blendshapes: { jawOpen: 0.1 }, matrix: face }, t * 33)
   ok('calibração: com rosto, termina', done)
+}
+{
+  // Leituras das quatro fotos do dono na câmera (2026-12-26): [piscada, olhar para baixo, sorriso, mandíbula, lábios].
+  const shut = (blink: number, down: number, smile: number) => blinkBesidesGaze(blinkWhileSmiling(blink, smile), down)
+  ok('rindo de olhos abertos: o olho não fecha', shut(0.58, 0.64, 0.88) < 0.1 && shut(0.52, 0.53, 0.81) < 0.1, [shut(0.58, 0.64, 0.88), shut(0.52, 0.53, 0.81)])
+  ok('gargalhada de olhos fechados: fecha (de 0,9 em diante o shutTight leva a 1)', shut(0.79, 0.84, 0.52) > 0.9, shut(0.79, 0.84, 0.52))
+  ok('sem sorriso a piscada não muda', blinkWhileSmiling(0.28, 0) === 0.28 && blinkWhileSmiling(0.7, 0) === 0.7)
+  ok('piscada inteira sorrindo continua inteira', blinkWhileSmiling(1, 1) === 1)
+  ok('gargalhada: a boca abre pela distância dos lábios', jawWhileSmiling(0.2, 0.52, 0.081) > 0.38, jawWhileSmiling(0.2, 0.52, 0.081))
+  ok('sorriso de boca fechada: a boca fica fechada', jawWhileSmiling(0, 0.81, 0.003) === 0)
+  ok('sem sorriso vale a leitura da câmera', jawWhileSmiling(0.7, 0, 0.093) === 0.7 && jawWhileSmiling(0.3, 0, 0.16) === 0.3)
+  ok('sem os pontos do rosto vale a leitura da câmera', jawWhileSmiling(0.2, 0.9, undefined) === 0.2)
+  const stab = new FaceStabilizer()
+  let out: Record<string, number> = {}
+  for (let t = 0; t < 60; t++) out = stab.process({ blendshapes: { jawOpen: 0.2, mouthSmileLeft: 0.54, mouthSmileRight: 0.51, eyeBlinkLeft: 0.56 }, matrix: null, lipGap: 0.081 }, t * 33).blendshapes
+  ok('no filtro: gargalhada abre a boca e sorriso não pisca', out.jawOpen > 0.38 && out.eyeBlinkLeft < 0.45, [out.jawOpen, out.eyeBlinkLeft])
 }
 process.exit(failed ? 1 : 0)
