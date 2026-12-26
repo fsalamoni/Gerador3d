@@ -363,7 +363,7 @@ export function paintedEye(at: (x: number, y: number) => Rgb | null, c: [number,
     if (touches > 0.04 * list.length + 3) for (const k of list) {
       const j = Math.floor(k / N) - H
       // Acima da íris só um branco que não se confunde com pele clara iluminada.
-      if (j > foot - 0.35 * r0 && (j < cj + 1.05 * r0 || gapOf(tone[k]!, white) < 0.4 * gapOf(tone[k]!, skin)) && Math.hypot((k % N) - H - ci, j - cj) < 3 * r0) sclera[k] = 1
+      if (tone[k] && j > foot - 0.35 * r0 && (j < cj + 1.05 * r0 || gapOf(tone[k]!, white) < 0.4 * gapOf(tone[k]!, skin)) && Math.hypot((k % N) - H - ci, j - cj) < 3 * r0) sclera[k] = 1
     }
   }
   if (!sclera.some((x) => x)) return null
@@ -392,7 +392,7 @@ export function paintedEye(at: (x: number, y: number) => Rgb | null, c: [number,
 
   // Cor: metade de baixo da íris, longe da pupila, do brilho e da sombra da pálpebra.
   const tint: Rgb[] = []
-  each((k, i, j) => { const d = Math.hypot(i - ci, j - cj); if (iris[k] && j < cj - 0.2 * r0 && d > 0.5 * r0 && gapOf(tone[k]!, white) > 20) tint.push(cells[k]!) })
+  each((k, i, j) => { const d = Math.hypot(i - ci, j - cj); if (iris[k] && tone[k] && j < cj - 0.2 * r0 && d > 0.5 * r0 && gapOf(tone[k]!, white) > 20) tint.push(cells[k]!) })
   // A mais viva das cores dali: a mediana de todas caía no preto da pupila grande.
   const vivid = (q: Rgb) => { const t = lab(q); return Math.hypot(t[1], t[2]) + 0.3 * t[0] }
   tint.sort((q, r) => vivid(r) - vivid(q))
