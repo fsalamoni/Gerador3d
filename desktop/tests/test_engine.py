@@ -226,5 +226,12 @@ with mock.patch.object(ls.facepoints, "weights", return_value="x"), \
     check("face-points: chave não vira caminho", fp(key="../x") == 400 and fp(images=[]) == 400)
     check("face-points: pede as referências só na primeira vez", (fp(), fp(refs=[{}]), fp()) == (409, 200, 200))
 
+# rede que acha o rosto: carregada uma vez por personagem e devolvida antes de gerar
+with mock.patch.object(ls.facepoints, "_network", side_effect=lambda p: object()) as load, \
+     mock.patch.dict(sys.modules, {"torch": mock.MagicMock()}):
+    one = ls.facepoints._loaded("x"); same = ls.facepoints._loaded("x") is one
+    ls.facepoints.release(); ls.facepoints._loaded("x"); ls.facepoints.release()
+    check("face-points: rede fica entre pedidos e sai ao liberar", same and load.call_count == 2 and ls.facepoints._net is None)
+
 print("\nRESULT:", "ALL PASS" if all(OK) else "SOME FAILED", f"({sum(OK)}/{len(OK)})")
 sys.exit(0 if all(OK) else 1)

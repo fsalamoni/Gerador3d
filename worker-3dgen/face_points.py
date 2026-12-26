@@ -17,7 +17,10 @@ SIDE = 518
 GRID = SIDE // 14
 NAMES = ["eyeLeft", "eyeRight", "mouthLeft", "mouthRight", "upperLip", "lowerLip"]
 PREFIX = "conditioner.main_image_encoder.model."
+KEEP = 20    # segundos com a rede na placa depois do último pedido: um personagem faz uns quatro, e carregar leva mais que responder
 _lock = threading.Lock()
+_net = None
+_timer = None
 
 
 def weights():
@@ -47,6 +50,31 @@ def _network(path):
     return net.eval().to("cuda", torch.float16)
 
 
+def _loaded(path):
+    """A rede, carregada só se não estiver na placa. Com `_lock` na mão."""
+    global _net, _timer
+    if _timer:
+        _timer.cancel()
+        _timer = None
+    if _net is None:
+        _net = _network(path)
+    return _net
+
+
+def _drop():
+    global _net
+    if _net is not None:
+        import torch
+        _net = None
+        torch.cuda.empty_cache()
+
+
+def release():
+    """Devolve a memória da placa. Chamado sozinho depois de `KEEP` segundos parado e antes de gerar."""
+    with _lock:
+        _drop()
+
+
 def _tokens(net, images):
     """[n, GRID, GRID, 1536], cada um com tamanho 1."""
     import numpy as np
@@ -73,15 +101,16 @@ def find(images, refs, cache: Path):
     import numpy as np
     import torch
     import torch.nn.functional as F
+    global _timer
     path = weights()
     if not path:
         raise RuntimeError("sem os pesos do Hunyuan3D-2mini")
     with _lock, torch.inference_mode():
         # No processador seriam minutos com o Estúdio parado: sem placa livre (geração em curso), o usuário marca os pontos.
-        if not torch.cuda.is_available() or torch.cuda.mem_get_info()[0] < 4e9:
+        if _net is None and (not torch.cuda.is_available() or torch.cuda.mem_get_info()[0] < 4e9):
             raise RuntimeError("placa de vídeo ocupada ou ausente")
-        net = _network(path)
         try:
+            net = _loaded(path)
             if refs:
                 grid = _tokens(net, [r["image"] for r in refs]).permute(0, 3, 1, 2)
                 vec, name, yaw = [], [], []
@@ -97,9 +126,13 @@ def find(images, refs, cache: Path):
             grids = _tokens(net, images)
             sims = grids.reshape(-1, grids.shape[-1]) @ vec.T
             sims = sims.view(len(images), GRID, GRID, -1)
-        finally:
-            del net
-            torch.cuda.empty_cache()
+        except BaseException:
+            net = None  # senão esta referência segura a memória
+            _drop()
+            raise
+        _timer = threading.Timer(KEEP, release)
+        _timer.daemon = True
+        _timer.start()
     out = [{} for _ in images]
     size = GRID * 4
     for turn in sorted(set(yaw.tolist())):
