@@ -325,6 +325,7 @@ const bin = readFileSync(new URL(templateFile, `file:///${__dirname.replace(/\\/
 const tpl = parseFaceTemplate(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLength) as ArrayBuffer)
 const ref = (i: number): V3 => [0, 1, 2].map((k) => tpl.positions[tpl.landmarks[i] * 3 + k]) as V3
 const mid = (...q: V3[]): V3 => [0, 1, 2].map((k) => q.reduce((s, v) => s + v[k], 0) / q.length) as V3
+const dist2 = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1])
 const heart = mid(ref(27), ref(8))
 const [RX, RY, RZ] = [8, 12, 9]
 const onHead = ([x, y]: V3): V3 => {
@@ -953,6 +954,66 @@ for (const [what, face, tall] of [['rosto liso', rig(() => SKIN, true), 0.35], [
   }
   ok(`${what}: a gengiva cobre a raiz do dente sem ser furada por ele`, crossed <= 1, crossed)
   ok(`${what}: aparece dente, e não só gengiva, com o lábio erguido`, least > tall, least)
+}
+
+// ── Rindo de verdade: várias expressões ao mesmo tempo ──
+{
+  /** A peça parada na soma das expressões, como o ao vivo a mostra. */
+  const posed = (m: THREE.Mesh, pose: Record<string, number>): THREE.Mesh => {
+    const g = new THREE.BufferGeometry().setAttribute('position', m.geometry.getAttribute('position').clone()).setIndex(m.geometry.index)
+    const p = g.getAttribute('position')
+    for (const [name, w] of Object.entries(pose)) {
+      const d = m.geometry.morphAttributes.position[m.morphTargetDictionary?.[name] ?? -1]
+      if (d) for (let v = 0; v < p.count; v++) p.setXYZ(v, p.getX(v) + w * d.getX(v), p.getY(v) + w * d.getY(v), p.getZ(v) + w * d.getZ(v))
+    }
+    return new THREE.Mesh(g)
+  }
+  const face = rig(() => SKIN, true)
+  const teeth = face.parts.find((p) => p.name.endsWith('teeth'))!
+  const both = (n: string, w: number) => ({ [n + 'Left']: w, [n + 'Right']: w })
+  // Lidas na câmera: riso de boca quase fechada, gargalhada e sorriso de boca fechada.
+  for (const [what, pose] of [
+    ['riso apertado', { ...both('mouthSmile', 0.85), ...both('mouthPress', 0.5), ...both('cheekSquint', 0.5), jawOpen: 0.12, mouthRollLower: 0.14, mouthRollUpper: 0.66 }],
+    ['gargalhada', { ...both('mouthSmile', 0.4), ...both('mouthPress', 0.54), ...both('mouthLowerDown', 0.18), ...both('mouthUpperUp', 0.13), jawOpen: 0.21, mouthRollLower: 0.13, mouthRollUpper: 0.2 }],
+    ['boca fechada', { ...both('mouthSmile', 0.77), ...both('mouthPress', 0.35), mouthShrugLower: 0.7, mouthRollLower: 0.06 }],
+  ] as [string, Record<string, number>][]) {
+    const [tooth, skin] = [front(posed(teeth, pose), ''), front(posed(face.mesh, pose), '')]
+    let through = 0
+    for (let x = ref(62)[0] - 2; x <= ref(62)[0] + 2; x += 0.1) for (let y = ref(66)[1] - 1.5; y < ref(62)[1] + 1.5; y += 0.1) { const over = tooth(x, y) - skin(x, y); if (over > 0 && over < 1.5) through++ }
+    ok(`${what}: nenhum dente atravessa o lábio`, through === 0, through)
+  }
+  // Boca aberta: o lábio de baixo faz um arco, e não um V.
+  const open = front(posed(face.mesh, { jawOpen: 1 }), '')
+  const half = (ref(54)[0] - ref(48)[0]) / 2
+  const [deep, side, corner] = [0, 0.5, 0.9].map((u) => {
+    let y = ref(66)[1] - 6
+    while (open(ref(62)[0] + u * half, y) > 0) y += 0.05
+    return y
+  })
+  ok('boca aberta é redonda embaixo', (corner - side) / (corner - deep) > 0.75, [deep, side, corner])
+}
+
+// ── Olho vermelho com moldura preta num rosto azul ──
+{
+  const wide = dist2(ref(36), ref(39))
+  const blue = rig((x, y) => {
+    const d = Math.hypot(x / 1.6, y) / wide
+    return d < 0.22 ? [170, 20, 10] : d < 0.36 ? [6, 6, 8] : [20, 110, 150]
+  })
+  const [p, c] = ['position', 'color'].map((n) => blue.mesh.geometry.getAttribute(n))
+  // Só a linha dos cílios pode ser preta: a pálpebra fechada, dali para cima, é da cor da pele.
+  const black = ['Left', 'Right'].map((side, k) => {
+    const e = k ? mid(ref(42), ref(45)) : mid(ref(36), ref(39))
+    const name = 'eyeBlink' + side
+    const d = blue.mesh.geometry.morphAttributes.position[blue.mesh.morphTargetDictionary![name]]
+    const tops = [blue.mesh, ...blue.parts].map((m) => front(m, name))
+    return [...new Set(blue.mesh.geometry.index!.array)].filter((v) => {
+      if (d.getY(v) > -0.05 || c.getX(v) + c.getY(v) + c.getZ(v) > 0.02) return false
+      const [x, y, z] = [p.getX(v) + d.getX(v), p.getY(v) + d.getY(v), p.getZ(v) + d.getZ(v)]
+      return Math.abs(x - e[0]) < 0.8 && y > e[1] - 0.15 && tops.every((top) => top(x, y) < z + 0.02)
+    }).length
+  })
+  ok('moldura preta do olho não desce com a pálpebra', Math.max(...black) < 3, black)
 }
 
 // ── Queixo que recua logo abaixo do lábio ──

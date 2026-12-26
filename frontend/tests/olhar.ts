@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { parseFaceTemplate } from '../src/lib/face-template'
 import { applyFaceToGlbMorphs } from '../src/lib/avatar-mapping'
-import { blinkAtLevel, blinkWhileSmiling, CHEEK_WITH_SMILE, FaceStabilizer, FUNNEL_MAX, jawWhileSmiling, READ_GAIN } from '../src/lib/face-smoothing'
+import { blinkAtLevel, blinkWhileSmiling, CHEEK_WITH_SMILE, eyesTogether, FaceStabilizer, FUNNEL_MAX, jawWhileSmiling, READ_GAIN } from '../src/lib/face-smoothing'
 import { blinkBesidesGaze } from '../src/lib/avatar-mapping'
 import templateFile from '../src/assets/ict-face.bin'
 
@@ -160,5 +160,21 @@ ok('língua: a escolha a meio leva a meio', Math.abs(driven({ ...up, jawOpen: 1 
   let out: Record<string, number> = {}
   for (let t = 0; t < 60; t++) out = stab.process({ blendshapes: { jawOpen: 0.2, mouthSmileLeft: 0.54, mouthSmileRight: 0.51, eyeBlinkLeft: 0.56 }, matrix: null, lipGap: 0.081 }, t * 33).blendshapes
   ok('no filtro: gargalhada abre a boca e sorriso não pisca', out.jawOpen > 0.38 && out.eyeBlinkLeft < 0.45, [out.jawOpen, out.eyeBlinkLeft])
+  ok('olhos juntos: diferença pequena vira a média', eyesTogether(0.78, 0.65) === eyesTogether(0.65, 0.78) && Math.abs(eyesTogether(0.78, 0.65) - 0.715) < 1e-9)
+  ok('olhos juntos: piscadela continua de um olho só', Math.abs(eyesTogether(0.8, 0.1) - 0.8) < 1e-9 && Math.abs(eyesTogether(0.1, 0.8) - 0.1) < 1e-9)
+  ok('olhos juntos: sem o outro olho vale a leitura', eyesTogether(0.4, undefined) === 0.4)
+  // Fotos 2, 3 e 4 inteiras pelo filtro: os dois olhos têm de sair iguais.
+  const fotos = [
+    { eyeBlinkLeft: 0.58, eyeBlinkRight: 0.54, eyeSquintLeft: 0.78, eyeSquintRight: 0.65, eyeLookDownLeft: 0.64, eyeLookDownRight: 0.68, mouthSmileLeft: 0.86, mouthSmileRight: 0.91 },
+    { eyeBlinkLeft: 0.79, eyeBlinkRight: 0.79, eyeSquintLeft: 0.49, eyeSquintRight: 0.58, eyeLookDownLeft: 0.84, eyeLookDownRight: 0.82, mouthSmileLeft: 0.54, mouthSmileRight: 0.51 },
+    { eyeBlinkLeft: 0.52, eyeBlinkRight: 0.53, eyeSquintLeft: 0.47, eyeSquintRight: 0.49, eyeLookDownLeft: 0.53, eyeLookDownRight: 0.71, mouthSmileLeft: 0.88, mouthSmileRight: 0.74 },
+  ]
+  for (const [i, foto] of fotos.entries()) {
+    const s = new FaceStabilizer()
+    let o: Record<string, number> = {}
+    for (let t = 0; t < 60; t++) o = s.process({ blendshapes: foto, matrix: null }, t * 33).blendshapes
+    const gap = Math.max(...['eyeBlink', 'eyeSquint', 'eyeLookDown'].map((n) => Math.abs(o[n + 'Left'] - o[n + 'Right'])))
+    ok(`foto ${i + 2}: olhos iguais dos dois lados`, gap < 0.03, gap)
+  }
 }
 process.exit(failed ? 1 : 0)

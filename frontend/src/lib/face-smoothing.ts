@@ -132,6 +132,23 @@ export function blinkWhileSmiling(blink: number, smile: number): number {
 }
 
 /**
+ * Os dois olhos andam juntos, salvo piscadela. A câmera lê um lado diferente do outro sem que o rosto esteja
+ * (rindo, nas fotos do dono: aperto 0,78 e 0,65; olhar para baixo 0,53 e 0,71), e com a piscada do sorriso
+ * já descontada essa diferença aparecia inteira: um olho bem mais aberto que o outro. Diferença de até 0,15
+ * vira a média dos dois; de 0,35 em diante (piscadela) cada olho segue o seu.
+ */
+const OTHER_EYE: Record<string, string> = {}
+for (const n of ['eyeBlink', 'eyeSquint', 'eyeLookDown', 'eyeLookUp']) {
+  OTHER_EYE[n + 'Left'] = n + 'Right'
+  OTHER_EYE[n + 'Right'] = n + 'Left'
+}
+export function eyesTogether(v: number, other: number | undefined): number {
+  if (other === undefined) return v
+  const mean = (v + other) / 2
+  return mean + (v - mean) * clamp01((Math.abs(v - other) - 0.15) / 0.2)
+}
+
+/**
  * Na risada o `jawOpen` da câmera cai: boca aberta com sorriso leu 0,20 e 0,11 onde a distância entre os
  * lábios era de boca bem aberta, e o personagem ria de boca fechada. Com sorriso, a abertura vem também
  * dessa distância. No rosto modelo a mandíbula toda aberta dá 0,164 da altura do rosto (meia: 0,089); os
@@ -264,6 +281,8 @@ export class FaceStabilizer {
     const smile = ((raw.mouthSmileLeft ?? 0) + (raw.mouthSmileRight ?? 0)) / 2
     for (const name in raw) {
       let v = raw[name]
+      const pair = OTHER_EYE[name]
+      if (pair) v = eyesTogether(v, raw[pair])
       if (name === 'eyeBlinkLeft' || name === 'eyeBlinkRight') v = blinkAtLevel(blinkWhileSmiling(v, smile), this.lift, this.neutralBlend?.[name])
       else if (name === 'jawOpen') v = jawWhileSmiling(v, smile, this.lipGap)
       if (calibrate && this.neutralBlend) {

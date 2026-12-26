@@ -158,6 +158,16 @@ inteira = 0,164). Boca em "o": `jawOpen` 0,70, lábios 0,093. Daí `blinkWhileSm
 lábios vem dos pontos 13/14 e 10/152 em `toFaceFrame`, quatro leituras por quadro, sem alocar. Limites: uma
 pessoa, fotos de 125 px; os números 0,45 e 0,015 pedem conferência com mais gente e com vídeo.
 
+**Dentes no riso, boca em V e moldura do olho (corrigido na 0.7.50):** com as leituras das fotos do dono
+(sorriso + `mouthPress` 0,35 a 0,54 + `mouthRollUpper` até 0,66) os dentes atravessavam a pele: 117 pontos no
+riso apertado e 26 na gargalhada, na cabeça de teste. A arcada agora recua com o lábio em cada expressão da
+boca; `tests/rosto.ts` soma as expressões como o ao vivo faz (4 dos 5 testes novos falham no código antigo).
+Comparado antes e depois em 20 personagens da biblioteca nas quatro expressões: nenhum piorou. O olho desigual
+no riso era da leitura (`eyeSquint` 0,78 e 0,65; `eyeLookDown` 0,53 e 0,71) e saiu com `eyesTogether`, uma
+conta escalar por canal, sem alocar. **Em aberto:** rasgos na testa quando os pontos dos olhos estão na altura
+da sobrancelha (o painel monta com o que recebe; falta saber se o detector falha no PC do dono); o palpite de
+`estimateFaceLandmarks` nesse personagem põe o olho 0,09 e a boca 0,10 acima do lugar.
+
 ## Plano, em ordem
 
 **Etapa 1: o que se monta é o que se transmite (M1, M2). Feita, falta validar no PC do Flavio.**

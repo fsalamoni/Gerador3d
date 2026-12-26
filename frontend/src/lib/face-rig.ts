@@ -842,6 +842,12 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const again = amount > 0 && Number.isFinite(amount) && shutMouth(gap, P, open.map((q) => -q * amount), jaws!, amount)
     if (again) moves.set('jawOpen', again)
   }
+  // Quanto a mais o lábio de baixo desce em (x, y) para a boca aberta ficar redonda; o forro atrás dele vai junto.
+  const rounder = gap ? null : roundMouth()
+  if (rounder) for (let v = 0; v < n0; v++) {
+    const [x, y, z] = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]
+    if (x > xL && x < xR && z > lipFront(x) - 2 && (lip.get(v) ?? (y < along(seam, x)[1] ? -1 : 1)) < 0) moves.get('jawOpen')![v * 3 + 1] += rounder(x, y)
+  }
   easeTears()
   for (const eye of eyes) closeLid(eye)
 
@@ -1136,13 +1142,19 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const color = middle(inner)
       const [eye, skin] = [lab(color), lab(middle(outer))]
       if (off(eye, skin) < 40) return null
+      // O preto que emoldura o olho também é olho: na pálpebra, ele descia com ela como um buraco. Sombra na pele guarda a cor.
+      const tint = (q: number[]) => Math.hypot(q[1], q[2])
+      const dark = (q: number[]) => q[0] < 0.4 * skin[0] && tint(q) < 0.45 * tint(skin)
       const outline = e.rim.map((p): [number, number] => [p[0], p[1]])
-      const reach = rays.map(([x, y]) => {
+      const walk = (black: boolean) => rays.map(([x, y]) => {
         const start = reachOutline(outline, [c[0], c[1]], x * wide, y * wide)
         let far = start
-        for (let d = start; d < 1.1 && d < far + 0.05; d += 0.01) { const q = see(c[0] + x * d * wide, c[1] + y * d * wide); if (q && off(lab(q), eye) < off(lab(q), skin)) far = d }
+        for (let d = start; d < 1.1 && d < far + 0.05; d += 0.01) { const q = see(c[0] + x * d * wide, c[1] + y * d * wide); if (q && (off(lab(q), eye) < off(lab(q), skin) || (black && dark(lab(q))))) far = d }
         return [start, far]
       })
+      // Moldura dá boa parte da volta; preto em poucos raios é a sombra da sobrancelha.
+      const [plain, framed] = [walk(false), walk(true)]
+      const reach = framed.filter((r, i) => r[1] > plain[i][1] + 0.02).length > 16 ? framed : plain
       if (reach.reduce((a, [start, far]) => a + far / start, 0) / 48 < 1.08) return null
       // Mediana da vizinhança tira um raio que escorreu por uma mancha; a média alisa.
       const calm = reach.map((_, i) => [-2, -1, 0, 1, 2].map((k) => reach[(i + k + 48) % 48][1]).sort((x, y) => x - y)[2])
@@ -1161,6 +1173,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const paint: Paint = (x, y) => {
         const k = smooth((-polygonDistance(rim, x, y) / wide - 0.03) / 0.1)
         const q = k ? clean(x, y) : null
+        const at = q ?? see(x, y)
+        if (at && dark(lab(at))) return at
         if (!q) return color
         // De 0 (cor da pele) a 1 (cor do olho), sem degrau: a sombra fica no meio do caminho.
         const [a, b] = [off(lab(q), eye), off(lab(q), skin)]
@@ -2090,6 +2104,26 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     }
   }
 
+  /** Na referência o lábio de baixo desce em reta do canto ao meio, e a boca aberta virava um V. Aqui ele desce em arco. */
+  function roundMouth(): ((x: number, y: number) => number) | null {
+    const open = moves.get('jawOpen')!
+    const [mx, half] = [(xL + xR) / 2, (xR - xL) / 2]
+    const fall = (from: number, to: number) => {
+      const l = [...lip].filter(([v, s]) => { const u = Math.abs(P[v * 3] - mx) / half; return s < 0 && u >= from && u < to })
+      return l.length ? l.reduce((a, [v]) => a + open[v * 3 + 1], 0) / l.length : NaN
+    }
+    const line = Array.from({ length: 10 }, (_, k): V3 => [(k + 0.5) / 10, fall(k / 10, (k + 1) / 10), 0]).filter((q) => Number.isFinite(q[1]))
+    if (line.length < 8) return null
+    const [deep, corner] = [line[0][1], line[line.length - 1][1]]
+    if (deep > corner) return null
+    return (x, y) => {
+      const u = Math.abs(x - mx) / half
+      if (u >= 1) return 0
+      const more = Math.min(0, corner + (deep - corner) * Math.sqrt(1 - u * u) - along(line, u)[1])
+      return more * (1 - smooth(Math.max(0, along(seam, x)[1] - y - 0.3) / 2.5)) * smooth((1 - u) / 0.15)
+    }
+  }
+
   /** Vizinhos de cada vértice, com os coincidentes (costura de UV) tratados como um só. */
   function ringOf(verts: number[]): Map<number, number[]> {
     const wanted = new Set(verts)
@@ -2450,6 +2484,39 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const outside = lows.filter((i) => { const [p, fall] = [spots.get(i)!, jawAt.get(i)!]; return under.at(p[0] + fall[0], squeeze(p[2] - back) + fall[2]) > p[1] + fall[1] - 0.1 })
     const out = new Set<number>(outside.length > 0.1 * lows.length ? outside : [])
     for (const tooth of out.size ? islands(tpl.parts.teeth) : []) if (tooth.some((i) => out.has(i))) for (const i of tooth) out.add(i)
+    // Lábio apertado, enrolado ou erguido recua, e o sorriso somado a ele recua mais: os dentes atravessavam a pele.
+    // Cada expressão leva a arcada inteira para trás o quanto o lábio dela recua, sozinha ou com o sorriso.
+    const recess = new Map<string, [number, number]>()
+    const bite = verts.get('teeth')!
+    const nearLips = skinTri.filter((_, i) => [0, 1, 2].some((k) => { const v = skinTri[i - (i % 3) + k] * 3; return Math.abs(P[v] - (xL + xR) / 2) < xR - xL && Math.abs(P[v + 1] - along(seam, P[v])[1]) < 4 && P[v + 2] > front - 4 }))
+    if (bite.length) {
+      const poke = (pose: string[]): [number, number] => {
+        const [skinP, d] = [P.slice(0, n0 * 3), new Float32Array(3)]
+        for (const name of pose) moves.get(name)?.forEach((x, i) => { skinP[i] += x })
+        const map = new DepthMap(skinP, nearLips, -5, -7, 101, 121, 0.1)
+        const at = new Map(bite.map((i) => { const p = spots.get(i)!; return [i, [p[0], p[1], squeeze(p[2] - back) - (tuck.get(i) ?? 0)]] }))
+        for (const name of pose) {
+          const s = tpl.shapes.get(name)
+          s?.idx.forEach((i, k) => { const p = at.get(i); if (p) { carry(i, s.d, k * 3, opts.gain, d, 0, true); for (let c = 0; c < 3; c++) p[c] += d[c] } })
+        }
+        const most: [number, number] = [0, 0]
+        for (const [i, p] of at) {
+          const over = p[2] + 0.12 - map.at(p[0], p[1])
+          // Muito à frente da pele já não é o lábio: é o fundo visto pela boca aberta.
+          if (over < 1.5) most[below.has(i) ? 1 : 0] = Math.max(most[below.has(i) ? 1 : 0], over)
+        }
+        return most
+      }
+      const smile = ['mouthSmileLeft', 'mouthSmileRight']
+      const bases = [[], smile].map((pose) => ({ pose, at: poke(pose) }))
+      for (const name of moves.keys()) {
+        if (!/^mouth/.test(name) || /Right$/.test(name)) continue
+        const pair = /Left$/.test(name) ? [name, name.replace(/Left$/, 'Right')] : [name]
+        const more = bases.map((b) => poke([...b.pose, ...pair]).map((x, k) => x - b.at[k]))
+        const need = [0, 1].map((k) => Math.max(0, ...more.map((m) => m[k])) / pair.length) as [number, number]
+        if (need[0] > 0.02 || need[1] > 0.02) for (const q of pair) recess.set(q, need)
+      }
+    }
     const color = { inner: 0x6e2c32, gums: o.gumColor ?? 0xb4585c, tongue: o.tongueColor ?? 0xe07a7e, teeth: wish.color ?? o.teethColor ?? 0xf3eee4 }
     const rough = { inner: 0.75, gums: 0.4, tongue: 0.55, teeth: 0.4 }
     // Queixo curto demais para o interior: alguma parte dele fica na frente da pele que se vê ali (o pescoço) ou no vazio.
@@ -2510,9 +2577,13 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
           const at = slot.get(s.idx[k])
           if (at === undefined) continue
           carry(s.idx[k], s.d, k * 3, opts.gain, d, at * 3, true)
+          // Só a parte do forro que desce com o lábio, e menos para o fundo.
+          if (rounder && part === 'inner' && name === 'jawOpen' && d[at * 3 + 1] < -1) d[at * 3 + 1] += rounder(pos[at * 3], pos[at * 3 + 1]) * (1 - smooth((front - pos[at * 3 + 2] - 1) / 3))
           if (Math.hypot(d[at * 3], d[at * 3 + 1], d[at * 3 + 2]) > 0.02) moved = true
         }
-        if (moved) deltas.set(name, d)
+        const need = part === 'teeth' || part === 'gums' ? recess.get(name) : undefined
+        if (need) ids.forEach((i, k) => { d[k * 3 + 2] -= need[below.has(i) ? 1 : 0] })
+        if (moved || need) deltas.set(name, d)
       }
       const made = part === 'tongue' ? makeTongue(pos, deltas, front) : null
       if (made) ({ pos, deltas } = made)
