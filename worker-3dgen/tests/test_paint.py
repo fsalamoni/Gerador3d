@@ -262,5 +262,49 @@ check("metal definido fica", metal(metallicFactor=0.8) == 0.8)
 check("mapa de metal fica", metal(metallicRoughnessTexture="mapa") is None)
 check("malha sem material passa direto", backends._sem_metal(box) is box)
 
+def test_um_modelo_por_vez():
+    """Os dois modelos da pintura nunca ficam carregados juntos, e o segundo sai mesmo se falhar."""
+    vivos, juntos = [], []
+
+    def modelo(nome, falha=False):
+        class Modelo:
+            def __init__(self, config):
+                self.pipeline = nome
+                vivos.append(nome)
+                juntos.append(len(vivos))
+            def __call__(self, *a):
+                if falha:
+                    raise RuntimeError("sem placa")
+                return nome
+        return Modelo
+    for falha in (False, True):
+        modulo = types.SimpleNamespace(Light_Shadow_Remover=modelo("luz"), Multiview_Diffusion_Net=modelo("vistas", falha),
+                                       Hunyuan3DPaintPipeline=type("P", (), {}))
+        backends._um_modelo_por_vez(modulo)
+        pintura = modulo.Hunyuan3DPaintPipeline()
+        pintura.config, pintura.models = None, {}
+        with mock.patch.object(backends, "_soltar", vivos.remove):
+            pintura.load_models()
+            nada = not vivos
+            luz = [pintura.models["delight_model"]("foto") for _ in range(2)]
+            uma_carga = vivos == ["luz"]
+            try:
+                saiu = pintura.models["multiview_model"]("foto", [], [])
+            except RuntimeError:
+                saiu = "erro"
+        check("pintura carrega um modelo por vez" + (" (com falha)" if falha else ""),
+              nada and uma_carga and luz == ["luz"] * 2 and saiu == ("erro" if falha else "vistas") and max(juntos) == 1 and not vivos)
+
+
+def test_memoria_livre():
+    livre = backends._memoria_livre_gb()
+    check("memória livre: número positivo", livre > 0)
+    check("o alocador do torch devolve o que é liberado", os.environ.get("MIMALLOC_PURGE_DELAY") == "0")
+
+
+test_um_modelo_por_vez()
+test_memoria_livre()
+
+
 print("\nRESULT:", "ALL PASS" if all(OK) else "SOME FAILED", f"({sum(OK)}/{len(OK)})")
 sys.exit(0 if all(OK) else 1)

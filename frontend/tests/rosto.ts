@@ -7,11 +7,11 @@ import type { FaceLandmarks } from '../src/lib/face-frame'
 import { buildFaceRig, EYE_ANATOMY_NAME, withoutGlint, type FaceLook } from '../src/lib/face-rig'
 import { parseFaceTemplate, type V3 } from '../src/lib/face-template'
 import { findMouthGap } from '../src/lib/mouth-gap'
-import { goggleEye, ownIrises, paintedEye } from '../src/lib/painted-eye'
+import { buttonEye, goggleEye, ownIrises, paintedEye } from '../src/lib/painted-eye'
 import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
 import { computeFaceFrame, restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
-import { crooked, missesMouth } from '../src/lib/face-landmark-detect'
+import { crooked, missesMouth, sunk } from '../src/lib/face-landmark-detect'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
 import { beastFace, behindBeak, mouthEnd, openBeak, paintedFace, underMoustache } from '../src/lib/painted-face'
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
@@ -47,6 +47,21 @@ const pale = (x: number, y: number): Rgb => (Math.hypot(x, y) < 1.3 ? [62, 56, 1
 ok('íris roxa em pele quase branca é olho', near(paintedEye(pale, [0, 0], 3)?.iris?.radius ?? 9, 1.3, 0.25))
 ok('estátua (sem íris) não conta', paintedEye(() => [200, 198, 192], [0, 0], 3) === null)
 
+// Olho de botão (cachorro de desenho): mancha escura com brilho, cercada direto pelo pelo; a distância entre os olhos é 200.
+const button = (white: boolean) => (x: number, y: number): Rgb => {
+  const r = Math.hypot(x / 1.15, y)
+  if (r < 22) return Math.hypot(x + 8, y - 8) < 5 ? [240, 238, 236] : [52, 40, 44]
+  return white && r < 34 ? [245, 245, 245] : SKIN
+}
+const bead = buttonEye(button(false), [4, -3], 200)
+ok('olho de botão é medido até o pelo, com brilho e marca fora do centro', !!bead && near(bead.width, 53.6, 5) && near(bead.height, 46.6, 5) && Math.hypot(...bead.center) < 4, bead && [bead.width, bead.height, bead.center])
+ok('olho com branco em volta, ou pele lisa, não é olho de botão', buttonEye(button(true), [0, 0], 200) === null && buttonEye(() => SKIN, [0, 0], 200) === null)
+ok('pupila preta dentro de íris colorida não é olho de botão', buttonEye(eyeAt(100, 90, 50), [0, 0], 200) === null)
+// Robô: aro azul e moldura cinza em volta da lente preta; sem o pedido de lente, não é botão.
+const lamp = (x: number, y: number): Rgb => { const r = Math.hypot(x, y); return r < 30 ? [16, 14, 16] : r < 36 ? [70, 200, 235] : r < 46 ? [110, 105, 104] : r < 54 ? [40, 38, 40] : [222, 214, 214] }
+const lensed = buttonEye(lamp, [3, 2], 200, true)
+ok('lente de robô é o olho inteiro', !!lensed && near(lensed.width, 63.6, 5) && near(lensed.height, 63.6, 5) && buttonEye(lamp, [3, 2], 200) === null, lensed && [lensed.width, lensed.height])
+
 // ── Rosto pintado inteiro, visto de frente (desenho que o detector humano não reconhece) ──
 const S = 512
 const drawing = (mouth: boolean) => (x: number, y: number): Rgb | null => {
@@ -58,6 +73,15 @@ const toon = paintedFace(drawing(true), S)
 ok('desenho: os dois olhos', !!toon && near(toon.eyes[0].look[0], 190, 4) && near(toon.eyes[1].look[0], 322, 4) && near(toon.eyes[0].look[1], -240, 4), toon?.eyes.map((e) => e.look))
 ok('desenho: a boca, de canto a canto', !!toon?.mouth && near(toon.mouth.left[0], 226, 5) && near(toon.mouth.right[0], 286, 5) && toon.mouth.upper[1] < toon.mouth.lower[1] && near(toon.mouth.lower[1], 334, 5), toon?.mouth)
 ok('par de olhos sem boca não inventa boca', paintedFace(drawing(false), S)?.mouth === null)
+// Garoto de desenho: a boca é um risquinho claro, e a sombra do pescoço, larga e lá atrás, ganhava dela.
+const thin = (line: boolean) => (x: number, y: number): Rgb | null => {
+  const c = drawing(false)(x, y)
+  return !c ? c : line && Math.abs(x - 256) < 14 && Math.abs(y - 318) < 2 ? [205, 160, 135] : Math.abs(x - 256) < 28 && Math.abs(y - 362) < 5 ? [170, 90, 70] : c
+}
+const back = (_: number, y: number) => (y > 345 ? -80 : 0)
+const small = paintedFace(thin(true), S, back)?.mouth
+ok('risquinho no rosto vale mais que a sombra do pescoço', !!small && near(small.lower[1], 320, 5) && near(small.left[0], 242, 5) && near(small.right[0], 270, 5), small)
+ok('só a sombra do pescoço não é boca', paintedFace(thin(false), S, back)?.mouth === null)
 // Macaco de desenho: boca vermelha em pé, e a gola larga embaixo dela.
 const oh = paintedFace((x, y) => { const c = drawing(false)(x, y); return !c ? c : ((x - 256 + (y - 318) * 0.3) / 13) ** 2 + ((y - 318) / 20) ** 2 < 1 ? [190, 30, 30] : Math.abs(x - 256) < 22 && Math.abs(y - 368) < 4 ? [170, 90, 70] : c }, S)?.mouth
 ok('boca em "o" vale mais que a gola', !!oh && near(oh.upper[1], 298, 5) && near(oh.lower[1], 338, 5), oh)
@@ -239,6 +263,17 @@ if (gap) {
   const snouty = (x: number, y: number) => (beast(x, y) ? round(x, y) + 60 * Math.sqrt(Math.max(0, 1 - ((x - 256) / 75) ** 2 - ((y - 280) / 90) ** 2)) : -Infinity)
   const cow = beastFace(beast, snouty, S, [60, 460])
   ok('bicho de frente: olhos e boca', !!cow && near(cow.eyes[0][0], 206, 3) && near(cow.eyes[1][0], 306, 3) && near(cow.mouth.left[0], 211, 6) && near(cow.mouth.right[0], 301, 6) && near(cow.mouth.upper[1], 325, 6), JSON.stringify(cow))
+  // Cachorro de desenho: olhos de botão grandes e uma boca clarinha.
+  const dog = (x: number, y: number): Rgb | null => {
+    if (Math.hypot(x - 256, y - 256) > 200) return null
+    for (const cx of [170, 342]) { const k = (Math.hypot((x - cx) / 31, (y - 230) / 27) - 0.85) / 0.3; if (k < 1) return [52, 40, 44].map((c) => c + 162 * Math.max(0, k)) as Rgb }
+    return Math.hypot(x - 256, y - 262) < 26 ? [52, 40, 44] : Math.abs(x - 256) < 22 && Math.abs(y - 340) < 6 ? [205, 140, 90] : [214, 212, 206]
+  }
+  const plump = (x: number, y: number) => (Math.hypot(x - 256, y - 256) > 200 ? -Infinity : 90 * Math.max(0, 1 - Math.hypot(x - 256, y - 300) / 110) - 0.004 * (x - 256) ** 2)
+  const pup = beastFace(dog, plump, S, [56, 456])
+  ok('cachorro de olhos de botão: olhos e a boca clarinha', !!pup && near(pup.eyes[0][0], 170, 8) && near(pup.eyes[1][0], 342, 8) && near((pup.mouth.upper[1] + pup.mouth.lower[1]) / 2, 340, 8), pup)
+  const chest = (z: number) => ({ eyeLeft: [-0.5, 0, 0], eyeRight: [0.5, 0, 0], upperLip: [0, -0.9, z] }) as unknown as FaceLandmarks
+  ok('boca lida no peito não vale; um pouco recuada, sim', sunk(chest(-0.4), new THREE.Matrix4()) && !sunk(chest(-0.1), new THREE.Matrix4()))
   ok('o mesmo desenho numa parede chata não é bicho', beastFace(beast, () => 0, S, [60, 460]) === null)
   ok('focinho sem mandíbula embaixo não tem boca', beastFace(beast, (x, y) => snouty(x, y) - (y > 330 ? 80 : 0), S, [60, 460]) === null)
 }
@@ -409,6 +444,29 @@ for (const s of ['Left', 'Right']) for (const w of [0.3, 0.5, 0.7, 1]) {
     if (leaf(x, y) > Math.max(...rest.map((f) => f(x, y)))) seen++
   }
   ok(`desenho: a pálpebra de baixo ${s} só aparece com o olho fechado (${w})`, w === 1 ? seen > 20 : seen === 0, seen)
+}
+
+// Fechado, nem um ponto do globo aparece. A malha se desloca aos poucos: em algumas posições um triângulo só encosta
+// na linha do corte e sai inteiro, e a ponta que sobrava não descia com a pálpebra.
+{
+  const holes = [3].map((k) => {
+    const shut = rig(eyeAt(2.8, 1.1, 0.55), true, 0, undefined, ([x, y, z]) => [x + 0.05 * Math.sin(7 * y + k), y + 0.05 * Math.sin(9 * x + 2 * k), z])
+    return ['Left', 'Right'].reduce((sum, s) => {
+      const e = marks(false)[s === 'Left' ? 'eyeLeft' : 'eyeRight']
+      const [skin, ...ball] = [shut.mesh, ...shut.parts.filter((m) => m.name.includes(`_${s}_`))].map((m) => {
+        const [q, id] = [m.geometry.getAttribute('position'), m.geometry.index!.array]
+        const near = new THREE.Mesh(m.geometry.clone().setIndex([...id].filter((_, i) => { const v = id[i - (i % 3)]; return q.getZ(v) > 0 && Math.hypot(q.getX(v) - e[0], q.getY(v) - e[1]) < 2.5 })))
+        near.morphTargetDictionary = m.morphTargetDictionary
+        return front(near, `eyeBlink${s}`)
+      })
+      for (let i = -45; i <= 45; i++) for (let j = -30; j <= 30; j++) {
+        const [x, y] = [e[0] + i * 0.03, e[1] + j * 0.03]
+        if (Math.max(...ball.map((f) => f(x, y))) > skin(x, y)) sum++
+      }
+      return sum
+    }, 0)
+  })
+  ok('olho fechado: nenhum furo na borda da pálpebra', holes.every((n) => n === 0), holes)
 }
 
 // Olho fechado visto de lado: por baixo da borda da pálpebra não pode aparecer o globo.

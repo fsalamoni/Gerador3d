@@ -119,6 +119,8 @@ const WEAK: [string, number][] = [
 export const READ_GAIN: Record<string, number> = Object.fromEntries(
   WEAK.flatMap(([n, g]) => (n === 'mouthFunnel' || n.startsWith('mouthShrug') || n.startsWith('mouthRoll') ? [[n, g]] : [[n + 'Left', g], [n + 'Right', g]])),
 )
+/** Acima disto o "o" da fala vira bico no lábio de cima e mostra os dentes (visto em 4 personagens a 0,7). */
+export const FUNNEL_MAX = 0.45
 /** A bochecha sobe com o sorriso; a câmera nunca a lê (0 com a forma a 100%), e sem ela a risada fica só na boca. */
 export const CHEEK_WITH_SMILE = 0.6
 
@@ -243,6 +245,7 @@ export class FaceStabilizer {
         v = clamp01(v * this.gain)
       }
       v *= READ_GAIN[name] ?? 1
+      if (name === 'mouthFunnel' && v > FUNNEL_MAX) v = FUNNEL_MAX
       out[name] = clamp01(this.filterFor(name).filter(v, tMs))
     }
     if ('mouthSmileLeft' in out) out.cheekSquintLeft = Math.max(out.cheekSquintLeft ?? 0, CHEEK_WITH_SMILE * out.mouthSmileLeft)

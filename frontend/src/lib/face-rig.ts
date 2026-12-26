@@ -19,7 +19,7 @@ import { EditMesh } from './face-mesh-cut'
 import { reduceGeometry } from './mesh-reduce'
 import { buildMuzzleRig, muzzleFrame, readTexels, skinColor, TOOTH_SIZE } from './muzzle-rig'
 import { findMouthGap, type MouthGap } from './mouth-gap'
-import { gapOf, goggleEye, lab, ownIrises, paintedEye, type OwnIris, type PaintedEye } from './painted-eye'
+import { buttonEye, gapOf, goggleEye, lab, ownIrises, paintedEye, type OwnIris, type PaintedEye } from './painted-eye'
 import { computeFaceFrame, faceForward, meshCentroid, type FaceLandmarks } from './face-frame'
 
 export const MOUTH_INTERIOR_NAME = 'GR3D_MouthInterior'
@@ -692,10 +692,22 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       return lo
     })
     for (let v = first; v < edit.count; v++) rim.add(v)
-    edit.removeTriangles((a, b, c) => inBand(a) && inBand(b) && inBand(c)
-      && polygonDistance(eye.rim, (P[a * 3] + P[b * 3] + P[c * 3]) / 3, (P[a * 3 + 1] + P[b * 3 + 1] + P[c * 3 + 1]) / 3) < 0)
+    const gone = new Set<number>()
+    edit.removeTriangles((a, b, c) => {
+      const out = inBand(a) && inBand(b) && inBand(c)
+        && polygonDistance(eye.rim, (P[a * 3] + P[b * 3] + P[c * 3]) / 3, (P[a * 3 + 1] + P[b * 3 + 1] + P[c * 3 + 1]) / 3) < 0
+      if (out) for (const v of [a, b, c]) gone.add(v)
+      return out
+    })
     if (eye.drawn) dropIslands(rim)
     const used = new Set(edit.tri)
+    // Um triângulo que só encosta na linha sai inteiro, e a ponta de fora vira borda. Sem contar como borda ela
+    // não descia com a pálpebra e abria um dente no olho fechado. Na costura de UV, o vértice gêmeo vai junto.
+    if (!eye.drawn) {
+      const spot = (v: number) => [0, 1, 2].map((c) => Math.round(P[v * 3 + c] * 1e4)).join()
+      const cut = new Set([...rim, ...[...gone].filter((v) => signed(P[v * 3], P[v * 3 + 1]) > 0)].map(spot))
+      for (const v of used) if (inBand(v) && cut.has(spot(v))) rim.add(v)
+    }
     for (const v of rim) if (used.has(v)) lidRim.push({ v, eye })
     // O globo encosta por trás da borda das pálpebras. Um vinco fundo não pode empurrá-lo
     // para dentro da cabeça: usa o quartil, e a pele que sobrar atrás se assenta sobre ele.
@@ -1115,14 +1127,25 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       paints[k] = keepPaint(looks[k], drawn)
       return drawn
     })
+    // Bicho ou robô lido pela pintura: o olho de botão não tem branco, e a medida acima punha o focinho claro no lugar dele.
+    const buttons = (lens: boolean): boolean => {
+      if (lm.points) return false
+      const full = marks.map(([mx, my]) => paintOn(new DepthMap(P, edit.tri, mx - 0.6 * apart, my - 0.6 * apart, 241, 241, apart / 200)))
+      const [one, two] = marks.map((m, k) => buttonEye(full[k], [m[0], m[1]], apart, lens))
+      if (!one || !two || Math.max(one.width, two.width) > 1.6 * Math.min(one.width, two.width)) return false
+      for (const [k, eye] of [one, two].entries()) [seen[k], looks[k], paints[k]] = [eye, full[k], keepPaint(full[k], eye)]
+      return true
+    }
+    buttons(false)
     if (!seen[0] && !seen[1]) {
       // Olhão em que a janela da medida cabe inteira no branco. Vem em par de tamanho parecido; um só é engano.
       const wide = marks.map(([mx, my]) => paintOn(new DepthMap(P, edit.tri, mx - 3.2 * human, my - 3.2 * human, 257, 257, human / 40)))
       const [one, two] = marks.map(([mx, my], k) => goggleEye(wide[k], [mx, my], human))
-      if (!one || !two || Math.max(one.width, two.width) > 1.6 * Math.min(one.width, two.width)) return followPaint(fits) ?? keepOwn(fits)
-      // Franja por cima de um deles: a pálpebra dos dois fica com a cor mais clara, a da pele.
-      one.skin = two.skin = lab(one.skin)[0] > lab(two.skin)[0] ? one.skin : two.skin
-      for (const [k, eye] of [one, two].entries()) [seen[k], looks[k], paints[k]] = [eye, wide[k], keepPaint(wide[k], eye)]
+      if (one && two && Math.max(one.width, two.width) <= 1.6 * Math.min(one.width, two.width)) {
+        // Franja por cima de um deles: a pálpebra dos dois fica com a cor mais clara, a da pele.
+        one.skin = two.skin = lab(one.skin)[0] > lab(two.skin)[0] ? one.skin : two.skin
+        for (const [k, eye] of [one, two].entries()) [seen[k], looks[k], paints[k]] = [eye, wide[k], keepPaint(wide[k], eye)]
+      } else if (!buttons(true)) return followPaint(fits) ?? keepOwn(fits)
     }
     // Um lado encoberto (franja, sombra): espelha o outro em volta do ponto marcado. Um lado medido bem mais
     // estreito perdeu um pedaço do branco: espelha o outro em volta da íris, e a pintura segue a dele.

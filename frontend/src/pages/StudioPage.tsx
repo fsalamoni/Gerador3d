@@ -79,6 +79,8 @@ export default function StudioPage() {
       return
     }
     setRigMode(false)
+    // Escolhido o personagem, a lista se recolhe e os botões sobem. Os de fábrica têm ajustes dentro dela.
+    setListOpen(source.kind === 'none' || source.url.startsWith('/models/'))
   }, [source])
 
   const generated = useMemo(

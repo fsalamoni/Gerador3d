@@ -154,6 +154,48 @@ function polygonHas(rim: [number, number][], x: number, y: number): boolean {
 }
 
 /**
+ * Olho de botão: uma mancha escura cercada direto pela pele, sem branco (cachorro de desenho, bicho de pelúcia).
+ * `paintedEye` tomava por branco do olho o focinho claro ao lado dela. `apart` = distância entre os dois olhos.
+ * `lens` = olho de robô: em volta há um aro de outra cor, então o que se exige é a mancha ser grande e bem redonda.
+ */
+export function buttonEye(at: (x: number, y: number) => Rgb | null, c: [number, number], apart: number, lens = false): PaintedEye | null {
+  const step = apart / 200
+  const tone = (x: number, y: number) => { const q = at(x, y); return q && lab(q) }
+  const core = tone(...c)
+  if (!core || core[0] > 35) return null
+  const rays = Array.from({ length: 48 }, (_, k) => [Math.cos((k * Math.PI) / 24), Math.sin((k * Math.PI) / 24)])
+  /** Até onde vai o escuro em cada raio; `skip` = quanto de brilho pintado se pode saltar. O brilho que ainda corta uns poucos raios some na mediana dos vizinhos. */
+  const reach = (from: [number, number], skip: number) => rays.map(([x, y]) => {
+    let last = 0
+    for (let r = 0; r < 0.4 * apart && r - last <= skip + step; r += step) { const q = tone(from[0] + r * x, from[1] + r * y); if (q && q[0] < core[0] + 25) last = r }
+    return last
+  }).map((_, i, all) => median(Array.from({ length: 15 }, (_, k) => all[(i + k + 41) % 48])))
+  let look = c
+  for (let n = 0, skip = 0; n < 5; n++) {
+    const r = reach(look, skip)
+    skip = 0.4 * median(r)
+    look = [0, 1].map((k) => look[k] + (2 * rays.reduce((s, q, i) => s + q[k] * r[i], 0)) / rays.length) as [number, number]
+  }
+  const edge = reach(look, 0.4 * median(reach(look, 0)))
+  const R = median(edge)
+  if (R < 0.09 * apart || Math.min(...edge) < 0.55 * R || Math.max(...edge) > 1.6 * R) return null
+  if (lens && (R < 0.1 * apart || Math.max(...edge) > 1.4 * Math.min(...edge))) return null
+  // Com branco ou íris em volta, a cor muda de novo antes de três raios; o pelo continua em boa parte da volta
+  // (medido: 21 e 32 dos 48 raios no cachorro, nenhum em olhos com branco).
+  const around = rays.map(([x, y], i) => [1.35, 3].map((k) => tone(look[0] + k * edge[i] * x, look[1] + k * edge[i] * y)))
+  if (!lens && around.filter(([p, q]) => p && q && p[0] > core[0] + 25 && gapOf(p, q) < 16).length < 18) return null
+  const outline = hull(rays.map(([x, y], i): [number, number] => [look[0] + 1.06 * edge[i] * x, look[1] + 1.06 * edge[i] * y]))
+  const [xs, ys] = [0, 1].map((k) => outline.map((p) => p[k]))
+  const [width, height] = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]
+  const above = rays.flatMap(([x, y], i) => { const q = y > 0.5 ? at(look[0] + 1.5 * edge[i] * x, look[1] + 1.5 * edge[i] * y) : null; return q ? [q] : [] })
+  const color = at(...look) ?? at(...c)!
+  return {
+    outline, width, height, center: [(Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2],
+    skin: medianRgb(above.length ? above : [color]), white: color, iris: { radius: Math.min(width, height) / 2, color }, look, blank: [],
+  }
+}
+
+/**
  * Olhão de desenho: globo branco e redondo com uma pupila escura miúda (vaca, burro), que `paintedEye`
  * não mede porque a janela dele cabe inteira no branco. Raios a partir da pupila acham a beira dela e a do branco.
  */

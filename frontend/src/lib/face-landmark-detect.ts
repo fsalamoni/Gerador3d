@@ -9,7 +9,7 @@ import * as THREE from 'three'
 import { createImageLandmarker } from './face-tracking'
 import { IS_LOCAL } from './runtime'
 import type { FaceLandmarks, LandmarkKey, V3 } from './face-frame'
-import { beastFace, behindBeak, mouthEnd, openBeak, paintedFace, underMoustache } from './painted-face'
+import { beastFace, behindBeak, mouthEnd, openBeak, paintedFace, SURE, underMoustache } from './painted-face'
 import { DepthMap } from './face-rig'
 import { lab } from './painted-eye'
 import { closedLash, readEyes, type EyeCorners } from './eye-color'
@@ -95,6 +95,10 @@ export async function detectFaceLandmarks(
       }
       return null
     }
+    // `firm`: todas as vistas concordaram (assim em todos os rostos de gente certos do banco); `sure`: o último
+    // desenho lido é um bicho de lados iguais. Leitura de gente que hesita perde para ele: num cachorro de olhos
+    // de botão, os olhos de gente caíram nas bochechas do focinho.
+    let [firm, sure] = [false, false]
     /**
      * Rosto de verdade fica no mesmo lugar visto um pouco de lado e sem luz; engano (dois brilhos no
      * cabelo, os dedos da mão) some ou muda a cada vista. Medido em 11 bustos: até 0,19 da distância
@@ -129,6 +133,7 @@ export async function detectFaceLandmarks(
       copy.matrix.copy(rest)
       copy.updateMatrixWorld(true)
       camera.copy(cam)
+      firm = same === views.length
       return same >= (painted ? 3 : 2)
     }
     /** Foto da malha só com a pintura: a cor em cada pixel, `null` no fundo. */
@@ -176,19 +181,22 @@ export async function detectFaceLandmarks(
       }
       const row = (y: number) => (0.5 - (y - mid.y) / (2 * half)) * SIZE
       const cartoon = () => {
-        const face = paintedFace(view, SIZE)
+        const face = paintedFace(view, SIZE, depth)
         const mouth = face && (openBeak(depth, face.eyes) ?? (behindBeak(depth, face) ? null : face.mouth))
         // Mancha de onça também faz par de olhos: com boca embaixo, só rosto. E num personagem de pé
         // os olhos não ficam no terço de baixo (as manchas do peito da onça, sim).
         if (!mouth || face.eyes.some((e) => -e.look[1] > row(bb.min.y + 0.33 * size.y))) return null
         return { eyes: face.eyes.map((e): [number, number] => [e.look[0], -e.look[1]]), mouth }
       }
-      const face = cartoon() ?? (beast ? beastFace(view, depth, SIZE, [row(bb.max.y), row(bb.min.y)]) : null)
+      const toon = cartoon()
+      const animal = !toon && beast ? beastFace(view, depth, SIZE, [row(bb.max.y), row(bb.min.y)]) : null
+      const face = toon ?? animal
       if (!face) return null
       const { left, right, upper, lower } = face.mouth
       const [a, b] = face.eyes.map(on)
       const lips = [left, right, upper, lower].map(on)
       if (!a || !b || lips.some((p) => !p)) return null
+      sure = !!animal && animal.alike > SURE
       return { eyeLeft: a, eyeRight: b, mouthLeft: lips[0]!, mouthRight: lips[1]!, upperLip: lips[2]!, lowerLip: lips[3]! }
     }
     const attempt = (upright: THREE.Matrix4, parts: number[], strict = false): FaceLandmarks | null => {
@@ -293,8 +301,10 @@ export async function detectFaceLandmarks(
     const first = attempt(given, [1, 0.65, 0.4, 0.25, 0.16])
     if (!rotations) return first
     // Em boca de desenho o detector de gente às vezes põe os lábios no queixo: aí vale a pintura.
-    const cartoon = painted || !first ? drawn(!first || crooked(first)) : null
-    if (first && !(cartoon && missesMouth(first, cartoon))) return first
+    const lost = !!first && sunk(first, given)
+    const wavers = !!first && !firm
+    const cartoon = painted || !first ? drawn(!first || lost || wavers || crooked(first)) : null
+    if (first && !lost && !(cartoon && ((wavers && sure) || missesMouth(first, cartoon)))) return first
     if (cartoon) return cartoon
     const tips = [[0, 0, 0], [0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [2, 0, 0]]
     for (const [x, , z] of tips) {
@@ -347,6 +357,12 @@ export function crooked(face: FaceLandmarks): boolean {
   const [middle, span] = [a.clone().add(b).multiplyScalar(0.5), b.clone().sub(a)]
   const sides = [-v(face.mouthLeft as V3).sub(middle).dot(span), v(face.mouthRight as V3).sub(middle).dot(span)]
   return Math.min(...sides) < 0.3 * Math.max(...sides)
+}
+
+/** Boca bem atrás dos olhos não é do rosto: as certas ficam até 0,08 da distância entre os olhos; no peito de um robô, 0,37. */
+export function sunk(face: FaceLandmarks, given: THREE.Matrix4): boolean {
+  const [a, b, m] = [face.eyeLeft, face.eyeRight, face.upperLip].map((p) => new THREE.Vector3(...p as V3).applyMatrix4(given))
+  return m.z < Math.min(a.z, b.z) - 0.25 * a.distanceTo(b)
 }
 
 /** Boca lida em cima do bigode desce inteira até a fenda que fica embaixo dele. */

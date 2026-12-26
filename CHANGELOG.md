@@ -2,6 +2,23 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.35 — 2026-12-26 (rosto reconhecido em desenho, robô e bicho; gerador com menos memória)
+
+- Rosto reconhecido sozinho em mais personagens: desenho de boca miúda (a sombra do pescoço ganhava da boca),
+  robô (a boca era lida no peito) e bicho de olhos de botão (os olhos caíam no focinho). Olho de botão e lente
+  de robô viram olho que pisca (`buttonEye`).
+- Olho fechado: fim do dente que sobrava na borda da pálpebra.
+- Gerador: a pintura carrega um modelo por vez e em meia precisão. Pico de memória 23,9 para 16,1 GB (placa:
+  12,7 para 9,8 GB), tempo 45,8 para 49,9 s, mesma malha e mesma textura. Com pouca memória livre, o modelo de
+  forma sai antes da pintura.
+- Ao vivo: o "o" da fala para em 45%; acima disso virava bico e mostrava os dentes.
+- Ao vivo: o app pede 60 quadros por segundo à câmera (a que não chega lá entrega o que tem) e lê o rosto assim
+  que o quadro da câmera chega. Simulado: fala normal 88% para 93% do movimento, atraso 41 para 28 ms. Não
+  medido com câmera de verdade.
+- Estúdio: escolhido o personagem, a lista de avatares se recolhe sozinha.
+- Limites: cabeça virada na imagem (dragão, raposa) ainda pede os pontos à mão; montar um personagem pesado
+  leva uns 40 s.
+
 ## 0.7.34 — 2026-12-26 (fala e risada mais fiéis, olho fechado sorrindo)
 
 - Ao vivo: as formas da boca que a câmera lê fraco (o "o" da fala, boca esticada, lábio de cima erguido, canto

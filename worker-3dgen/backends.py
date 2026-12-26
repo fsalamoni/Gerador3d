@@ -19,6 +19,11 @@ import tempfile
 import threading
 from pathlib import Path
 
+# O alocador do torch no Windows guarda para si o que é liberado: o motor prendia 9 GB com o modelo de forma já
+# fora de uso e a pintura ficava sem memória. Assim ele devolve na hora. Vale só se posto antes de importar o torch.
+os.environ.setdefault("MIMALLOC_PURGE_DELAY", "0")
+os.environ.setdefault("MIMALLOC_ARENA_EAGER_COMMIT", "0")
+
 _MODELS = {}  # cache de modelos carregados por backend
 _REMBG_SESSION = None  # sessão do rembg (remoção de fundo) reutilizada
 
@@ -603,6 +608,37 @@ def _sem_dobras(verts, faces):
     return verts, faces
 
 
+PINTURA_GB = 20  # memória virtual que a pintura chega a pedir, com folga (medido: 16)
+
+
+def _memoria_livre_gb():
+    """Memória virtual (RAM + arquivo de paginação) que o Windows ainda pode entregar. Infinita onde não dá para saber."""
+    try:
+        import ctypes
+
+        class Estado(ctypes.Structure):
+            _fields_ = [("tamanho", ctypes.c_ulong), ("uso", ctypes.c_ulong)] + [
+                (n, ctypes.c_ulonglong) for n in ("ram", "ram_livre", "total", "livre", "virtual", "virtual_livre", "extra")]
+        estado = Estado(tamanho=ctypes.sizeof(Estado))
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(estado)):
+            return estado.livre / 2 ** 30
+    except (AttributeError, OSError):
+        pass
+    return math.inf
+
+
+def _soltar(pipe):
+    """Devolve os pesos de um pipeline mesmo que alguém ainda o referencie (o hy3dgen guarda referência)."""
+    import gc
+    torch = get_torch()
+    partes = getattr(pipe, "components", None) or vars(pipe)
+    for parte in list(partes.values()):
+        if isinstance(parte, torch.nn.Module):
+            parte.to("meta")
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
 def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
                  image_path, out_path, progress, params=None):
     """Núcleo compartilhado pelos backends Hunyuan3D (2.1 e 2mini).
@@ -679,6 +715,11 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
                 if cuda_available() and hasattr(pipe, "to"):
                     pipe.to("cpu")
                     get_torch().cuda.empty_cache()
+                    # PC apertado: melhor recarregar na próxima (uns 14 s) do que a pintura ir para o
+                    # disco (de 1 para mais de 3 minutos) ou o motor cair por falta de memória.
+                    if _memoria_livre_gb() < PINTURA_GB:
+                        _MODELS.pop(cache_key, None)
+                        _soltar(pipe)
             params = {**params, "fotosExtras": _fotos_extras(views, params.get("imageSides"))}
             mesh = _paint_isolated(mesh, cut, params, progress, cache_key + ":paint")
         except Exception as exc:  # noqa: BLE001
@@ -720,6 +761,39 @@ def _hunyuan_mini_mv(task, prompt, image_path, out_path, progress, params=None):
 # GPU (tests/test_paint.py); a QUALIDADE do resultado é validada em máquina com
 # GPU/pesos — não dá para verificar aqui.
 # ──────────────────────────────────────────────────────────────────────────────
+
+def _um_modelo_por_vez(modulo):
+    """A pintura usa dois modelos, um depois do outro, e o Hunyuan carrega os dois de saída. Aqui cada um
+    entra quando é chamado e sai quando acaba. O resultado é o mesmo, ponto a ponto."""
+    def carregar(pintura):
+        vivo = {}
+
+        def luz(imagem):
+            if "luz" not in vivo:
+                vivo["luz"] = modulo.Light_Shadow_Remover(pintura.config)
+            return vivo["luz"](imagem)
+
+        def vistas(*args, **kwargs):
+            if "luz" in vivo:
+                _soltar(vivo.pop("luz").pipeline)
+            # O pintor é montado em precisão cheia e só depois cortado ao meio, com os pesos em memória duas
+            # vezes: pico de 20 GB. Montado já em meia precisão (a mesma em que ele roda), são 16 GB.
+            torch = get_torch()
+            cheia = torch.get_default_dtype()
+            torch.set_default_dtype(torch.float16)
+            try:
+                pintor = modulo.Multiview_Diffusion_Net(pintura.config)
+            finally:
+                torch.set_default_dtype(cheia)
+            try:
+                return pintor(*args, **kwargs)
+            finally:
+                _soltar(pintor.pipeline)
+
+        pintura.models.update(delight_model=luz, multiview_model=vistas)
+
+    modulo.Hunyuan3DPaintPipeline.load_models = carregar
+
 
 def _corrigir_pintura(pipe):
     """Corrige a cor do Hunyuan3D-2 sem tocar no repositório deles. Medido no PC do dono
@@ -1396,6 +1470,9 @@ def _load_paint_pipeline(params):
         import torch_rasterizer
         torch_rasterizer.install()
         from hy3dgen.texgen import Hunyuan3DPaintPipeline  # type: ignore
+        texgen = sys.modules.get("hy3dgen.texgen.pipelines")
+        if hasattr(texgen, "Multiview_Diffusion_Net"):
+            _um_modelo_por_vez(texgen)
         model = os.environ.get("HUNYUAN_PAINT_MODEL", "tencent/Hunyuan3D-2")
         pipe = Hunyuan3DPaintPipeline.from_pretrained(model)  # turbo é o padrão deles
         if hasattr(pipe, "render"):
