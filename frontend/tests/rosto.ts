@@ -686,6 +686,19 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   ok('focinho: a pálpebra tem a cor da pele em volta', near(tone.r, 0.7, 0.05) && near(tone.g, 0.35, 0.05), tone.toArray())
 }
 
+// ── Focinho: a marca de um olho caiu numa bola da sobrancelha, virada para a frente ──
+{
+  const [c, r] = [[0.42, 0.34, 0.2], 0.13]
+  const ball = (x: number, y: number, z: number) => new THREE.SphereGeometry(r, 40, 30).translate(x, y, z)
+  const geo = mergeGeometries([new THREE.SphereGeometry(1, 120, 90).scale(0.6, 0.5, 1.5), ball(-c[0], c[1], c[2]), ball(c[0], c[1], c[2]), ball(0.4, 0.56, 0.4)])!
+  const m = { eyeLeft: [-0.42 - 0.12, 0.34 + 0.05, 0.2], eyeRight: [0.4, 0.56, 0.4 + r], mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
+  const { lids } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
+  const [at, d] = [lids!.geometry.getAttribute('position'), lids!.geometry.morphAttributes.position[lids!.morphTargetDictionary!.eyeBlinkRight]]
+  let far = 0
+  for (let i = 0; i < at.count; i++) if (d.getX(i) || d.getY(i) || d.getZ(i)) far = Math.max(far, Math.hypot(...c.map((q, k) => at.getComponent(i, k) + d.getComponent(i, k) - q)))
+  ok('focinho: a pálpebra vai para o olho espelhado, e não para a sobrancelha', far > 0 && far < 1.4 * r, far)
+}
+
 // ── Boca larga (macaco): cantos na lateral de um focinho, com vinco e queixo que recua ──
 const lipY = ref(62)[1]
 const reachX = 4.6
@@ -820,6 +833,35 @@ for (const deep of [2, 4]) {
   ok(`queixo recuado ${deep}: aberta, o forro da boca não atravessa o queixo`, through === 0, through)
 }
 
+// ── Boca aberta vista de baixo e de lado ──
+{
+  const lipY = ref(66)[1]
+  /** O que se vê de baixo: a mesma conta de `front`, com a altura no lugar da profundidade. */
+  const beneath = (m: THREE.Mesh): THREE.Mesh => {
+    const turn = (q: THREE.BufferAttribute | THREE.InterleavedBufferAttribute) => new THREE.BufferAttribute(Float32Array.from({ length: q.count * 3 }, (_, i) => { const v = Math.floor(i / 3); return i % 3 === 0 ? q.getX(v) : i % 3 === 1 ? q.getZ(v) : -q.getY(v) }), 3)
+    const g = new THREE.BufferGeometry().setAttribute('position', turn(m.geometry.getAttribute('position'))).setIndex(m.geometry.index)
+    g.morphAttributes.position = [turn(m.geometry.morphAttributes.position[m.morphTargetDictionary!.jawOpen])]
+    const out = new THREE.Mesh(g)
+    out.morphTargetDictionary = { jawOpen: 0 }
+    return out
+  }
+  // Queixo fino: o que está bem abaixo do lábio sobe para perto dele.
+  const thin = (p: V3): V3 => (p[1] < lipY - 1 ? [p[0], lipY - 1 + (p[1] - lipY + 1) * 0.12, p[2]] : p)
+  for (const [what, warp] of [['queixo comum', undefined], ['queixo fino', thin]] as [string, ((p: V3) => V3) | undefined][]) {
+    const face = rig(() => SKIN, true, 0, undefined, warp)
+    const skin = front(beneath(face.mesh), 'jawOpen')
+    const parts = ['teeth', 'gums'].map((n) => face.parts.find((p) => p.name.endsWith(n))!)
+    let [out, seen] = [0, 0]
+    for (const part of parts) {
+      const seenPart = front(beneath(part), 'jawOpen')
+      for (let x = -2; x <= 2; x += 0.2) for (let z = -5; z < 7; z += 0.2) { const [p, s] = [seenPart(x, z), skin(x, z)]; if (p > -1e8 && s > -1e8) { seen++; if (p > s + 0.05) out++ } }
+    }
+    ok(`${what}: aberta, dente e gengiva não saem por baixo`, seen > 20 && out < 0.01 * seen, [out, seen])
+    const tone = parts[0].geometry.getAttribute('color')
+    ok(`${what}: dente do fundo escurece sem ficar preto`, Math.min(...Array.from({ length: tone.count }, (_, i) => tone.getX(i))) >= 0.29)
+  }
+}
+
 // ── Para onde o rosto olha ──
 {
   const turned = (deg: number): V3 => { const a = (deg * Math.PI) / 180; return [Math.cos(a), 0, Math.sin(a)] }
@@ -867,6 +909,14 @@ for (const deep of [2, 4]) {
   }
   const double = stray(rig(almond, true, 0, undefined, undefined, 0.1).mesh, 1, (q) => q[0] < 0.05)
   ok('casca dupla: a folha de trás não aparece na pálpebra fechada', double < 0.01, double)
+}
+
+// ── Brilho forte embaixo de um dos olhos ──
+{
+  const drawn = eyeAt(4.2, 3.6, 1.2)
+  const face = rig((x, y, side) => { const q = drawn(x, y); return q !== SKIN ? q : side < 0 && y < 0 ? [252, 228, 185] : [221, 149, 97] }, true)
+  const tones = face.parts.filter((m) => /lids/.test(m.name)).map((m) => { const q = m.geometry.getAttribute('color'); return [0, 1, 2].map((c) => Array.from({ length: q.count }, (_, i) => q.getComponent(i, c)).sort((u, v) => u - v)[Math.floor(0.6 * q.count)]) })
+  ok('brilho de um lado: as duas pálpebras têm a cor da pele', tones.length === 2 && Math.hypot(...tones[0].map((q, c) => q - tones[1][c])) < 0.05, tones)
 }
 
 // ── Olho fechado com sorriso ──
