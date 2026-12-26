@@ -261,6 +261,9 @@ if (gap) {
   const shiny = (x: number, y: number): Rgb => (Math.hypot(x, y - 0.15) < 0.25 && (x / 1.5) ** 2 + (y / 0.6) ** 2 < 1 ? [245, 248, 250] : human([70, 100, 130], [15, 15, 18])(x, y))
   const lit = ownIrises([shiny, shiny], [almond, almond])
   ok('brilho pintado na beira da íris não a tira do lugar', !!lit && lit.every((e) => Math.hypot(e.look[0] - 0.2, e.look[1] - 0.1) < 0.1 && near(e.radius, 0.6, 0.12)), JSON.stringify(lit?.map((e) => [e.look, e.radius])))
+  const small = (x: number, y: number): Rgb => { const d = Math.hypot(x - 0.2, y - 0.1); return (x / 1.5) ** 2 + (y / 0.6) ** 2 >= 1 ? [214, 170, 145] : d < 0.17 ? [15, 15, 18] : d < 0.43 ? [70, 100, 130] : [225, 222, 215] }
+  const tiny = ownIrises([small, small], [almond, almond])
+  ok('íris miúda de rosto realista: não sai maior do que é', !!tiny && tiny.every((e) => near(e.radius, 0.43, 0.04) && Math.hypot(e.look[0] - 0.2, e.look[1] - 0.1) < 0.1), JSON.stringify(tiny?.map((e) => [e.look, e.radius])))
   const stone = human([190, 188, 182], [180, 178, 172])
   ok('olho de estátua não tem íris para guardar', ownIrises([stone, stone], [almond, almond]) === null)
   ok('um olho só não basta', ownIrises([alive, () => SKIN], [almond, almond]) === null)
@@ -385,16 +388,21 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
     const d = Math.hypot(x, y - 0.05)
     return d < 0.22 ? [12, 12, 14] : d < 0.52 ? iris : [205, 195, 190]
   }
-  const opening = (iris: Rgb) => {
-    const z = front(rig(spilled(iris), true).mesh, 'eyeBlinkLeft', 0)
+  const opening = (paint: (x: number, y: number, side: number) => Rgb) => {
+    const z = front(rig(paint, true).mesh, 'eyeBlinkLeft', 0)
     const e = marks(true).eyeLeft
     let y = 0
     while (y > -1.5 && !(z(e[0], e[1] + y) > 0)) y -= 0.02
     return -y
   }
-  const [blue, brown] = [opening([95, 115, 130]), opening([75, 45, 30])]
+  const [blue, brown] = [opening(spilled([95, 115, 130])), opening(spilled([75, 45, 30]))]
   ok('a pálpebra recomeça onde a pintura do olho acaba', near(blue, 0.44, 0.05), blue)
   ok('íris do tom da pele: a borda fica nos pontos do rosto', near(brown, 0.34, 0.05), brown)
+  // Desenho: o olho desce bem mais que o contorno, e o branco dele é a cor da pele (palhaço).
+  const clown = opening((x, y) => { const d = Math.hypot(x, y + 0.1); return d < 0.2 ? [12, 12, 14] : d < 0.6 ? [40, 120, 160] : [225, 220, 216] })
+  ok('olho de desenho que desce além do contorno: a pálpebra vai até o fim dele', near(clown, 0.8, 0.1), clown)
+  const bare = opening((x, y) => (Math.hypot(x, y) < 3 ? [200, 120, 70] : [225, 225, 228]))
+  ok('sem olho pintado, o contorno não cresce', near(bare, 0.34, 0.05), bare)
 }
 
 for (const points of [false, true]) {
@@ -871,7 +879,7 @@ for (const deep of [2, 4]) {
     const pos = new Float32Array(at.count * 3)
     for (let v = 0; v < at.count; v++) for (let c = 0; c < 3; c++) pos[v * 3 + c] = at.getComponent(v, c) + ['eyeBlinkLeft', ...names].reduce((a, n) => a + g.morphAttributes.position[dict[n]].getComponent(v, c), 0)
     const [up, low] = [true, false].map((top) => {
-      const id = [...g.index!.array].filter((_, i, t) => { const q = t.slice(i - (i % 3), i - (i % 3) + 3); const y = (at.getY(q[0]) + at.getY(q[1]) + at.getY(q[2])) / 3; const near = Math.abs(at.getX(q[0]) - e[0]) < 2.2 && Math.abs(y - e[1]) < 2.5 && at.getZ(q[0]) > 0; return near && (y > e[1]) === top })
+      const id = [...g.index!.array].filter((_, i, t) => { const q = t.slice(i - (i % 3), i - (i % 3) + 3); const y = (at.getY(q[0]) + at.getY(q[1]) + at.getY(q[2])) / 3; const near = Math.abs(at.getX(q[0]) - e[0]) < 2.2 && Math.abs(y - e[1]) < 2.5 && at.getZ(q[0]) > 0; return near && (y > e[1] - 0.1) === top })
       return front(new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)).setIndex(id)), '')
     })
     // De cima para baixo a pele visível troca uma vez só, da pálpebra de cima para a de baixo.

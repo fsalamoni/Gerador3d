@@ -39,7 +39,7 @@ const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1]
 const medianRgb = (a: Rgb[]): Rgb => [0, 1, 2].map((k) => median(a.map((c) => c[k]))) as Rgb
 
 /** Casca convexa (cadeia monótona de Andrew). */
-function hull(pts: [number, number][]): [number, number][] {
+export function hull(pts: [number, number][]): [number, number][] {
   const s = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1])
   const half = (list: [number, number][]) => {
     const out: [number, number][] = []
@@ -66,7 +66,7 @@ export interface OwnIris { look: [number, number]; radius: number; color: Rgb; w
 export function ownIrises(at: ((x: number, y: number) => Rgb | null)[], rims: [number, number][][]): [OwnIris, OwnIris] | null {
   const K = 70 // células do centro à beira da janela, de 0,8 da largura do olho
   const turn = Array.from({ length: 48 }, (_, k) => [Math.cos((k * Math.PI) / 24), Math.sin((k * Math.PI) / 24)])
-  const sizes = Array.from({ length: 9 }, (_, k) => 0.16 + 0.02 * k)
+  const sizes = Array.from({ length: 10 }, (_, k) => 0.14 + 0.02 * k)
   const rows = Array.from({ length: 17 }, (_, k) => 0.03 * (k - 8))
   const cols = Array.from({ length: 25 }, (_, k) => 0.03 * (k - 12))
   const mean = (l: number[]) => l.reduce((s, x) => s + x, 0) / l.length
