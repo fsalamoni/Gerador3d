@@ -526,6 +526,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       rootRef.current = root
       faceMeshRef.current = findLargestMesh(root)
       const given = recipeRef.current
+      let shoulders = Infinity
       if (onReadyRef.current) root.visible = false
       void (given ? Promise.resolve(given) : loadRecipe(modelUrl ?? '')).then(async (saved) => {
         if (!saved) return
@@ -538,6 +539,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
           if (disposed) return
           faceMeshRef.current = mesh
           turnToCamera(root, mesh, saved.landmarks, baseTurnRef.current)
+          if (saved.landmarks) shoulders = shoulderLine(root, mesh, saved.landmarks)
         } catch (e) {
           // O avatar ainda acompanha a cabeça; só as expressões ficam de fora.
           console.error('Não foi possível reconstruir o rosto salvo.', e)
@@ -550,7 +552,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
         const head = vrm?.humanoid?.getRawBoneNode('head')
         const ours = !head || Boolean(root.getObjectByName(EXPORTED_MESH_NAME))
-        fit = headFit(root, ours ? camera.position.y - camera.position.z * tan : head.getWorldPosition(new THREE.Vector3()).y - 0.2)
+        fit = headFit(root, ours ? Math.min(shoulders, camera.position.y - camera.position.z * tan) : head.getWorldPosition(new THREE.Vector3()).y - 0.2)
         applyFit()
         if (!onReadyRef.current) return
         root.visible = true
@@ -881,6 +883,15 @@ function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks 
   const tip = new THREE.Box3().setFromObject(root).max.z
   root.position.y += 1.45 - mesh.localToWorld(eyes).y
   root.position.z -= Math.max(0, tip - 0.3)
+}
+
+/** Altura dos ombros, pela distância dos olhos à boca. Num busto curto para antes do fim, para o corte de baixo não aparecer. */
+function shoulderLine(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks): number {
+  root.updateWorldMatrix(true, true)
+  const y = (a: FaceLandmarks['eyeLeft'], b: FaceLandmarks['eyeLeft']) => mesh.localToWorld(new THREE.Vector3(...a).add(new THREE.Vector3(...b)).multiplyScalar(0.5)).y
+  const [eyes, mouth] = [y(lm.eyeLeft, lm.eyeRight), y(lm.mouthLeft, lm.mouthRight)]
+  const face = Math.max(0, eyes - mouth)
+  return Math.max(new THREE.Box3().setFromObject(root).min.y + 0.1 * face, mouth - 1.6 * face)
 }
 
 /**
