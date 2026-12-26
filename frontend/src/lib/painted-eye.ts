@@ -86,7 +86,7 @@ export function ownIrises(at: ((x: number, y: number) => Rgb | null)[], rims: [n
       within[j * N + i] = polygonHas(rim, x, y) ? all[j * N + i] : NaN
     }
     const see = (m: Float32Array, x: number, y: number) => { const [i, j] = [Math.round((x / 0.8) * K) + K, Math.round((y / 0.8) * K) + K]; return i < 0 || j < 0 || i >= N || j >= N ? NaN : m[j * N + i] }
-    const score = (r: number, dy: number, dx: number) => {
+    const edge = (r: number, dy: number, dx: number) => {
       const [left, right, half]: number[][] = [[], [], []]
       const core: number[] = []
       turn.forEach(([x, y], k) => {
@@ -97,20 +97,37 @@ export function ownIrises(at: ((x: number, y: number) => Rgb | null)[], rims: [n
         if (k % 4 === 0 && !Number.isNaN(q)) core.push(q)
       })
       if (left.length < 4 || right.length < 4 || !core.length) return -99
-      const [l, q] = [mean(left), mean(right)]
-      return Math.min(l, q) + 0.3 * Math.max(l, q) + (half.length > 5 ? 0.5 * clip(median(half) - median(core), -20, 20) : -10)
+      // O brilho pintado cai em parte da beira e do meio: fica de fora o terço que mais destoa.
+      const [l, q] = [left, right].map((side) => mean(side.sort((a, b) => a - b).slice(Math.floor(side.length / 3))))
+      return Math.min(l, q) + 0.3 * Math.max(l, q) + (half.length > 5 ? clip(median(half) - core.sort((a, b) => a - b)[Math.floor(0.4 * core.length)], -20, 20) : -10)
     }
+    // Só a beira se perde num brilho ou num cílio; a área inteira segura o disco no lugar. O brilho vale o branco do olho.
+    const tones = Array.from(within).filter((q) => !Number.isNaN(q)).sort((a, b) => a - b)
+    const pale = tones[Math.floor(0.9 * tones.length)]
+    const dots: [number, number, number][] = []
+    for (let j = 0; j < N; j += 3) for (let i = 0; i < N; i += 3) if (!Number.isNaN(within[j * N + i])) dots.push([((i - K) / K) * 0.8, ((j - K) / K) * 0.8, Math.min(within[j * N + i], pale)])
+    /** Quanto o disco separa o escuro de dentro do claro de fora. */
+    const area = (r: number, dy: number, dx: number) => {
+      let [n, dark, m, light] = [0, 0, 0, 0]
+      for (const [x, y, q] of dots) if ((x - dx) ** 2 + (y - dy) ** 2 > r * r) { m++; light += q } else { n++; dark += q }
+      return n < 8 || m < 10 ? -1 : ((light / m - dark / n) * 2 * Math.sqrt(n * m)) / (n + m)
+    }
+    const score = (r: number, dy: number, dx: number) => { const q = area(r, dy, dx); return q < 0 ? -99 : q + edge(r, dy, dx) }
     return { rim, w, cx, cy, score }
   })
   let best = -Infinity
-  let pick: { r: number; dy: number; dx: number[]; s: number[] } | null = null
-  for (const r of sizes) for (const dy of rows) {
-    const each = views.map((v) => cols.reduce<[number, number]>((m, dx) => { const s = v.score(r, dy, dx); return s > m[0] ? [s, dx] : m }, [-Infinity, 0]))
-    if (each[0][0] + each[1][0] > best) { best = each[0][0] + each[1][0]; pick = { r, dy, dx: each.map((q) => q[1]), s: each.map((q) => q[0]) } }
+  let pick: { r: number; dy: number[]; dx: number[]; s: number[] } | null = null
+  for (const r of sizes) {
+    const each = views.map((v) => rows.map((dy) => cols.reduce<[number, number]>((m, dx) => { const s = v.score(r, dy, dx); return s > m[0] ? [s, dx] : m }, [-Infinity, 0])))
+    // O contorno de cada olho erra um pouco: a altura pode diferir em até 0,03 da largura.
+    for (let i = 0; i < rows.length; i++) for (let k = Math.max(0, i - 1); k <= Math.min(rows.length - 1, i + 1); k++) {
+      const pair = [each[0][i], each[1][k]]
+      if (pair[0][0] + pair[1][0] > best) { best = pair[0][0] + pair[1][0]; pick = { r, dy: [rows[i], rows[k]], dx: pair.map((q) => q[1]), s: pair.map((q) => q[0]) } }
+    }
   }
   if (!pick || Math.min(...pick.s) < 10) return null
   const out = views.map((v, e): OwnIris | null => {
-    const look: [number, number] = [v.cx + pick!.dx[e] * v.w, v.cy + pick!.dy * v.w]
+    const look: [number, number] = [v.cx + pick!.dx[e] * v.w, v.cy + pick!.dy[e] * v.w]
     let radius = pick!.r * v.w
     const colors = (f: (d: number) => boolean) => {
       const l: Rgb[] = []
@@ -123,7 +140,7 @@ export function ownIrises(at: ((x: number, y: number) => Rgb | null)[], rims: [n
     }
     const [pupil, iris] = [colors((d) => d < 0.4), colors((d) => d > 0.5 && d < 0.9)]
     // Olho de estátua e lente escura: sem pupila escura ou sem branco em volta não há o que preservar.
-    if (!polygonHas(v.rim, ...look) || pupil.length < 5 || iris.length < 5 || lab(medianRgb(pupil))[0] > 45) return null
+    if (!polygonHas(v.rim, ...look) || pupil.length < 5 || iris.length < 5 || pupil.map((q) => lab(q)[0]).sort((p, q) => p - q)[pupil.length >> 2] > 45) return null
     const color = medianRgb(iris)
     // O salto às vezes é o do anel de dentro da íris: cresce enquanto a volta tem mais a cor dela que a do branco.
     const white = () => { const rest = colors((d) => d > 1.25); return rest.length < 20 ? null : medianRgb(rest.sort((p, q) => lab(q)[0] - lab(p)[0]).slice(0, Math.ceil(0.4 * rest.length))) }

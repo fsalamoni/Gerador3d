@@ -258,6 +258,9 @@ if (gap) {
   const alive = human([70, 100, 130], [15, 15, 18])
   const pair = ownIrises([alive, alive], [almond, almond])
   ok('rosto realista: acha a íris cortada pelas pálpebras', !!pair && pair.every((e) => near(e.look[0], 0.2, 0.12) && near(e.look[1], 0.1, 0.12) && near(e.radius, 0.6, 0.12) && near(e.color[2], 130, 12) && e.white[0] > 210), JSON.stringify(pair))
+  const shiny = (x: number, y: number): Rgb => (Math.hypot(x, y - 0.15) < 0.25 && (x / 1.5) ** 2 + (y / 0.6) ** 2 < 1 ? [245, 248, 250] : human([70, 100, 130], [15, 15, 18])(x, y))
+  const lit = ownIrises([shiny, shiny], [almond, almond])
+  ok('brilho pintado na beira da íris não a tira do lugar', !!lit && lit.every((e) => Math.hypot(e.look[0] - 0.2, e.look[1] - 0.1) < 0.1 && near(e.radius, 0.6, 0.12)), JSON.stringify(lit?.map((e) => [e.look, e.radius])))
   const stone = human([190, 188, 182], [180, 178, 172])
   ok('olho de estátua não tem íris para guardar', ownIrises([stone, stone], [almond, almond]) === null)
   ok('um olho só não basta', ownIrises([alive, () => SKIN], [almond, almond]) === null)
@@ -317,7 +320,7 @@ const marks = (points: boolean): FaceLandmarks => ({
 }) as FaceLandmarks
 
 /** `shell` = distância de uma segunda folha, preta e virada para dentro, atrás da pele. `brow` = altura de um osso da sobrancelha logo acima dos olhos; `dent` = quanto a pele afunda na altura y; `warp` = leva cada ponto da frente a outro lugar. */
-function rig(paint: (x: number, y: number) => Rgb, points = false, brow = 0, dent?: (y: number) => number, warp?: (p: V3) => V3, shell = 0) {
+function rig(paint: (x: number, y: number, side: number) => Rgb, points = false, brow = 0, dent?: (y: number) => number, warp?: (p: V3) => V3, shell = 0) {
   const lm = marks(points)
   const geo = new THREE.SphereGeometry(1, 180, 180).rotateY(Math.PI / 2).scale(RX, RY, RZ).translate(heart[0], heart[1], 0)
   const pos = geo.getAttribute('position')
@@ -328,7 +331,7 @@ function rig(paint: (x: number, y: number) => Rgb, points = false, brow = 0, den
   if (warp) for (let v = 0; v < pos.count; v++) if (pos.getZ(v) > 0) pos.setXYZ(v, ...warp([pos.getX(v), pos.getY(v), pos.getZ(v)]))
   for (let v = 0; v < pos.count; v++) {
     const e = pos.getX(v) < heart[0] ? lm.eyeLeft : lm.eyeRight
-    const [r, g, b] = pos.getZ(v) > 0 ? paint(pos.getX(v) - e[0], pos.getY(v) - e[1]) : SKIN
+    const [r, g, b] = pos.getZ(v) > 0 ? paint(pos.getX(v) - e[0], pos.getY(v) - e[1], e === lm.eyeLeft ? 1 : -1) : SKIN
     c.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace).toArray(tone, v * 3)
   }
   geo.setAttribute('color', new THREE.BufferAttribute(tone, 3))
@@ -369,6 +372,29 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
     }
     return best
   }
+}
+
+// Olho pintado mais aberto que o contorno dos pontos: a pele tem de recomeçar onde a pintura acaba.
+{
+  const [c, out, a, b, inn] = [mid(ref(36), ref(39)), ref(36), ref(41), ref(40), ref(39)]
+  const low = [out, a, b, inn].map((q) => [q[0] - c[0], q[1] - c[1]])
+  const lid = (x: number) => { const k = low.findIndex((_, i) => i < 3 && x <= low[i + 1][0]); const [p, q] = [low[k], low[k + 1]]; return p[1] + ((q[1] - p[1]) * (x - p[0])) / (q[0] - p[0]) }
+  const spilled = (iris: Rgb) => (x: number, y: number, side: number): Rgb => {
+    const u = x * side
+    if (u < low[0][0] || u > low[3][0] || y > 0.5 * Math.sqrt(1 - (u / 1.5) ** 2) || y < lid(u) + (u > 0.4 ? 0.2 : -0.05)) return SKIN
+    const d = Math.hypot(x, y - 0.05)
+    return d < 0.22 ? [12, 12, 14] : d < 0.52 ? iris : [205, 195, 190]
+  }
+  const opening = (iris: Rgb) => {
+    const z = front(rig(spilled(iris), true).mesh, 'eyeBlinkLeft', 0)
+    const e = marks(true).eyeLeft
+    let y = 0
+    while (y > -1.5 && !(z(e[0], e[1] + y) > 0)) y -= 0.02
+    return -y
+  }
+  const [blue, brown] = [opening([95, 115, 130]), opening([75, 45, 30])]
+  ok('a pálpebra recomeça onde a pintura do olho acaba', near(blue, 0.44, 0.05), blue)
+  ok('íris do tom da pele: a borda fica nos pontos do rosto', near(brown, 0.34, 0.05), brown)
 }
 
 for (const points of [false, true]) {
