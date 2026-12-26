@@ -2,6 +2,18 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.26 — 2026-12-25 (furo no olho não trava; gerar só dos ombros para cima)
+
+- **Furo na malha dentro do olho** (lente de óculos vazada num busto gerado) não trava mais a
+  montagem (`painted-eye.ts`).
+- **Olho de cor única largo**: some o pontinho vermelho no canto do olho dos azuis.
+- **"Só dos ombros para cima" na tela de gerar** (`shoulder-crop.ts`): o app acha o rosto na imagem
+  e oferece gerar só o busto. Desligada de saída: em 14 pares o rosto ganha triângulos (1,7 vez),
+  mas o resultado ganha em uns e perde em outros (pescador, macaco de desenho).
+- **Limites:** boca no lugar errado em dois desenhos (cabelo sobre o olho, viking); olhos de fábrica
+  atrás de lente furada.
+- `tests/rosto.ts` 106 casos; novo `tests/ombros.ts` (6).
+
 ## 0.7.25 — 2026-12-25 (olho de cor única fecha por inteiro; queixo sem furo de boca aberta)
 
 - **Olho de cor única, bem diferente da pele** (cabeça azul de olho vermelho, `followPaint`): o

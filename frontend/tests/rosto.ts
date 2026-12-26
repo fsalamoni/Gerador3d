@@ -86,6 +86,9 @@ const hooked = (far: number) => (x: number, y: number) => Math.max(0, 1 - Math.a
 ok('boca pintada bem atrás da ponta do bico é o pescoço', behindBeak(hooked(110), toon!) && !behindBeak(hooked(60), toon!) && !behindBeak(relief('bigode'), toon!))
 const cut = (x: number, y: number): Rgb | null => (x > 1 ? null : eyeAt(4, 3.4, 1.1)(x, y))
 ok('íris cortada pela beira da figura não quebra a medida', [0, 0.5, -0.5].every((x) => paintedEye(cut, [x, 0], 3) !== undefined))
+// Lente vazada: a malha tem um furo dentro da íris (homem de chapéu e óculos parava a montagem inteira).
+const holed = (r: number) => (x: number, y: number): Rgb | null => (Math.hypot(x - 0.3, y + 0.5) < r ? null : eyeAt(4, 3.4, 1.1)(x, y))
+ok('furo na malha dentro da íris não quebra a medida', [0.15, 0.3, 0.5, 0.8].every((r) => [0, 0.4].every((x) => paintedEye(holed(r), [x, 0], 3) !== undefined)))
 ok('rosto liso não tem bico', openBeak((x, y) => (Math.hypot(x - 256, y - 256) > 200 ? -Infinity : 0), toon!.eyes) === null)
 ok('pele lisa não tem rosto', paintedFace((x, y) => (Math.hypot(x - 256, y - 256) > 200 ? null : SKIN), S) === null)
 
@@ -327,8 +330,9 @@ for (const points of [false, true]) {
 }
 
 // Olho todo vermelho num rosto azul, mais baixo que o contorno humano: nada do vermelho pode sobrar na pele, que a piscada não cobre.
-{
-  const red = (x: number, y: number) => (x / 1.6) ** 2 + ((y + 0.35) / 0.8) ** 2 < 1
+// O segundo é bem mais largo que o contorno (sobrava um triângulo no canto de fora).
+for (const [half, limit, tag] of [[1.6, 0.3, ''], [2, 0.5, ' (olho largo)']] as const) {
+  const red = (x: number, y: number) => (x / half) ** 2 + ((y + 0.35) / 0.8) ** 2 < 1
   const alien = rig((x, y) => (red(x, y) ? [170, 15, 15] : [30, 90, 160]), true)
   const [q, tone] = ['position', 'color'].map((k) => alien.mesh.geometry.getAttribute(k))
   const id = alien.mesh.geometry.index!.array
@@ -338,8 +342,8 @@ for (const points of [false, true]) {
     const [a, b, c] = [id[t], id[t + 1], id[t + 2]]
     if ([a, b, c].every((v) => q.getZ(v) > 0 && tone.getX(v) > 0.3)) left += Math.max(0, (q.getX(b) - q.getX(a)) * (q.getY(c) - q.getY(a)) - (q.getX(c) - q.getX(a)) * (q.getY(b) - q.getY(a))) / 2
   }
-  ok('olho de cor única: o contorno vai até onde a cor acaba', left < 0.3, left)
-  ok('olho de cor única: o globo leva a pintura', alien.parts.some((m) => /Left_painted/.test(m.name)) && !alien.parts.some((m) => /Left_eyeball/.test(m.name)), alien.parts.map((m) => m.name))
+  ok('olho de cor única: o contorno vai até onde a cor acaba' + tag, left < limit, left)
+  ok('olho de cor única: o globo leva a pintura' + tag, alien.parts.some((m) => /Left_painted/.test(m.name)) && !alien.parts.some((m) => /Left_eyeball/.test(m.name)), alien.parts.map((m) => m.name))
 }
 
 // A meio caminho a pálpebra não pode entrar na pele: a beira do recorte aparecia como dentinhos.

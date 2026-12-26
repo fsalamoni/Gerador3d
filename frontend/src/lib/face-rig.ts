@@ -970,7 +970,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const reach = rays.map(([x, y]) => {
         const start = reachOutline(outline, [c[0], c[1]], x * wide, y * wide)
         let far = start
-        for (let d = start; d < 0.75 && d < far + 0.05; d += 0.01) { const q = see(c[0] + x * d * wide, c[1] + y * d * wide); if (q && off(lab(q), eye) < off(lab(q), skin)) far = d }
+        for (let d = start; d < 1.1 && d < far + 0.05; d += 0.01) { const q = see(c[0] + x * d * wide, c[1] + y * d * wide); if (q && off(lab(q), eye) < off(lab(q), skin)) far = d }
         return [start, far]
       })
       if (reach.reduce((a, [start, far]) => a + far / start, 0) / 48 < 1.08) return null

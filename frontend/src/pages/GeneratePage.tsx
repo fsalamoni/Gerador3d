@@ -10,6 +10,7 @@ import { resolveTaskModel, startGeneration } from '../lib/generation-client'
 import { subscribeJobs } from '../lib/jobs-store'
 import { useJobPolling } from '../lib/job-poller'
 import { IS_LOCAL } from '../lib/runtime'
+import { shouldersUp } from '../lib/shoulder-crop'
 import { useLocalReadiness } from '../lib/use-local-readiness'
 import type { GenerationJob, ModelOption } from '../lib/firestore-types'
 import type { TaskKey } from '../lib/tasks-3d'
@@ -24,6 +25,11 @@ export default function GeneratePage() {
   const [mode, setMode] = useState<Mode>('text')
   const [prompt, setPrompt] = useState('')
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null)
+  // Recorte dos ombros para cima da imagem escolhida (`null`: já é assim ou não achou rosto).
+  const [bust, setBust] = useState<string | null>(null)
+  // Desligado de saída: medido em 14 pares, o recorte ganha em uns e perde em outros (pescador, macaco de desenho).
+  const [onlyBust, setOnlyBust] = useState(false)
+  const bustJob = useRef<Promise<string | null>>(Promise.resolve(null))
   // Optional extra angle images (multi-view): [back, left, right].
   const [extraImages, setExtraImages] = useState<(string | null)[]>([null, null, null])
   const [pendingSlot, setPendingSlot] = useState<number | null>(null)
@@ -81,7 +87,14 @@ export default function GeneratePage() {
 
   function onPickImage(file: File) {
     const reader = new FileReader()
-    reader.onload = () => setImageDataUrl(String(reader.result))
+    reader.onload = () => {
+      const url = String(reader.result)
+      setImageDataUrl(url)
+      setBust(null)
+      const job = shouldersUp(url)
+      bustJob.current = job
+      void job.then((b) => bustJob.current === job && setBust(b))
+    }
     reader.readAsDataURL(file)
   }
 
@@ -98,15 +111,19 @@ export default function GeneratePage() {
 
   const EXTRA_LABELS = ['Costas', 'Lado esq.', 'Lado dir.']
 
+  // As fotos extras são da figura inteira: com elas, a da frente também vai inteira.
+  const canCrop = onlyBust && !extraImages.some(Boolean)
+
   async function handleGenerate() {
     if (!IS_LOCAL && !model) return // cloud needs a catalog model; local doesn't
     setBusy(true)
     setGenError(null)
     try {
+      const cropped = mode === 'image' && canCrop ? await bustJob.current : null
       const jobId = await startGeneration({
         task,
         prompt: mode === 'text' ? prompt : undefined,
-        imageDataUrl: mode === 'image' ? imageDataUrl ?? undefined : undefined,
+        imageDataUrl: mode === 'image' ? cropped ?? imageDataUrl ?? undefined : undefined,
         imageDataUrls:
           mode === 'image'
             ? extraImages.filter((x): x is string => Boolean(x))
@@ -210,7 +227,7 @@ export default function GeneratePage() {
                 {imageDataUrl ? (
                   <>
                     <img
-                      src={imageDataUrl}
+                      src={(canCrop && bust) || imageDataUrl}
                       alt="reference"
                       className="max-h-40 rounded-lg object-contain"
                     />
@@ -233,6 +250,23 @@ export default function GeneratePage() {
                   if (file) onPickImage(file)
                 }}
               />
+
+              {bust && !extraImages.some(Boolean) && (
+                <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm text-slate-300">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={onlyBust}
+                    onChange={(e) => setOnlyBust(e.target.checked)}
+                  />
+                  <span>
+                    Só dos ombros para cima
+                    <span className="block text-[11px] text-slate-500">
+                      O modelo inteiro vai para a cabeça: o rosto ganha forma e detalhe. Desmarque para gerar o corpo todo.
+                    </span>
+                  </span>
+                </label>
+              )}
 
               {/* Optional extra angles (multi-view) */}
               {imageDataUrl && (
