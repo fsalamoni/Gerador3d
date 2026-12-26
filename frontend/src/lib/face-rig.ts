@@ -1853,7 +1853,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
 
   /**
    * Presa de orc: nasce no canino de baixo, sai por entre os lábios e sobe por fora, rente à pele.
-   * Anda com a mandíbula, como o dente de onde sai.
+   * Anda com o lábio de baixo por onde sai: presa só à mandíbula, a base ficava descoberta quando ele descia mais.
    */
   function tusk(canine: number[], pos: number[], tri: number[], deltas: Map<string, Float32Array>, grow: number): void {
     const at = (k: number) => canine.reduce((s, v) => s + pos[v * 3 + k], 0) / canine.length
@@ -1887,11 +1887,22 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         tri.push(q, n, q + SEG, n, n + SEG, q + SEG)
       }
     }
+    // O ponto do lábio de baixo por onde ela sai: é a pele que desce com a mandíbula.
+    const jaw = moves.get('jawOpen')!
+    const drop = deltas.get('jawOpen')?.[canine[0] * 3 + 1] ?? 0
+    let [lip, near] = [-1, Infinity]
+    for (let v = 0; v < n0; v++) {
+      if (jaw[v * 3 + 1] > 0.5 * drop || P[v * 3 + 1] > lipY) continue
+      const far = Math.hypot(P[v * 3] - x0, P[v * 3 + 1] - lipY, P[v * 3 + 2] - lipFront(x0))
+      if (far < near) [lip, near] = [v, far]
+    }
     const count = (ROWS + 1) * SEG
-    for (const [name, d] of deltas) {
-      const more = new Float32Array(d.length + count * 3)
-      more.set(d)
-      for (let v = 0; v < count; v++) for (let k = 0; k < 3; k++) more[d.length + v * 3 + k] = d[canine[0] * 3 + k]
+    for (const name of new Set([...deltas.keys(), ...moves.keys()])) {
+      const step = lip < 0 ? deltas.get(name)?.subarray(canine[0] * 3) : moves.get(name)?.subarray(lip * 3)
+      if (!deltas.has(name) && !(step && Math.hypot(step[0], step[1], step[2]) > 0.02)) continue
+      const more = new Float32Array((base + count) * 3)
+      more.set(deltas.get(name) ?? [])
+      if (step) for (let v = 0; v < count; v++) for (let k = 0; k < 3; k++) more[(base + v) * 3 + k] = step[k]
       deltas.set(name, more)
     }
   }
@@ -2004,6 +2015,51 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     // Décimo percentil: um vértice na beira da silhueta não decide por todos.
     const room = Math.min(1, Math.max(0.15, rooms.sort((a, b) => a - b)[Math.floor(rooms.length / 10)] ?? 1))
     const squeeze = (z: number) => (z < front ? front - (front - z) * room : z)
+    // Num sorriso de lábio erguido aparecia mais gengiva que dente: os de cima ficam mais altos, com a gengiva junto.
+    // Só depois do encaixe: antes dele, a raiz mais alta batia na pele sob o nariz e a arcada inteira recuava.
+    if (!broad && verts.get('teeth')!.length) {
+      const tops = [...new Set([...verts.get('teeth')!, ...verts.get('gums')!])].filter((i) => !below.has(i))
+      const middle = verts.get('teeth')!.filter((i) => !below.has(i) && Math.abs(spots.get(i)![0] - (xL + xR) / 2) < 0.12 * Math.abs(xR - xL))
+      const edge = Math.min(...middle.map((i) => spots.get(i)![1]))
+      // Onde o lábio de cima desce no meio, ele tapava os dentes da frente e só os do canto apareciam, como presas.
+      const mx = (xL + xR) / 2
+      const dip = Math.min(0.6 * M[1], Math.max(0, edge - (along(seam, mx)[1] - 0.6 * M[1])))
+      for (const i of tops) {
+        const p = spots.get(i)!
+        const high = (p[1] - edge) * 1.3
+        // Só a ponta desce: a linha da gengiva fica onde estava, senão ela volta a aparecer no sorriso.
+        p[1] = edge + high - dip * clamp01(1 - high / 0.9) * clamp01((0.94 - (2 * Math.abs(p[0] - mx)) / Math.abs(xR - xL)) / 0.35)
+      }
+    }
+    // Acima da boca a raiz dos dentes recua para trás da pele, também com o lábio erguido. Dente e gengiva recuam
+    // juntos, pelo maior recuo em volta: cada vértice por si achatava os dentes na gengiva, e um atravessava o outro.
+    const uppers = [...new Set([...verts.get('gums')!, ...verts.get('teeth')!])].filter((i) => !below.has(i))
+    const needs = uppers.map((i) => {
+      const p = spots.get(i)!
+      const z = squeeze(p[2] - back)
+      const lip = along(seam, p[0])[1]
+      const root = clamp01((p[1] - lip - 0.7) / 0.6)
+      let wall = root && p[1] > lip + 0.4 ? Math.min(z, lipFront(p[0]) - 0.3) : z
+      if (root) for (const dx of [-0.3, 0, 0.3]) for (const dy of [-0.3, 0, 0.3, 0.6]) for (const map of [depth, raised]) {
+        const skinZ = map.at(p[0] + dx, p[1] + dy)
+        // Muito atrás já não é a pele sob o nariz, é o fundo visto pela boca aberta.
+        if (skinZ > z - 0.7) wall = Math.min(wall, skinZ - 0.3)
+      }
+      return (z - wall) * root
+    })
+    const pulls = uppers.map((i, k) => ({ p: spots.get(i)!, need: needs[k] })).filter((q) => q.need > 0).sort((a, b) => b.need - a.need)
+    const tuck = new Map(uppers.map((i) => {
+      const [x, y] = spots.get(i)!
+      return [i, pulls.find(({ p }) => (p[0] - x) ** 2 + (p[1] - y) ** 2 < 0.35 ** 2)?.need ?? 0]
+    }))
+    // A raiz do dente, que já nascia dentro da gengiva, entra mais: rente a ela, furava a gengiva em pedaços.
+    const gumIds = verts.get('gums')!
+    const gumAt = new Map(gumIds.map((i, k) => [i, k]))
+    const gumMap = new DepthMap(Float32Array.from(gumIds.flatMap((i) => spots.get(i)!)), tpl.parts.gums.map((i) => gumAt.get(i)!), -5, -5, 201, 201, 0.05)
+    for (const i of verts.get('teeth')!) {
+      const p = spots.get(i)!
+      if (tuck.has(i) && p[2] < gumMap.at(p[0], p[1])) tuck.set(i, tuck.get(i)! + 0.08)
+    }
     const color = { inner: 0x6e2c32, gums: o.gumColor ?? 0xb4585c, tongue: o.tongueColor ?? 0xe07a7e, teeth: wish.color ?? o.teethColor ?? 0xf3eee4 }
     const rough = { inner: 0.75, gums: 0.4, tongue: 0.55, teeth: 0.25 }
     for (const part of ['inner', 'gums', 'tongue', 'teeth'] as const) {
@@ -2027,16 +2083,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
           if (Number.isFinite(cover)) z = Math.min(z, cover)
         } else {
           z = squeeze(z - back)
-          const root = below.has(i) || part === 'tongue' ? 0 : clamp01((p[1] - along(seam, p[0])[1] - 0.7) / 0.6)
-          if (root) {
-            let wall = Number.isFinite(cover) ? Math.min(z, cover) : z
-            for (const dx of [-0.3, 0, 0.3]) for (const dy of [-0.3, 0, 0.3, 0.6]) for (const map of [depth, raised]) {
-              const skinZ = map.at(p[0] + dx, p[1] + dy)
-              // Muito atrás já não é a pele sob o nariz, é o fundo visto pela boca aberta.
-              if (skinZ > z - 0.7) wall = Math.min(wall, skinZ - 0.3)
-            }
-            z += (wall - z) * root
-          }
+          z -= tuck.get(i) ?? 0
         }
         pos.push(p[0], p[1], z)
       }
