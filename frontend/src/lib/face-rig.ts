@@ -115,6 +115,8 @@ export interface FaceRigOptions {
 const EXACT = new Set(['eyeBlinkLeft', 'eyeBlinkRight'])
 const LID_EDGE = 0.25
 const LIP_EDGE = 0.3
+/** Quanto a pálpebra de cima fechada passa à frente da de baixo, em raios do globo. */
+const LID_OVER = 0.12
 /** Folga entre a pele das pálpebras e o globo, em raios do globo. */
 const LID_LIFT = 1.05
 
@@ -1736,6 +1738,14 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       }
       lift()
     }
+    // Sorriso, bochecha e olho apertado sobem a pálpebra de baixo; fechada, a de cima passa pela frente dela.
+    if (!eye.drawn) for (const v of near) {
+      const [x, y] = [P[v * 3], P[v * 3 + 1]]
+      if (!isUpper(x, y)) continue
+      const over = (y + d[v * 3 + 1] - along(eye.closed, x)[1]) / eye.radius
+      const [from, to] = [eye.closed[0][0], eye.closed[eye.closed.length - 1][0]]
+      d[v * 3 + 2] += LID_OVER * eye.radius * (1 - smooth(over / 0.6)) * smooth(Math.min(x - from, to - x) / (0.12 * (to - from)))
+    }
   }
 
   /** Vizinhos de cada vértice, com os coincidentes (costura de UV) tratados como um só. */
@@ -2396,12 +2406,14 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         if (edge) band('iris', () => 0, () => edge, 32, iris, undefined, painted, 144, tone)
         band('painted', () => edge, () => 2, 56, paper, undefined, painted, 144)
         // A pintura já traz a própria sombra: luz quase igual à da pele em volta, para a beira não aparecer.
+        // Só na beira: achatado por inteiro, o reflexo se espalhava e cobria o olho de névoa.
         const o = mid(...eye.rim)
         const flat = new THREE.Vector3(...turn(o[0] - eye.center[0], o[1] - eye.center[1], o[2] - eye.center[2])).normalize()
+        const brim = Math.min(...eye.rim.map((q) => new THREE.Vector3(...turn(q[0] - eye.center[0], q[1] - eye.center[1], q[2] - eye.center[2])).normalize().dot(flat)))
         for (const part of group.children.slice(first)) {
           const normal = (part as THREE.Mesh).geometry.getAttribute('normal')
           const n = new THREE.Vector3()
-          for (let i = 0; i < normal.count; i++) { n.fromBufferAttribute(normal, i).lerp(flat, eye.drawn ? 0.75 : 0.1).normalize(); normal.setXYZ(i, n.x, n.y, n.z) }
+          for (let i = 0; i < normal.count; i++) { n.fromBufferAttribute(normal, i).normalize(); n.lerp(flat, eye.drawn ? 0.1 + 0.65 * smooth((1 - n.dot(flat)) / (1 - brim)) : 0.1).normalize(); normal.setXYZ(i, n.x, n.y, n.z) }
         }
       } else if (plain) {
         // Sem íris: o globo todo da cor que o branco do olho tem na pintura do modelo.

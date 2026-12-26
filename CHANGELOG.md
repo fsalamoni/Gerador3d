@@ -2,6 +2,16 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.34 — 2026-12-26 (fala e risada mais fiéis, olho fechado sorrindo)
+
+- Ao vivo: as formas da boca que a câmera lê fraco (o "o" da fala, boca esticada, lábio de cima erguido, canto
+  para baixo, lábios apertados) saem de 1,5 a 2 vezes mais fortes; sorriso, bico e queixo, que já chegavam
+  inteiros, não mudam. Medido com cada forma a 100% no rosto modelo. Vale no Estúdio, no OBS e na mesa.
+- Risada: a bochecha sobe junto com o sorriso (a câmera nunca lê a bochecha).
+- Olho fechado sorrindo: a pálpebra de baixo não atravessa mais a de cima (o risco escuro na linha do olho).
+- Olho de desenho: o reflexo volta a ser um ponto de luz, em vez de uma névoa sobre o olho.
+- Limite: medida em render de um rosto só; falta conferir com pessoa na câmera.
+
 ## 0.7.33 — 2026-12-26 (cenários de fundo)
 
 - Fundo do personagem: seis cenários desenhados (taverna, floresta, masmorra, montanhas, espaço, biblioteca),

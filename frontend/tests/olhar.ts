@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { parseFaceTemplate } from '../src/lib/face-template'
 import { applyFaceToGlbMorphs } from '../src/lib/avatar-mapping'
-import { blinkAtLevel, FaceStabilizer } from '../src/lib/face-smoothing'
+import { blinkAtLevel, CHEEK_WITH_SMILE, FaceStabilizer, READ_GAIN } from '../src/lib/face-smoothing'
 import templateFile from '../src/assets/ict-face.bin'
 
 const bin = readFileSync(new URL(templateFile, `file:///${__dirname.replace(/\\/g, '/')}/`))
@@ -84,6 +84,24 @@ ok('cabeça reta ou baixa: a leitura não muda', [-20, 0, 3].every((up) => blink
   let out = 0
   for (let t = 0; t < 60; t++) out = stab.process({ blendshapes: { eyeBlinkLeft: 0.654 }, matrix: m }, t * 33).blendshapes.eyeBlinkLeft
   ok('estabilizador: cabeça 25° erguida, olho fechado lê como fechado', out > 0.66, out)
+}
+
+{
+  // Formas que a câmera lê fraco: o que ela lê com a forma a 100% no rosto modelo (expr.cjs + read52.cjs).
+  const read = { mouthFunnel: 0.18, mouthFrownLeft: 0.18, mouthStretchLeft: 0.49, mouthUpperUpLeft: 0.61, mouthShrugUpper: 0.26, mouthShrugLower: 0.5, mouthSmileLeft: 0.91, mouthPucker: 0.95, jawOpen: 0.81 }
+  const stab = new FaceStabilizer()
+  let out: Record<string, number> = {}
+  for (let t = 0; t < 60; t++) out = stab.process({ blendshapes: read, matrix: null }, t * 33).blendshapes
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.01
+  ok('fala: o "o" lido a 0,18 sai a 0,36', near(out.mouthFunnel, 0.36), out.mouthFunnel)
+  ok('lábio de cima erguido lido a 0,61 sai acima de 0,9', out.mouthUpperUpLeft > 0.9, out.mouthUpperUpLeft)
+  ok('boca esticada lida a 0,49 sai perto de 0,9', near(out.mouthStretchLeft, 0.882), out.mouthStretchLeft)
+  ok('sorriso, bico e queixo, que já chegam inteiros, não mudam', near(out.mouthSmileLeft, 0.91) && near(out.mouthPucker, 0.95) && near(out.jawOpen, 0.81))
+  ok('risada: a bochecha sobe com o sorriso', near(out.cheekSquintLeft, CHEEK_WITH_SMILE * 0.91) && !('cheekSquintRight' in out), out.cheekSquintLeft)
+  ok('nenhum ganho passa de 2 nem fica abaixo de 1', Object.values(READ_GAIN).every((g) => g > 1 && g <= 2))
+  const rest = new FaceStabilizer()
+  for (let t = 0; t < 60; t++) out = rest.process({ blendshapes: { mouthFunnel: 0.004, mouthSmileLeft: 0.001, mouthPressLeft: 0.02 }, matrix: null }, t * 33).blendshapes
+  ok('rosto em repouso continua em repouso', out.mouthFunnel < 0.01 && out.cheekSquintLeft < 0.01 && out.mouthPressLeft < 0.05, out)
 }
 
 // Alcance escolhido pelo usuário (receita, `live`): a piscada fecha mais cedo e a boca abre mais.

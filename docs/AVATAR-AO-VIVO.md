@@ -861,3 +861,9 @@ cabeça reta, pela inclinação da cabeça no próprio quadro (a partir da pose 
 modelo, de -20° a 25°: o olho fechado fechava de 88% a 100% e passa a 100% em todos; o olho aberto saía até 52% fechado a 25° e
 passa a no máximo 32% (`tests/olhar.ts`; `LID_SHUT` desceu de 0,66 para 0,62, a menor leitura de olho fechado de frente). De 30° em diante o MediaPipe lê aberto e fechado quase igual (0,41 e 0,47) e nada resolve. Os números vêm
 de um rosto só, em render: falta medir em pessoa.
+
+**Formas da boca lidas fraco (0.7.34).** Com cada forma ARKit a 100% no rosto modelo, o MediaPipe lê sorriso 0,91, bico 0,95 e
+queixo 0,81, mas o "o" da fala (`mouthFunnel`) 0,18, canto para baixo 0,18, boca esticada 0,49, lábio de cima erguido 0,61 e
+bochecha (`cheekSquint`) 0. `READ_GAIN` (face-smoothing.ts) multiplica essas formas por 1,5 a 2, e a bochecha passa a subir com
+o sorriso (`CHEEK_WITH_SMILE` 0,6). O ganho para em 2 porque a medida é de um rosto só, em render: falta medir em pessoa.
+Sobrancelha e olhar não foram tirados dessa medida (o render não os mostra como um rosto de verdade). `tests/olhar.ts`.
