@@ -1126,8 +1126,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         }
         return end && end + 0.01
       })
-      // Sobra de olho é uma faixa curta em quase toda a borda. Mancha solta ou claro que não acaba logo é outra coisa (olheira, barba).
-      if (far.some((d) => d > 0.11) || far.filter(Boolean).length < N / 2) return at.map(() => 0)
+      // Sobra de olho é uma faixa curta em boa parte da borda. Mancha solta ou claro que não acaba logo é outra coisa (olheira, barba).
+      if (far.some((d) => d > 0.11) || far.filter(Boolean).length < N / 3) return at.map(() => 0)
       // Mediana tira a mancha solta, o maior da vizinhança cobre o meio dela e a média alisa; os cantos não andam.
       const around = (l: number[], i: number) => [-1, 0, 1].map((k) => l[Math.max(0, Math.min(N, i + k))])
       let calm = far.map((_, i) => around(far, i).sort((a, b) => a - b)[1])
@@ -1288,19 +1288,29 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const o = mid(...rim.map(([x, y]): V3 => [x, y, 0]))
     /** Quanto um ponto está dentro do contorno, em raios da íris. */
     const inner = (x: number, y: number) => -polygonDistance(rim.map(([a, b]): V3 => [a, b, 0]), x, y) / eye.radius
+    // A cor de cada anel da íris, da pupila à beira: nem o brilho pintado nem o cílio, que só pegam parte da volta.
+    const rings = Array.from({ length: 13 }, (_, k): V3 => {
+      const l = Array.from({ length: 24 }, (_, i): [number, number] => [eye.look[0] + (k / 12) * eye.radius * Math.cos((i * Math.PI) / 12), eye.look[1] + (k / 12) * eye.radius * Math.sin((i * Math.PI) / 12)])
+        .flatMap((q) => { const c = inner(...q) > 0.1 ? see(...q) : null; return c ? [c] : [] }).sort((a, b) => lab(a)[0] - lab(b)[0])
+      return l.length > 5 ? l[Math.floor(0.4 * l.length)] : eye.color
+    })
+    const ring = (d: number) => { const t = Math.min(11.999, d * 12), k = Math.floor(t); return rings[k].map((q, i) => q + (rings[k + 1][i] - q) * (t - k)) as V3 }
+    /** Sem o brilho pintado: o globo já tem o dele, que se move, e os dois juntos apagavam a pupila. */
+    const matte = (c: V3, d: number) => { const own = ring(d); const k = smooth((lab(c)[0] - lab(own)[0] - 10) / 12) * smooth((1.05 - d) / 0.15); return c.map((q, i) => q + (own[i] - q) * k) as V3 }
     return (x, y) => {
       const [dx, dy] = [x - eye.look[0], y - eye.look[1]]
       const d = Math.hypot(dx, dy) / eye.radius
       const own = smooth((inner(x, y) - 0.08) / 0.27)
-      const mine = own > 0 ? see(x, y) : null
+      const raw = own > 0 ? see(x, y) : null
+      const mine = raw && matte(raw, d)
       if (mine && own >= 1) return mine
       // Do lado de fora: a íris pelo ponto oposto (ou pelo espelhado na altura); o branco escurece para o fundo.
       const far = Math.hypot(x - o[0], y - o[1]) / eye.radius
       const white = eye.white.map((q) => q * (1 - 0.25 * smooth((far - 2) / 2))) as V3
       const twin = ([[-dx, -dy], [dx, -dy]] as const).map(([a, b]): [number, number] => [eye.look[0] + a, eye.look[1] + b]).find((q) => inner(...q) > 0.1)
       const seen = twin && see(...twin)
-      // O brilho pintado não se repete do lado oposto.
-      const iris = seen && lab(seen)[0] < lab(eye.color)[0] + 15 ? seen : eye.color
+      // Nem o brilho nem o cílio do lado oposto se repetem deste lado.
+      const iris = seen && Math.abs(lab(seen)[0] - lab(ring(d))[0]) < 12 ? seen : ring(d)
       const t = smooth((d - 0.95) / 0.2)
       const hidden = iris.map((q, i) => q + (white[i] - q) * t) as V3
       return mine ? hidden.map((q, i) => q + (mine[i] - q) * own) as V3 : hidden

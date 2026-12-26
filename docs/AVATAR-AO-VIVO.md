@@ -886,6 +886,10 @@ Medido depois no PC do dono, com placa (ruivo, 28.826 vértices, 6 repetições)
 Quadro (0.7.39): `shoulderLine` no `AvatarCanvas` põe o corte de baixo na altura dos ombros (boca menos 1,6 vez a
 distância olhos-boca, sem passar do fim do busto), igual no Estúdio e no `/obs`. Mesa (0.7.39): a esfera envolvente
 vem do Worker; pior intervalo com 3 entradas de 250/167/134 para 117/117/117 ms, uma rodada de cada lado.
+Pescoço (0.7.40): `neck-bend.ts` deixa os ombros parados e dobra o pescoço no shader de vértice (`uNeckUndo`, uma
+matriz por quadro em `scene.onBeforeRender`, sem alocar). Vale no Estúdio, no `/obs` e na mesa; não no VRM. O material
+criado depois de `settle()` não entra: quem trocar material do rosto tem de chamar `bendNeck` de novo. Custo por
+quadro não medido.
 Simulado com o filtro atual, desenho a 60: câmera a 15/30/60 quadros entrega 77/88/93% da fala a 3 Hz com 57/41/28 ms
 de atraso. Falta medir com câmera real.
 Sobrancelha e olhar não foram tirados dessa medida (o render não os mostra como um rosto de verdade). `tests/olhar.ts`.

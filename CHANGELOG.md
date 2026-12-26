@@ -2,6 +2,20 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.40 — 2026-12-26 (ombros parados quando a cabeça vira, íris no lugar)
+
+- A pose girava o busto inteiro e a borda cortada de baixo aparecia. Agora os ombros ficam parados e o pescoço
+  dobra na placa de vídeo (uma matriz por quadro). Conferido em fotos de 14 personagens com a cabeça inclinada.
+  Não vale para VRM, onde quem vira já é o osso da cabeça.
+- Íris: o brilho pintado na imagem puxava o disco da íris para o lado. Em 22 olhos marcados à mão (12 personagens):
+  não achados 4 para 0, erro médio 0,427 para 0,287 raio. Três olhos pioraram um pouco. Os parâmetros foram
+  escolhidos nesses mesmos olhos.
+- O brilho pintado sai de dentro da íris (o globo já tem o dele, que se move).
+- Quadro: ao montar o rosto no Estúdio o personagem se enquadra na hora; chapéu ou chifre para a frente não sai
+  cortado.
+- Limites: custo do shader por quadro não medido; num ruivo a íris direita segue um pouco fora do centro; gnomo e
+  palhaço mostram, de olho fechado, um pedaço do olho pintado abaixo da pálpebra de baixo.
+
 ## 0.7.39 — 2026-12-26 (busto inteiro no quadro, mesa mais suave)
 
 - Quadro: num busto curto o corte de baixo era fixo e deixava queixo e ombros de fora, no Estúdio e no OBS. A

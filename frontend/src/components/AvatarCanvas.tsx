@@ -50,6 +50,7 @@ import { bakeSkinnedMeshes } from '../lib/bake-skinned'
 import { addMissingNormals } from '../lib/smooth-normals'
 import { sourceGeometry } from '../lib/face-rig'
 import { applyRecipeOffthread } from '../lib/rig-offthread'
+import { bendNeck, type NeckBend } from '../lib/neck-bend'
 import type { Bounds3 } from '../lib/copilot-client'
 import { convertModelLocal } from '../lib/local-api'
 import { exportGlb, exportVrm, exportObj, exportUsdz, EXPORTED_MESH_NAME, type VrmMeta } from '../lib/avatar-export'
@@ -179,6 +180,8 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
   const liveRef = useRef<AvatarLive>(DEFAULT_LIVE)
   const relookRef = useRef<(() => void) | null>(null)
   const refitRef = useRef<(() => void) | null>(null)
+  /** Depois de montar o rosto: ombros parados e quadro no lugar. */
+  const settleRef = useRef<((mesh: THREE.Mesh, lm: FaceLandmarks) => void) | null>(null)
   onReadyRef.current = onReady
 
   // Shared three state (assigned in the effect, read by the handle methods).
@@ -301,6 +304,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         root.updateWorldMatrix(true, false)
         const moved = root.matrixWorld.clone().multiply(before)
         for (const c of markersRef.current?.children ?? []) c.position.applyMatrix4(moved)
+        if (r.landmarks) settleRef.current?.(mesh, r.landmarks)
       }
       return names
     },
@@ -511,6 +515,22 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       setHeadCam(fit.y - v.y * half, half / tan, -v.x * half * camera.aspect)
     }
     refitRef.current = applyFit
+    let neck: NeckBend | null = null
+    /** Base do quadro antes de haver rosto: o quadro nunca corta acima dela. */
+    let floor = Infinity
+    function settle(mesh: THREE.Mesh, lm: FaceLandmarks) {
+      const root = rootRef.current
+      if (!root) return
+      const line = shoulderLine(root, mesh, lm)
+      // No VRM quem vira é o osso da cabeça: os ombros já ficam parados.
+      if (!vrm) neck = bendNeck(scene, root, baseTurnRef.current, line.neck, neck)
+      const next = headFit(root, Math.min(line.bottom, floor), Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)))
+      // Remontar por um ajuste miúdo não tira a câmera de onde a pessoa a pôs.
+      if (fit && Math.abs(next.y - fit.y) + Math.abs(next.halfH - fit.halfH) < 0.03 * fit.halfH) return
+      fit = next
+      applyFit()
+    }
+    settleRef.current = settle
 
     function enableControls(focusY: number) {
       if (!interactive || controls) return
@@ -526,7 +546,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       rootRef.current = root
       faceMeshRef.current = findLargestMesh(root)
       const given = recipeRef.current
-      let shoulders = Infinity
+      let face: [THREE.Mesh, FaceLandmarks] | null = null
       if (onReadyRef.current) root.visible = false
       void (given ? Promise.resolve(given) : loadRecipe(modelUrl ?? '')).then(async (saved) => {
         if (!saved) return
@@ -539,7 +559,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
           if (disposed) return
           faceMeshRef.current = mesh
           turnToCamera(root, mesh, saved.landmarks, baseTurnRef.current)
-          if (saved.landmarks) shoulders = shoulderLine(root, mesh, saved.landmarks)
+          if (saved.landmarks) face = [mesh, saved.landmarks]
         } catch (e) {
           // O avatar ainda acompanha a cabeça; só as expressões ficam de fora.
           console.error('Não foi possível reconstruir o rosto salvo.', e)
@@ -547,14 +567,15 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       }).then(async () => {
         if (disposed) return
         applyLook()
-        if (onReadyRef.current) await renderer.compileAsync(scene, camera).catch(() => {})
-        if (disposed) return
         const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
         const head = vrm?.humanoid?.getRawBoneNode('head')
         const ours = !head || Boolean(root.getObjectByName(EXPORTED_MESH_NAME))
-        fit = headFit(root, ours ? Math.min(shoulders, camera.position.y - camera.position.z * tan) : head.getWorldPosition(new THREE.Vector3()).y - 0.2)
-        applyFit()
+        floor = ours ? camera.position.y - camera.position.z * tan : head.getWorldPosition(new THREE.Vector3()).y - 0.2
+        if (face && ours) settle(...face)
+        else { fit = headFit(root, floor, tan); applyFit() }
         if (!onReadyRef.current) return
+        await renderer.compileAsync(scene, camera).catch(() => {})
+        if (disposed) return
         root.visible = true
         renderer.render(scene, camera) // já desenhado quando quem espera o puser na tela
         onReadyRef.current?.(true)
@@ -741,6 +762,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       cancelAnimationFrame(raf)
       resizeObserver.disconnect()
       refitRef.current = null
+      settleRef.current = null
       renderer.domElement.removeEventListener('pointerdown', onPointerDown)
       renderer.domElement.removeEventListener('pointerup', onPointerUp)
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost)
@@ -886,19 +908,20 @@ function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks 
 }
 
 /** Altura dos ombros, pela distância dos olhos à boca. Num busto curto para antes do fim, para o corte de baixo não aparecer. */
-function shoulderLine(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks): number {
+function shoulderLine(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks): { bottom: number; neck: [number, number] } {
   root.updateWorldMatrix(true, true)
   const y = (a: FaceLandmarks['eyeLeft'], b: FaceLandmarks['eyeLeft']) => mesh.localToWorld(new THREE.Vector3(...a).add(new THREE.Vector3(...b)).multiplyScalar(0.5)).y
   const [eyes, mouth] = [y(lm.eyeLeft, lm.eyeRight), y(lm.mouthLeft, lm.mouthRight)]
   const face = Math.max(0, eyes - mouth)
-  return Math.max(new THREE.Box3().setFromObject(root).min.y + 0.1 * face, mouth - 1.6 * face)
+  const bottom = Math.max(new THREE.Box3().setFromObject(root).min.y + 0.1 * face, mouth - 1.6 * face)
+  return { bottom, neck: [bottom, Math.max(mouth - 0.7 * face, bottom + 0.3 * face)] }
 }
 
 /**
  * O quadro que mostra a cabeça inteira: de `bottom` até o alto do modelo (orelhas, chifres, cabelo) e
  * de lado a lado na metade de cima, com folga para a cabeça girar. Mede os vértices uma vez, ao carregar.
  */
-function headFit(root: THREE.Object3D, bottom: number): { y: number; halfH: number; halfW: number } {
+function headFit(root: THREE.Object3D, bottom: number, tan: number): { y: number; halfH: number; halfW: number } {
   root.updateWorldMatrix(true, true)
   const v = new THREE.Vector3()
   const each = (fn: (p: THREE.Vector3) => void) => {
@@ -910,6 +933,9 @@ function headFit(root: THREE.Object3D, bottom: number): { y: number; halfH: numb
   }
   let top = -Infinity
   each((p) => { if (p.y > top) top = p.y })
+  // De perto, a aba do boné e o chifre para a frente aparecem mais altos do que são.
+  const [mid, far] = [(top + bottom) / 2, (top - bottom) / 2 / tan]
+  each((p) => { if (p.y > mid && p.z > 0 && p.z < far / 2) top = Math.max(top, mid + ((p.y - mid) * far) / (far - p.z)) })
   // Teto: asas ou uma arma erguida não podem deixar o rosto minúsculo.
   const height = Number.isFinite(top) ? Math.min(1.8, Math.max(0.5, (top - bottom) * 1.06)) : 1.07
   const y = bottom + height / 2
