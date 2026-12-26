@@ -2,7 +2,7 @@
  * StudioPage — live, in-browser avatar driven by the webcam (MediaPipe →
  * AvatarCanvas), with an avatar source selector and an OBS-capture link.
  */
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   Camera,
@@ -19,7 +19,7 @@ import AvatarCanvas, { type AvatarCanvasHandle } from '../components/AvatarCanva
 import FaceRigPanel from '../components/FaceRigPanel'
 import ModelHeadPanel, { CreatureTint } from '../components/ModelHeadPanel'
 import { useFaceTracking } from '../hooks/useFaceTracking'
-import { subscribeJobs } from '../lib/jobs-store'
+import { jobName, subscribeJobs } from '../lib/jobs-store'
 import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, restoreVersion, saveView, type AvatarLive, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
 import { upload3DModel } from '../lib/upload-service'
 import { IS_LOCAL } from '../lib/runtime'
@@ -29,6 +29,18 @@ import type { GenerationJob } from '../lib/firestore-types'
 const MODEL_HEAD = '/models/rosto-modelo.glb'
 // Criaturas esculpidas do zero (scripts/build-creature-heads.py): o rig de focinho monta ao abrir.
 const CREATURES = [['Lobo', '/models/lobo.glb'], ['Dragão', '/models/dragao.glb'], ['Onça', '/models/onca.glb'], ['Águia', '/models/ave.glb']]
+
+/** Usados por último, do mais recente ao mais antigo. Só a lista do Estúdio lê isto; o OBS não precisa. */
+const RECENT = 'studio.recent'
+const RECENT_SHOWN = 'studio.recentShown'
+function readRecent(): string[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(RECENT) ?? '[]')
+    return Array.isArray(list) ? list.filter((u): u is string => typeof u === 'string').slice(0, 20) : []
+  } catch {
+    return []
+  }
+}
 
 type Source =
   | { kind: 'none' }
@@ -49,9 +61,13 @@ export default function StudioPage() {
     calibrate,
     calibrating,
     calibrated,
+    cameras,
+    cameraId,
+    chooseCamera,
+    faceSeen,
   } = useFaceTracking((frame) => avatarRef.current?.applyFrame(frame))
 
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [source, setSource] = useState<Source>(() => {
     const m = searchParams.get('model')
     const k = searchParams.get('kind')
@@ -79,14 +95,43 @@ export default function StudioPage() {
       return
     }
     setRigMode(false)
-    // Escolhido o personagem, a lista se recolhe e os botões sobem. Os de fábrica têm ajustes dentro dela.
-    setListOpen(source.kind === 'none' || source.url.startsWith('/models/'))
+    // O endereço acompanha a escolha: recarregar a página volta no mesmo personagem.
+    if (source.kind === 'none') setSearchParams({}, { replace: true })
+    else if (!source.url.startsWith('blob:')) setSearchParams({ model: source.url, kind: source.kind }, { replace: true })
+    // Escolhido o personagem, a lista se recolhe e os botões sobem.
+    setListOpen(source.kind === 'none')
   }, [source])
 
   const generated = useMemo(
     () => jobs.filter((j) => j.status === 'succeeded' && (j.outputs?.glbUrl || j.outputs?.vrmUrl)),
     [jobs],
   )
+
+  // Uma lista só: os de fábrica e os gerados ou enviados, cada um com a etiqueta do que é.
+  const items = useMemo(() => [
+    { kind: 'glb' as const, url: MODEL_HEAD, label: 'Rosto humano modelo', made: false },
+    ...CREATURES.map(([label, url]) => ({ kind: 'glb' as const, url, label, made: false })),
+    ...generated.map((job) => {
+      const url = job.outputs?.vrmUrl || job.outputs?.glbUrl || ''
+      const isVrm = Boolean(job.outputs?.vrmUrl) || url.toLowerCase().endsWith('.vrm')
+      return { kind: isVrm ? 'vrm' as const : 'glb' as const, url, label: jobName(job) || t(`capabilities.${job.task}`), made: true }
+    }),
+  ], [generated, t])
+  const [recent, setRecent] = useState(readRecent)
+  const [recentShown, setRecentShown] = useState(() => Number(localStorage.getItem(RECENT_SHOWN)) || 5)
+  useEffect(() => {
+    // blob: só existe nesta janela: não serve para reabrir depois.
+    if (source.kind === 'none' || source.url.startsWith('blob:')) return
+    setRecent((list) => {
+      const next = [source.url, ...list.filter((u) => u !== source.url)].slice(0, 20)
+      try { localStorage.setItem(RECENT, JSON.stringify(next)) } catch { /* sem espaço: vale só nesta sessão */ }
+      return next
+    })
+  }, [source])
+  const recentItems = recent.flatMap((u) => items.filter((i) => i.url === u).slice(0, 1)).slice(0, recentShown)
+  const isActive = (i: { kind: string; url: string }) => source.kind !== 'none' && source.kind === i.kind && source.url === i.url
+  // Quem chega pela biblioteca traz só o endereço: o nome vem da lista.
+  const sourceLabel = source.kind === 'none' ? '' : items.find(isActive)?.label ?? source.label
 
   // Track the last object URL we created from an uploaded .vrm so we can revoke
   // it (uploaded VRMs are tens of MB — without this each upload leaks until reload).
@@ -249,19 +294,19 @@ export default function StudioPage() {
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
                   running
-                    ? 'bg-emerald-500/20 text-emerald-300'
+                    ? faceSeen ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
                     : 'bg-slate-500/20 text-slate-300'
                 }`}
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    running ? 'bg-emerald-400' : 'bg-slate-400'
+                    running ? (faceSeen ? 'bg-emerald-400' : 'bg-amber-400') : 'bg-slate-400'
                   }`}
                 />
                 {status === 'loading'
                   ? t('studio.loadingModel')
                   : running
-                    ? t('studio.tracking')
+                    ? faceSeen ? t('studio.tracking') : 'Câmera ligada, nenhum rosto à vista'
                     : t('studio.notTracking')}
               </span>
             </div>
@@ -272,75 +317,10 @@ export default function StudioPage() {
               {t('studio.cameraError')}
             </p>
           )}
-        </div>
 
-        {/* Controls */}
-        <div className="space-y-4">
-          {rigMode ? (
-            <FaceRigPanel
-              avatar={avatarRef}
-              modelUrl={source.kind === 'none' ? '' : source.url}
-              auto={searchParams.get('rig') === '1'}
-              onClose={() => setRigMode(false)}
-              onBuilt={() => {}}
-            />
-          ) : (
-          <>
-          {/* Camera */}
-          <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-            {running ? (
-              <button
-                type="button"
-                onClick={stop}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 px-4 py-2.5 text-sm font-medium text-slate-200 transition hover:bg-white/5"
-              >
-                <CameraOff className="h-4 w-4" />
-                {t('studio.stopCamera')}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void start()}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-500"
-              >
-                <Camera className="h-4 w-4" />
-                {t('studio.startCamera')}
-              </button>
-            )}
-            {running && (
-              <button
-                type="button"
-                onClick={calibrate}
-                disabled={calibrating}
-                className={`mt-2 flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition disabled:opacity-60 ${
-                  calibrated
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
-                    : 'border-white/10 text-slate-200 hover:bg-white/5'
-                }`}
-              >
-                {calibrating ? (
-                  <>
-                    <ScanFace className="h-4 w-4 animate-pulse" />
-                    {t('studio.calibrating')}
-                  </>
-                ) : calibrated ? (
-                  <>
-                    <Check className="h-4 w-4" />
-                    {t('studio.recalibrate')}
-                  </>
-                ) : (
-                  <>
-                    <ScanFace className="h-4 w-4" />
-                    {t('studio.calibrate')}
-                  </>
-                )}
-              </button>
-            )}
-            <p className="mt-2 text-center text-[11px] text-slate-500">
-              {running ? t('studio.calibrateHint') : t('studio.permissionHint')}
-            </p>
-          </div>
-
+          {/* Ajustes do personagem: aqui embaixo, para a coluna ao lado ficar curta e o botão do OBS à vista. */}
+          {!rigMode && modelUrl && (
+          <div className="mt-4 grid items-start gap-4 md:grid-cols-2">
           {modelUrl && (
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
               <div className="mb-2 flex items-center justify-between">
@@ -475,6 +455,93 @@ export default function StudioPage() {
               </p>
             </div>
           )}
+          </div>
+          )}
+        </div>
+
+        {/* Controls */}
+        <div className="space-y-4">
+          {rigMode ? (
+            <FaceRigPanel
+              avatar={avatarRef}
+              modelUrl={source.kind === 'none' ? '' : source.url}
+              auto={searchParams.get('rig') === '1'}
+              onClose={() => setRigMode(false)}
+              onBuilt={() => {}}
+            />
+          ) : (
+          <>
+          {/* Camera */}
+          <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+            {running ? (
+              <button
+                type="button"
+                onClick={stop}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 px-4 py-2.5 text-sm font-medium text-slate-200 transition hover:bg-white/5"
+              >
+                <CameraOff className="h-4 w-4" />
+                {t('studio.stopCamera')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void start()}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-500"
+              >
+                <Camera className="h-4 w-4" />
+                {t('studio.startCamera')}
+              </button>
+            )}
+            {running && (
+              <button
+                type="button"
+                onClick={calibrate}
+                disabled={calibrating}
+                className={`mt-2 flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition disabled:opacity-60 ${
+                  calibrated
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
+                    : 'border-white/10 text-slate-200 hover:bg-white/5'
+                }`}
+              >
+                {calibrating ? (
+                  <>
+                    <ScanFace className="h-4 w-4 animate-pulse" />
+                    {t('studio.calibrating')}
+                  </>
+                ) : calibrated ? (
+                  <>
+                    <Check className="h-4 w-4" />
+                    {t('studio.recalibrate')}
+                  </>
+                ) : (
+                  <>
+                    <ScanFace className="h-4 w-4" />
+                    {t('studio.calibrate')}
+                  </>
+                )}
+              </button>
+            )}
+            {cameras.length > 1 && (
+              <label className="mt-2 block text-xs text-slate-300">
+                Câmera
+                <select
+                  value={cameraId} onChange={(e) => chooseCamera(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-white/10 bg-slate-800 px-2 py-1.5 text-sm text-slate-200"
+                >
+                  {cameras.map((c, n) => <option key={c.deviceId} value={c.deviceId}>{c.label || `Câmera ${n + 1}`}</option>)}
+                </select>
+              </label>
+            )}
+            {running && !faceSeen ? (
+              <p role="alert" className="mt-2 rounded-lg bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-300">
+                A câmera está ligada, mas não vejo um rosto. Confira no quadrinho se é a câmera certa{cameras.length > 1 ? ' (dá para trocar acima)' : ''}, se a tampa está aberta e se outro programa não está usando.
+              </p>
+            ) : (
+              <p className="mt-2 text-center text-[11px] text-slate-500">
+                {running ? t('studio.calibrateHint') : t('studio.permissionHint')}
+              </p>
+            )}
+          </div>
 
           {/* Avatar source */}
           <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
@@ -484,49 +551,57 @@ export default function StudioPage() {
             >
               <span className="truncate">
                 {t('studio.source')}
-                {!listOpen && source.kind !== 'none' && <span className="ml-2 normal-case tracking-normal text-slate-300">{source.label}</span>}
+                {!listOpen && source.kind !== 'none' && <span className="ml-2 normal-case tracking-normal text-slate-300">{sourceLabel}</span>}
               </span>
               <span aria-hidden>{listOpen ? '▾' : '▸'}</span>
             </button>
 
-            <div className={listOpen ? 'mt-3 space-y-2' : 'hidden'}>
+            {recentItems.length > 0 && (
+              <div className="mt-3 rounded-lg border border-white/10 bg-slate-900/40 p-2">
+                <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-500">
+                  <span>Usados recentemente</span>
+                  <label className="flex items-center gap-1">
+                    Mostrar
+                    <select
+                      value={recentShown} aria-label="Quantos usados recentemente mostrar"
+                      onChange={(e) => { setRecentShown(Number(e.target.value)); try { localStorage.setItem(RECENT_SHOWN, e.target.value) } catch { /* só nesta sessão */ } }}
+                      className="rounded border border-white/10 bg-slate-800 px-1 py-0.5 text-slate-200"
+                    >
+                      {[5, 10, 20].map((n) => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+                  {recentItems.map((i) => (
+                    <SourceButton key={i.url} active={isActive(i)} label={i.label} tag={i.made ? 'Gerado' : 'Avatar'} onClick={() => setSource({ kind: i.kind, url: i.url, label: i.label })} />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Rolagem própria: a lista cresce sem empurrar os botões de baixo para fora da tela. */}
+            <div className={listOpen ? 'mt-3 max-h-72 space-y-2 overflow-y-auto pr-1' : 'hidden'}>
               <SourceButton
                 active={source.kind === 'none'}
                 label={t('studio.sourceNone')}
+                tag="Avatar"
                 onClick={() => setSource({ kind: 'none' })}
               />
-              {/* Cabeça humana do ICT-FaceKit, com as expressões de fábrica: não passa pelo rig. */}
-              <SourceButton
-                active={source.kind === 'glb' && source.url === MODEL_HEAD}
-                label="Rosto humano modelo"
-                onClick={() => setSource({ kind: 'glb', url: MODEL_HEAD, label: 'Rosto humano modelo' })}
-              />
-              {source.kind === 'glb' && source.url === MODEL_HEAD && (
-                <ModelHeadPanel avatar={avatarRef} modelUrl={MODEL_HEAD} onChange={() => setEdits((n) => n + 1)} />
-              )}
-              {CREATURES.map(([label, url]) => (
-                <Fragment key={url}>
-                  <SourceButton
-                    label={label} active={source.kind === 'glb' && source.url === url}
-                    onClick={() => setSource({ kind: 'glb', url, label })}
-                  />
-                  {source.kind === 'glb' && source.url === url && (
-                    <CreatureTint avatar={avatarRef} modelUrl={url} onChange={() => setEdits((n) => n + 1)} />
-                  )}
-                </Fragment>
+              {items.map((i) => (
+                <SourceButton key={i.url} active={isActive(i)} label={i.label} tag={i.made ? 'Gerado' : 'Avatar'} onClick={() => setSource({ kind: i.kind, url: i.url, label: i.label })} />
               ))}
 
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-sm transition ${
-                  source.kind === 'vrm'
+                  source.kind === 'vrm' && !items.some(isActive)
                     ? 'border-brand-500/50 bg-brand-600/15 text-brand-100'
                     : 'border-white/10 bg-slate-800/40 text-slate-200 hover:bg-slate-800/70'
                 }`}
               >
                 <Upload className="h-4 w-4" />
-                {source.kind === 'vrm' ? source.label : t('studio.uploadVrm')}
+                {source.kind === 'vrm' && !items.some(isActive) ? source.label : t('studio.uploadVrm')}
               </button>
               <input
                 ref={fileInputRef}
@@ -538,38 +613,16 @@ export default function StudioPage() {
                   if (file) void onPickVrm(file)
                 }}
               />
-
-              {generated.length > 0 && (
-                <div className="pt-2">
-                  <p className="mb-1.5 text-[11px] text-slate-500">
-                    {t('studio.generatedModels')}
-                  </p>
-                  <div className="space-y-1.5">
-                    {generated.map((job) => {
-                      const url = job.outputs?.vrmUrl || job.outputs?.glbUrl || ''
-                      const isVrm = Boolean(job.outputs?.vrmUrl) || url.toLowerCase().endsWith('.vrm')
-                      return (
-                        <SourceButton
-                          key={job.id}
-                          active={source.kind === (isVrm ? 'vrm' : 'glb') && source.url === url}
-                          label={
-                            (job.params?.prompt as string)?.slice(0, 28) ||
-                            t(`capabilities.${job.task}`)
-                          }
-                          onClick={() =>
-                            setSource({
-                              kind: isVrm ? 'vrm' : 'glb',
-                              url,
-                              label: (job.params?.prompt as string) ?? job.id,
-                            })
-                          }
-                        />
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
             </div>
+
+            {/* Ajustes dos personagens de fábrica: fora da lista, para aparecerem com ela recolhida. */}
+            {/* Cabeça humana do ICT-FaceKit, com as expressões de fábrica: não passa pelo rig. */}
+            {source.kind === 'glb' && source.url === MODEL_HEAD && (
+              <div className="mt-3"><ModelHeadPanel avatar={avatarRef} modelUrl={MODEL_HEAD} onChange={() => setEdits((n) => n + 1)} /></div>
+            )}
+            {source.kind === 'glb' && CREATURES.some(([, url]) => url === source.url) && (
+              <div className="mt-3"><CreatureTint key={source.url} avatar={avatarRef} modelUrl={source.url} onChange={() => setEdits((n) => n + 1)} /></div>
+            )}
 
             {source.kind !== 'none' && (
               <button
@@ -613,10 +666,12 @@ export default function StudioPage() {
 function SourceButton({
   active,
   label,
+  tag,
   onClick,
 }: {
   active: boolean
   label: string
+  tag: string
   onClick: () => void
 }) {
   return (
@@ -629,7 +684,8 @@ function SourceButton({
           : 'border-white/10 bg-slate-800/40 text-slate-200 hover:bg-slate-800/70'
       }`}
     >
-      <span className="truncate">{label}</span>
+      <span className="min-w-0 flex-1 truncate" title={label}>{label}</span>
+      <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${tag === 'Gerado' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-sky-500/15 text-sky-300'}`}>{tag}</span>
     </button>
   )
 }

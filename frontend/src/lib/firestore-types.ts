@@ -115,6 +115,8 @@ export interface GenerationJob {
   modelId: string
   status: JobStatus
   progress: number
+  /** Nome dado pelo usuário na biblioteca; sem ele vale o texto do pedido. */
+  name?: string
   /** Free-form input parameters echoed back for traceability. */
   params?: Record<string, unknown>
   /** Provider-side task id used for polling. */

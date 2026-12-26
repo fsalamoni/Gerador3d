@@ -19,6 +19,9 @@ import { FaceStabilizer } from '../lib/face-smoothing'
 
 export type TrackingStatus = 'idle' | 'loading' | 'running' | 'error'
 
+/** Câmera escolhida pelo usuário. Vale neste navegador; o OBS, que é outro, usa a padrão dele. */
+const CAMERA = 'camera.deviceId'
+
 export function useFaceTracking(onFrame: (frame: FaceFrame) => void, background = false) {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const trackerRef = useRef<FaceTracker | null>(null)
@@ -29,6 +32,20 @@ export function useFaceTracking(onFrame: (frame: FaceFrame) => void, background 
   const [error, setError] = useState<string | null>(null)
   const [calibrating, setCalibrating] = useState(false)
   const [calibrated, setCalibrated] = useState(false)
+  const [cameras, setCameras] = useState<MediaDeviceInfo[]>([])
+  const [cameraId, setCameraId] = useState(() => { try { return localStorage.getItem(CAMERA) ?? '' } catch { return '' } })
+  const cameraRef = useRef(cameraId)
+  // Câmera ligada não quer dizer rosto à vista (tampa fechada, câmera virtual de outro programa).
+  const [faceSeen, setFaceSeen] = useState(true)
+  const seen = useRef({ on: true, at: 0 })
+  useEffect(() => {
+    if (status !== 'running') return
+    const timer = setInterval(() => {
+      const s = seen.current
+      if (s.on && performance.now() - s.at > 1500) { s.on = false; setFaceSeen(false) }
+    }, 500)
+    return () => clearInterval(timer)
+  }, [status])
 
   useEffect(() => {
     onFrameRef.current = onFrame
@@ -59,7 +76,7 @@ export function useFaceTracking(onFrame: (frame: FaceFrame) => void, background 
       const tracker = trackerRef.current ?? new FaceTracker()
       trackerRef.current = tracker
       await tracker.init()
-      const stream = await startWebcam(videoRef.current)
+      const stream = await startWebcam(videoRef.current, cameraRef.current)
       // Race guard: if the component unmounted while we were awaiting, stop the
       // stream we just acquired (otherwise the camera light stays on forever).
       if (disposedRef.current) {
@@ -67,7 +84,17 @@ export function useFaceTracking(onFrame: (frame: FaceFrame) => void, background 
         return
       }
       streamRef.current = stream
+      seen.current = { on: true, at: performance.now() }
+      setFaceSeen(true)
+      // Os nomes das câmeras só aparecem depois da permissão, por isso a lista é lida aqui.
+      setCameraId(stream.getVideoTracks()[0]?.getSettings().deviceId ?? cameraRef.current)
+      void navigator.mediaDevices.enumerateDevices().then((list) => setCameras(list.filter((d) => d.kind === 'videoinput'))).catch(() => {})
       tracker.start(videoRef.current, (frame) => {
+        if (frame.matrix) {
+          const s = seen.current
+          s.at = performance.now()
+          if (!s.on) { s.on = true; setFaceSeen(true) }
+        }
         const stable = stabilizerRef.current.process(frame, performance.now())
         onFrameRef.current(stable)
       }, background)
@@ -86,6 +113,14 @@ export function useFaceTracking(onFrame: (frame: FaceFrame) => void, background 
     streamRef.current = null
     setStatus('idle')
   }, [])
+
+  /** Troca de câmera: guarda a escolha e, se estiver ligada, reabre com a nova. */
+  const chooseCamera = useCallback((id: string) => {
+    cameraRef.current = id
+    setCameraId(id)
+    try { localStorage.setItem(CAMERA, id) } catch { /* vale só nesta sessão */ }
+    if (streamRef.current) void start()
+  }, [start])
 
   /** Capture the user's neutral face as the expression baseline. */
   const calibrate = useCallback(() => {
@@ -120,5 +155,9 @@ export function useFaceTracking(onFrame: (frame: FaceFrame) => void, background 
     resetCalibration,
     calibrating,
     calibrated,
+    cameras,
+    cameraId,
+    chooseCamera,
+    faceSeen,
   }
 }

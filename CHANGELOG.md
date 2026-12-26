@@ -2,6 +2,17 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.47 — 2026-12-26 (Estúdio e biblioteca mais fáceis, escolha de câmera)
+
+- Biblioteca: "Abrir no Estúdio" abre o personagem daquele card (antes abria o Estúdio sem personagem). Cada
+  card ganhou "Renomear" (o nome vale em todas as listas) e "Editar" (rosto, dentes, língua, olhos e cores).
+- Estúdio: uma lista só de personagens, com etiqueta "Avatar" ou "Gerado", rolagem própria e o envio de .vrm
+  no fim. Antes dela, o quadro "Usados recentemente" (5, 10 ou 20). Os ajustes do personagem foram para baixo
+  do quadro, e a coluna ao lado ficou com câmera, personagem e OBS. O endereço acompanha o personagem escolhido.
+- Câmera: seletor de câmera no Estúdio; sem escolha feita, uma câmera virtual de outro programa não passa na
+  frente de uma câmera física; aviso "Câmera ligada, nenhum rosto à vista" em vez de "Rastreando seu rosto".
+  A troca automática da virtual pela física não foi testada em PC com as duas.
+
 ## 0.7.46 — 2026-12-26 (molares, forro sob o queixo, presas)
 
 - Dentes de baixo: na risada vista de lado os molares amontoavam-se como uma presa branca torta. A arcada de
