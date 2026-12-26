@@ -125,7 +125,7 @@ const LID_SHUT = 0.62
  * personagem chega ao alvo no mesmo tempo. (Antes era 0,5 fixo por quadro, e o filtro da leitura
  * deixava passar só 24% de uma fala a 5 por segundo; medido em `tests/resposta.ts`.)
  */
-export const renderLerp = (delta: number): number => 1 - Math.exp(-delta / 0.02)
+export const renderLerp = (delta: number): number => 1 - Math.exp(-delta / 0.012)
 
 /** Alcance escolhido pelo usuário: multiplica o quanto a pálpebra fecha e a boca abre. */
 export interface Reach { blink: number; jaw: number; expr?: number; tongue?: number }

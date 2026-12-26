@@ -63,9 +63,9 @@ function step(): number {
 const r = { fala3: speech(3), fala5: speech(5), fala5a30: speech(5, 30, 30), parado: rest(), salto: step() }
 console.log(JSON.stringify(r, (_, v) => (typeof v === 'number' ? +v.toFixed(3) : v)))
 ok('fala a 3 por segundo: chega 80% do movimento', r.fala3.kept > 0.8, r.fala3.kept)
-ok('fala a 5 por segundo: chega 65% do movimento', r.fala5.kept > 0.65, r.fala5.kept)
-ok('fala a 5 por segundo: atraso menor que 60 ms', r.fala5.delay < 60, r.fala5.delay)
-ok('abrir de repente chega a 90% em menos de 120 ms', r.salto < 120, r.salto)
+ok('fala a 5 por segundo: chega 78% do movimento', r.fala5.kept > 0.78, r.fala5.kept)
+ok('fala a 5 por segundo: atraso menor que 32 ms', r.fala5.delay < 32, r.fala5.delay)
+ok('abrir de repente chega a 90% em menos de 70 ms', r.salto < 70, r.salto)
 ok('rosto parado não treme (desvio menor que 0,006)', r.parado < 0.006, r.parado)
 ok('desenho a 30 ou 60 quadros dá quase o mesmo', Math.abs(r.fala5a30.kept - r.fala5.kept) < 0.08, [r.fala5a30.kept, r.fala5.kept])
 process.exit(failed ? 1 : 0)
