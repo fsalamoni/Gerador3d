@@ -866,4 +866,8 @@ de um rosto só, em render: falta medir em pessoa.
 queixo 0,81, mas o "o" da fala (`mouthFunnel`) 0,18, canto para baixo 0,18, boca esticada 0,49, lábio de cima erguido 0,61 e
 bochecha (`cheekSquint`) 0. `READ_GAIN` (face-smoothing.ts) multiplica essas formas por 1,5 a 2, e a bochecha passa a subir com
 o sorriso (`CHEEK_WITH_SMILE` 0,6). O ganho para em 2 porque a medida é de um rosto só, em render: falta medir em pessoa.
+O "o" da fala para em 0,45 (`FUNNEL_MAX`, 0.7.35): a 0,7, em 4 personagens, virava bico e mostrava dente.
+Câmera (0.7.35): `startWebcam` pede `frameRate: { ideal: 60 }` e o laço usa `requestVideoFrameCallback` onde existe.
+Simulado com o filtro atual, desenho a 60: câmera a 15/30/60 quadros entrega 77/88/93% da fala a 3 Hz com 57/41/28 ms
+de atraso. Falta medir com câmera real.
 Sobrancelha e olhar não foram tirados dessa medida (o render não os mostra como um rosto de verdade). `tests/olhar.ts`.

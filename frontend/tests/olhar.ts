@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { parseFaceTemplate } from '../src/lib/face-template'
 import { applyFaceToGlbMorphs } from '../src/lib/avatar-mapping'
-import { blinkAtLevel, CHEEK_WITH_SMILE, FaceStabilizer, READ_GAIN } from '../src/lib/face-smoothing'
+import { blinkAtLevel, CHEEK_WITH_SMILE, FaceStabilizer, FUNNEL_MAX, READ_GAIN } from '../src/lib/face-smoothing'
 import templateFile from '../src/assets/ict-face.bin'
 
 const bin = readFileSync(new URL(templateFile, `file:///${__dirname.replace(/\\/g, '/')}/`))
@@ -99,6 +99,9 @@ ok('cabeça reta ou baixa: a leitura não muda', [-20, 0, 3].every((up) => blink
   ok('sorriso, bico e queixo, que já chegam inteiros, não mudam', near(out.mouthSmileLeft, 0.91) && near(out.mouthPucker, 0.95) && near(out.jawOpen, 0.81))
   ok('risada: a bochecha sobe com o sorriso', near(out.cheekSquintLeft, CHEEK_WITH_SMILE * 0.91) && !('cheekSquintRight' in out), out.cheekSquintLeft)
   ok('nenhum ganho passa de 2 nem fica abaixo de 1', Object.values(READ_GAIN).every((g) => g > 1 && g <= 2))
+  const loud = new FaceStabilizer()
+  for (let t = 0; t < 60; t++) out = loud.process({ blendshapes: { mouthFunnel: 0.5 }, matrix: null }, t * 33).blendshapes
+  ok('o "o" da fala para no teto', Math.abs(out.mouthFunnel - FUNNEL_MAX) < 1e-6, out.mouthFunnel)
   const rest = new FaceStabilizer()
   for (let t = 0; t < 60; t++) out = rest.process({ blendshapes: { mouthFunnel: 0.004, mouthSmileLeft: 0.001, mouthPressLeft: 0.02 }, matrix: null }, t * 33).blendshapes
   ok('rosto em repouso continua em repouso', out.mouthFunnel < 0.01 && out.cheekSquintLeft < 0.01 && out.mouthPressLeft < 0.05, out)

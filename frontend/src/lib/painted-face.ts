@@ -42,7 +42,8 @@ function darkDiscs(light: Float32Array, S: number, R: number, edge: number, q: n
   return out
 }
 
-export function paintedFace(view: View, S: number): PaintedFace | null {
+/** `depth` (opcional): relevo na mesma vista, em pixels, maior = mais perto. */
+export function paintedFace(view: View, S: number, depth?: (x: number, y: number) => number): PaintedFace | null {
   const light = new Float32Array(S * S)
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const c = view(x, y)
@@ -71,7 +72,7 @@ export function paintedFace(view: View, S: number): PaintedFace | null {
     const wide = spread > 4
     if ((!best || score > best.score) && mirrored(view, a.eye, b.eye) > 0.5) best = { eyes: [a.eye, b.eye], score, wide }
   }
-  return best && { eyes: best.eyes, mouth: best.wide ? null : paintedMouth(view, best.eyes) }
+  return best && { eyes: best.eyes, mouth: best.wide ? null : paintedMouth(view, best.eyes, depth) }
 }
 
 /** Régua do rosto em centésimos da distância entre os olhos, e a ponta do que mais avança entre eles. */
@@ -136,7 +137,11 @@ export function openBeak(depth: (x: number, y: number) => number, eyes: PaintedF
   return { left: at(l[0], l[1] - 1), right: at(r[0], r[1] - 1), upper: at(tip[0], top - 1), lower: at(tip[0], low) }
 }
 
-export interface BeastFace { eyes: [P2, P2]; mouth: NonNullable<PaintedFace['mouth']> }
+/** `alike`: quanto um lado do rosto repete o outro (−1 a 1). */
+export interface BeastFace { eyes: [P2, P2]; mouth: NonNullable<PaintedFace['mouth']>; alike: number }
+
+/** Simetria que dispensa outras provas: cachorro de olhos de botão, 0,83; o melhor engano, 0,46. */
+export const SURE = 0.7
 
 /**
  * Bicho de frente (vaca, burro, onça): pupila pequena e escura em volta clara, que `paintedFace` não
@@ -149,7 +154,7 @@ export function beastFace(view: View, depth: (x: number, y: number) => number, S
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const c = view(x, y); light[y * S + x] = c ? lab(c)[0] : NaN }
   const at = ([x, y]: P2) => { const [i, j] = [Math.round(x), Math.round(y)]; return i < 0 || j < 0 || i >= S || j >= S ? NaN : light[j * S + i] }
   const eyes: { p: P2; R: number; votes: number; ring: number }[] = []
-  for (const R of [4, 5.5, 7.5, 10, 13].map((r) => (r * S) / 512)) {
+  for (const R of [4, 5.5, 7.5, 10, 13, 17, 23, 30].map((r) => (r * S) / 512)) {
     for (const [x, y, votes] of darkDiscs(light, S, R, 10, Math.max(1, Math.round(R / 4)), 60, 3)) {
       const round = (r: number, none: number) => Array.from({ length: 24 }, (_, k) => at([x + r * Math.cos((k * Math.PI) / 12), y + r * Math.sin((k * Math.PI) / 12)]))
         .map((q) => (Number.isNaN(q) ? none : q)).sort((p, q) => p - q)
@@ -159,24 +164,26 @@ export function beastFace(view: View, depth: (x: number, y: number) => number, S
   }
   /** Ponto do rosto em distâncias entre os olhos: u para a direita, v para baixo, do meio deles. */
   const on = (a: P2, b: P2, u: number, v: number): P2 => [(a[0] + b[0]) / 2 + u * (b[0] - a[0]) - v * (b[1] - a[1]), (a[1] + b[1]) / 2 + u * (b[1] - a[1]) + v * (b[0] - a[0])]
-  let best: { a: P2; b: P2; votes: number } | null = null
+  let best: { a: P2; b: P2; votes: number; alike: number } | null = null
   for (const a of eyes) for (const b of eyes) {
     const [dx, apart, votes] = [b.p[0] - a.p[0], Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]), a.votes + b.votes]
     const [small, big] = [Math.min(a.R, b.R), Math.max(a.R, b.R)]
-    if (votes < 24 || (best && votes <= best.votes) || dx < 0.95 * apart || apart < 4 * big || apart > 28 * small || big > 1.5 * small || Math.abs(a.ring - b.ring) > 35) continue
+    if (votes < 18 || (best && votes <= best.votes) || dx < 0.95 * apart || apart < 4 * big || apart > 28 * small || big > 1.5 * small || Math.abs(a.ring - b.ring) > 35) continue
     if ((a.p[1] + b.p[1]) / 2 > (rows[0] + rows[1]) / 2) continue // olhos na metade de cima
     const z = (u: number, v: number) => depth(...on(a.p, b.p, u, v)) / apart
     const [l, r] = [z(-0.5, 0), z(0.5, 0)]
     const nose = Math.max(...Array.from({ length: 23 }, (_, k) => z(0, 0.2 + 0.05 * k))) - (l + r) / 2
     const side = Math.max(z(-1, 0) - l, z(1, 0) - r)
     if (!(nose > 0.15 && nose < 1.8 && Math.abs(l - r) < 0.45 && side < -0.08 && side > -Infinity)) continue
-    if (likeness(at, (u, v) => on(a.p, b.p, u, v)) > 0.2) best = { a: a.p, b: b.p, votes }
+    // Olho de botão grande e oval soma menos votos: vale se os dois lados forem quase iguais.
+    const alike = likeness(at, (u, v) => on(a.p, b.p, u, v))
+    if (alike > (votes < 24 ? SURE : 0.2)) best = { a: a.p, b: b.p, votes, alike }
   }
   if (!best) return null
   const mouth = beastMouth(at, depth, (u, v) => on(best!.a, best!.b, u, v), (depth(...best.a) + depth(...best.b)) / 2, Math.hypot(best.b[0] - best.a[0], best.b[1] - best.a[1]))
   // Onça gerada sem mandíbula: o focinho acaba no ar e o "queixo" é tinta no pescoço. Não há boca para abrir.
   if (!mouth || depth(...mouth.upper) - depth(...mouth.lower) > 0.5 * Math.hypot(best.b[0] - best.a[0], best.b[1] - best.a[1])) return null
-  return { eyes: [best.a, best.b], mouth }
+  return { eyes: [best.a, best.b], mouth, alike: best.alike }
 }
 
 /** Quanto uma metade do rosto repete a outra (correlação do claro-escuro). */
@@ -208,30 +215,33 @@ function beastMouth(at: (p: P2) => number, depth: (x: number, y: number) => numb
   const U = Math.round(1.6 * K)
   const [W, H, R] = [2 * U + 1, chin + 1, Math.round(0.5 * K)]
   const tone = Array.from({ length: W * H }, (_, k) => at(on((k % W) - U, Math.floor(k / W))))
-  const mark = tone.map((q, k) => {
-    if (!(q >= 0)) return false
-    const near: number[] = []
-    for (let y = -R; y <= R; y += 4) for (let x = -R; x <= R; x += 4) {
-      const [i, j] = [(k % W) + x, Math.floor(k / W) + y]
-      if (i >= 0 && j >= 0 && i < W && j < H && tone[j * W + i] >= 0) near.push(tone[j * W + i])
-    }
-    return near.length > 20 && q < near.sort((p, r) => p - r)[Math.floor(0.6 * near.length)] - 22
-  })
   const found: { u: P2; v: P2 }[] = []
-  for (let s = 0; s < W * H; s++) {
-    if (!mark[s]) continue
-    mark[s] = false
-    const list = [s]
-    let [u0, u1, v0, v1] = [U, -U, H, 0]
-    for (let q = 0; q < list.length; q++) {
-      const [i, j] = [list[q] % W, Math.floor(list[q] / W)]
-      ;[u0, u1, v0, v1] = [Math.min(u0, i - U), Math.max(u1, i - U), Math.min(v0, j), Math.max(v1, j)]
-      for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
-        const k = (j + y) * W + i + x
-        if (i + x >= 0 && i + x < W && j + y >= 0 && j + y < H && mark[k]) { mark[k] = false; list.push(k) }
+  // Boca clarinha (a do cachorro de desenho, laranja no branco) só se nada bem escuro serviu.
+  for (const cut of [22, 12]) if (!found.length) {
+    const mark = tone.map((q, k) => {
+      if (!(q >= 0)) return false
+      const near: number[] = []
+      for (let y = -R; y <= R; y += 4) for (let x = -R; x <= R; x += 4) {
+        const [i, j] = [(k % W) + x, Math.floor(k / W) + y]
+        if (i >= 0 && j >= 0 && i < W && j < H && tone[j * W + i] >= 0) near.push(tone[j * W + i])
       }
+      return near.length > 20 && q < near.sort((p, r) => p - r)[Math.floor(0.6 * near.length)] - cut
+    })
+    for (let s = 0; s < W * H; s++) {
+      if (!mark[s]) continue
+      mark[s] = false
+      const list = [s]
+      let [u0, u1, v0, v1] = [U, -U, H, 0]
+      for (let q = 0; q < list.length; q++) {
+        const [i, j] = [list[q] % W, Math.floor(list[q] / W)]
+        ;[u0, u1, v0, v1] = [Math.min(u0, i - U), Math.max(u1, i - U), Math.min(v0, j), Math.max(v1, j)]
+        for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
+          const k = (j + y) * W + i + x
+          if (i + x >= 0 && i + x < W && j + y >= 0 && j + y < H && mark[k]) { mark[k] = false; list.push(k) }
+        }
+      }
+      if (u1 - u0 >= 0.2 * K && Math.abs(u0 + u1) / 2 <= 0.3 * K && v0 >= 0.35 * K) found.push({ u: [u0, u1], v: [v0, v1] })
     }
-    if (u1 - u0 >= 0.2 * K && Math.abs(u0 + u1) / 2 <= 0.3 * K && v0 >= 0.35 * K) found.push({ u: [u0, u1], v: [v0, v1] })
   }
   const wide = (f: { u: P2 }) => f.u[1] - f.u[0]
   let m = found.reduce<(typeof found)[0] | null>((a, f) => (!a || wide(f) > wide(a) ? f : a), null)
@@ -263,13 +273,17 @@ function mirrored(view: View, a: PaintedEye, b: PaintedEye): number {
   return top
 }
 
+/** Quanto a boca pode ficar atrás dos olhos, em distâncias entre eles. */
+const BEHIND = 0.3
+
 /** A boca: abaixo dos olhos e no meio deles, a mancha larga mais vermelha ou escura que a pele em volta. */
-function paintedMouth(view: View, [a, b]: [PaintedEye, PaintedEye]): PaintedFace['mouth'] {
+function paintedMouth(view: View, [a, b]: [PaintedEye, PaintedEye], depth?: (x: number, y: number) => number): PaintedFace['mouth'] {
   const N = 60 // células por distância entre os olhos
   const [dx, dy] = [b.look[0] - a.look[0], b.look[1] - a.look[1]]
   const [ox, oy] = [(a.look[0] + b.look[0]) / 2, (a.look[1] + b.look[1]) / 2]
   // (u, v) em células: u ao longo dos olhos, v para baixo.
   const at = (u: number, v: number): P2 => [ox + (u * dx + v * dy) / N, -(oy + (u * dy - v * dx) / N)]
+  const face = depth ? Math.min(depth(...at(-N / 2, 0)), depth(...at(N / 2, 0))) : 0
   const [U, V0, V1] = [N, Math.round(0.15 * N), Math.round(1.25 * N)]
   const W = 2 * U + 1
   const H = V1 - V0 + 1
@@ -302,7 +316,9 @@ function paintedMouth(view: View, [a, b]: [PaintedEye, PaintedEye]): PaintedFace
   // A janela larga fica por último: nela entram a sombra do pescoço e a orelha.
   const plain = widestMark(common, 0.25, 0.8)
   const hidden = plain ? null : widestMark(tone.map((t, k) => !!skin[k] && t![0] < skin[k]![0] - 60), 0.5, 0.8)
-  const found = plain ?? hidden ?? widestMark(common, 0.25, 1)
+  // Risquinho fino e claro, a boca fechada de muito desenho: só abaixo do nariz e se nada mais serviu.
+  const faint = () => widestMark(tone.map((t, k) => !!skin[k] && t![0] < skin[k]![0] - 5), 0.5, 0.8)
+  const found = plain ?? hidden ?? widestMark(common, 0.25, 1) ?? faint()
   if (!found) return null
   const cells = found.map((k): P2 => [(k % W) - U, Math.floor(k / W) + V0])
   const pick = (f: (c: P2) => number) => cells.reduce((m, c) => (f(c) < f(m) ? c : m))
@@ -348,6 +364,8 @@ function paintedMouth(view: View, [a, b]: [PaintedEye, PaintedEye]): PaintedFace
       const wide = u1 - u0 + 1
       const v = vs.reduce((x, y) => x + y, 0) / vs.length
       if (wide < (high > 0.3 ? 0.08 : 0.12) * N || Math.abs(u0 + u1) / 2 > 0.22 * N || v < high * N) continue
+      // A sombra do pescoço e a gola ficam atrás do rosto: em desenho de boca miúda elas ganhavam da boca.
+      if (depth && median(list.map((k) => depth(...at((k % W) - U, Math.floor(k / W) + V0)))) < face - BEHIND * Math.hypot(dx, dy)) continue
       const red = median(list.map((k) => tone[k]![1] - skin[k]![1]))
       // Mais alta que larga só a boca em "o", bem vermelha e cheia (macaco de desenho: 39 e 0,75).
       const tall = Math.max(...vs) - Math.min(...vs) + 1

@@ -61,6 +61,8 @@ export class FaceTracker {
   /** Relógio num worker: o navegador para o requestAnimationFrame (e atrasa os timers da página)
    * quando a aba fica coberta, mas não os timers de um worker. */
   private clock: Worker | null = null
+  private video: HTMLVideoElement | null = null
+  private frameId = 0
 
   /** Begin the detection loop against a playing <video> element. `background` keeps detecting
    * while the page is hidden or covered by another window. */
@@ -79,10 +81,15 @@ export class FaceTracker {
         onFrame(toFaceFrame(result))
       }
       if (this.clock) this.clock.postMessage(0)
+      else next()
+    }
+    // Onde existe, a leitura acorda com o quadro da câmera, sem esperar o próximo quadro da tela.
+    const next = () => {
+      if (video.requestVideoFrameCallback) { this.video = video; this.frameId = video.requestVideoFrameCallback(tick) }
       else this.rafId = requestAnimationFrame(tick)
     }
     if (!background) {
-      this.rafId = requestAnimationFrame(tick)
+      next()
       return
     }
     // O worker só marca a próxima batida depois de receber a resposta desta: detecção lenta não faz fila.
@@ -97,6 +104,9 @@ export class FaceTracker {
     this.running = false
     if (this.rafId) cancelAnimationFrame(this.rafId)
     this.rafId = 0
+    if (this.frameId) this.video?.cancelVideoFrameCallback(this.frameId)
+    this.frameId = 0
+    this.video = null
     this.clock?.terminate()
     this.clock = null
   }
@@ -126,7 +136,8 @@ function toFaceFrame(result: FaceLandmarkerResult): FaceFrame {
  */
 export async function startWebcam(video: HTMLVideoElement): Promise<MediaStream> {
   const stream = await navigator.mediaDevices.getUserMedia({
-    video: { width: 640, height: 480, facingMode: 'user' },
+    // `ideal`: a câmera que não chega a 60 quadros entrega o que tem. A 60 a fala chega mais inteira e mais cedo.
+    video: { width: 640, height: 480, facingMode: 'user', frameRate: { ideal: 60 } },
     audio: false,
   })
   video.srcObject = stream
