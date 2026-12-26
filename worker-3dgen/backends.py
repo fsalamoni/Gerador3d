@@ -428,16 +428,33 @@ def _trellis(task, prompt, image_path, out_path, progress, params=None):
 # https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1
 # ──────────────────────────────────────────────────────────────────────────────
 
-def _cutout(image_path):
+def _cutout(image_path, gama=None):
     """Imagem recortada do fundo (RGBA) para o Hunyuan, que não remove o fundo sozinho: com
     fundo liso ele esculpia uma parede em volta da cabeça. Se o recorte falhar, segue o caminho
     do arquivo e avisa no registro."""
     try:
         from PIL import Image
-        return _recortar(Image.open(image_path))
+        return _clarear(_recortar(Image.open(image_path)), gama)
     except Exception as exc:  # noqa: BLE001
         print(f"[backends] fundo nao removido ({exc}); usando a imagem como veio.", flush=True)
         return image_path
+
+
+def _firmar(rgb, puro):
+    """Ombro e roupa escuros saíam meio transparentes do rembg e a forma os perdia. Quando mais de 5% da
+    figura fica nesse meio-termo, ele olha de novo a imagem clareada e vale o que viu melhor. Recorte
+    decidido não passa por aqui: num fundo preto a segunda olhada traria um contorno escuro."""
+    import numpy as np
+    import rembg
+    from PIL import Image
+    alfa = np.asarray(puro.getchannel("A"))
+    if ((alfa > 30) & (alfa <= 200)).sum() <= .05 * (alfa > 30).sum():
+        return puro
+    for gama in (.6, .4):
+        clara = rgb.point([round(255 * (i / 255) ** gama) for i in range(256)] * 3)
+        alfa = np.maximum(alfa, np.asarray(rembg.remove(clara, session=_get_rembg_session()).getchannel("A")))
+    puro.putalpha(Image.fromarray(alfa))
+    return puro
 
 
 def _recortar(imagem):
@@ -455,7 +472,7 @@ def _recortar(imagem):
         return imagem
     import rembg
     rgb = imagem.convert("RGB")
-    puro = rembg.remove(rgb, session=_get_rembg_session())
+    puro = _firmar(rgb, rembg.remove(rgb, session=_get_rembg_session()))
     try:
         import cv2
     except ImportError:
@@ -502,6 +519,51 @@ def _recortar(imagem):
         return puro  # perdeu parte do que o rembg tinha certeza
     rgb.putalpha(Image.fromarray(cv2.GaussianBlur(a * 255, (3, 3), 0)).resize(rgb.size, Image.BILINEAR))
     return rgb
+
+
+def _gama(figura):
+    """Quanto clarear uma figura tirada de cena escura; 1 = nada. No escuro a pintura vira uma mancha
+    e o rosto não é achado. Mede só a cabeça (55% de cima) e só as partes claras dela (percentil 90):
+    pele ou pelo escuro bem iluminado tem brilho e fica como está."""
+    import numpy as np
+    if figura.mode != "RGBA":
+        return 1.
+    x = np.asarray(figura)
+    dentro = x[..., 3] > 240
+    if dentro.sum() < 100:
+        return 1.
+    linhas = np.flatnonzero(dentro.any(1))
+    corte = linhas[0] + int(.55 * (linhas[-1] - linhas[0])) + 1
+    claro = max(float(np.percentile((x[:corte, :, :3] @ [.299, .587, .114])[dentro[:corte]], 90)), 1)
+    # Sobe até 150, com piso de 0,7: com 0,5 um gato preto virava cinza.
+    return 1. if claro >= 125 else max(.7, float(np.log(150 / 255) / np.log(claro / 255)))
+
+
+def _clarear(figura, gama=None):
+    """Clareia sem mudar o matiz. Foto extra recebe a `gama` da frontal: medida sozinha, uma nuca de
+    cabelo preto pareceria cena escura."""
+    import numpy as np
+    from PIL import Image
+    gama = gama or _gama(figura)
+    if gama >= 1:
+        return figura
+    x = np.array(figura.convert("RGBA"))
+    cor = x[..., :3].astype("float32")
+    luz = np.maximum(cor @ np.float32([.299, .587, .114]), 1)
+    # O mesmo ganho nos três canais; para antes de um canal estourar, e no quase preto não passa de 1,6:
+    # mais que isso acendia a sombra azulada da cena na barba preta.
+    ganho = np.minimum(np.minimum((luz / 255) ** (gama - 1), 255 / np.maximum(cor.max(2), 1)), 1.6)
+    x[..., :3] = (cor * ganho[..., None]).round().clip(0, 255)
+    print(f"[backends] imagem escura clareada (gama {gama:.2f})", flush=True)
+    return Image.fromarray(x)
+
+
+def _gama_da_foto(foto):
+    try:
+        from PIL import Image
+        return _gama(_recortar(Image.open(foto)))
+    except Exception:  # noqa: BLE001 - quem usa a foto avisa do erro
+        return 1.
 
 
 def _load_hunyuan_pipeline(model_id, subfolder):
@@ -674,7 +736,8 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
         # como {"front": ...} (passar string crua quebra o MVImageProcessor).
         names = ["front", "back", "left", "right"]
         if len(views) > 1:
-            image_arg = {names[i]: _cutout(views[i]) for i in range(min(len(views), 4))}
+            gama = _gama_da_foto(views[0])
+            image_arg = {names[i]: _cutout(views[i], gama) for i in range(min(len(views), 4))}
         else:
             image_arg = {"front": _cutout(image_path)} if image_path else image_path
     else:
@@ -1294,14 +1357,13 @@ def _camera_extra(foto, textura, render, lado=None, folga=.1):
     return camera if longe(camera, (180,)) <= 30 or acordo(camera) >= .6 else None
 
 
-def _escolher_camera(foto, textura, render):
+def _camera_da_silhueta(foto, render, acordo):
     """Entre as câmeras de _achar_camera, a que faz o desenho da pintura concordar com a foto; se
     nenhuma faz, de frente. A silhueta sozinha engana: girava 22 graus uma vaca que estava de frente
     (acordo 0,25 contra 0,77) e um tigre para o lado contrário (-0,01 contra 0,83; ganhou um segundo
     rosto no pescoço). Em 36 fotos, o ângulo errado chegou a 0,24 e o certo ficou de 0,57 para cima,
     menos uma galinha (0,40): nota baixa só vale se também ganha com folga do acordo de frente. None = nenhum
     ângulo convence, nem o de frente: melhor sem foto do que com traço duplicado."""
-    acordo = _acordo(foto, textura, render)
     achadas = [(acordo(c), iou, c) for c, iou in _achar_camera(foto[..., 3], render)]
     frente = acordo((0, 0, 0))
     if achadas:
@@ -1318,6 +1380,35 @@ def _escolher_camera(foto, textura, render):
     notas.update({c: acordo(c) for c in ((g + dg, e, 0) for dg in (-7.5, 0, 7.5) for e in (-7.5, 0, 7.5)) if c not in notas})
     camera = max(notas, key=notas.get)
     return camera if notas[camera] >= .5 and notas[camera] - frente >= .2 else None
+
+
+def _escolher_camera(foto, textura, render):
+    """A câmera da silhueta, acertada pelo desenho. O contorno de um busto quase não muda em 10 graus:
+    o de um nobre dava 30 (IoU 0,96, acordo 0,61) com o rosto a 20 (0,82), e ele saía com dois narizes.
+    Vale a soma dos dois, e só sai do lugar se ela ganha 0,08."""
+    import torch_rasterizer as tr
+    torch, acordos, somas, acordo = get_torch(), {}, {}, _acordo(foto, textura, render)
+
+    def nota(c):
+        if c not in acordos:
+            acordos[c] = acordo(c)
+        return acordos[c]
+
+    def soma(c):
+        if c not in somas:
+            p = _olhar(render.vtx_pos, *c)
+            clip = torch.stack([-p[:, 0] / .6, p[:, 2] / .6, -p[:, 1] / 2, torch.ones_like(p[:, 0])], 1)
+            malha = (tr.rasterize_image(clip, render.pos_idx, None, 256, 256)[0] > 0).cpu().numpy()
+            somas[c] = nota(c) + _encaixar_foto(foto[..., 3], malha)[1]
+        return somas[c]
+
+    inicio = melhor = _camera_da_silhueta(foto, render, nota)
+    if inicio is None:
+        return None
+    for passo in (10, 5, 2.5):
+        g, e, d = melhor
+        melhor = max((melhor, (g - passo, e, d), (g + passo, e, d), (g, e - passo, d), (g, e + passo, d), (g, e, 0)), key=soma)
+    return melhor if soma(melhor) - soma(inicio) >= .08 else inicio
 
 
 def _encaixar_foto(alfa, malha):
@@ -1502,12 +1593,13 @@ def _fotos_extras(fotos, lados):
     """[(foto recortada, lado)] das fotos além da frontal. `lados` (params["imageSides"]) acompanha
     imagePaths, um por foto: "front", "back", "left" ou "right". Sem ele nada muda na pintura."""
     from PIL import Image
-    extras = []
+    extras, gama = [], None
     for foto, lado in list(zip(fotos, lados or []))[1:]:
         if lado not in ("back", "left", "right"):
             continue
+        gama = gama or _gama_da_foto(fotos[0])
         try:
-            extras.append((_recortar(Image.open(foto)), lado))
+            extras.append((_clarear(_recortar(Image.open(foto)), gama), lado))
         except Exception as exc:  # noqa: BLE001 - sem a extra ainda há modelo
             print(f"[cor] foto extra ({lado}) ignorada: {exc}", flush=True)
     return extras

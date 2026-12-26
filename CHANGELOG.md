@@ -2,6 +2,22 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.54 — 2026-12-26 (geração: rosto no lugar, imagem escura, ombro escuro)
+
+Três defeitos da geração do busto a partir da imagem (`worker-3dgen/backends.py`), achados nos doze personagens do dono:
+
+- Rosto duplicado ou torto: a câmera que projeta a foto no modelo vinha só da silhueta, e o contorno de um
+  busto quase não muda em 10 graus (um nobre: 30 graus pela silhueta com o rosto a 20, e ele saía com dois
+  narizes). Um refino local soma desenho e silhueta e só sai do lugar com ganho de 0,08. Em 13 capturas, 3
+  mudaram de câmera, as 3 para melhor (acordo 0,61 para 0,85, 0,44 para 0,85 e 0,67 para 0,79); 10 ficaram
+  idênticas. Custa uns 4 s por geração.
+- Imagem escura: a figura é clareada antes de gerar quando a cabeça é escura (percentil 90 abaixo de 125),
+  com o mesmo ganho nos três canais e teto de 1,6 na sombra. Pele ou pelo escuro bem iluminado fica como está.
+- Ombro e roupa escuros que o recorte de fundo apagava: quando mais de 5% da figura sai indecisa, o recorte
+  olha de novo a imagem clareada.
+
+Provado gerando em 3D na placa do dono: nobre (2 sementes, rosto limpo), meio-orc, hobgoblin, gato preto e anão.
+
 ## 0.7.53 — 2026-12-26 (cabeça acompanha o giro em menos da metade do tempo)
 
 O filtro dos ângulos da cabeça quase não abria em movimento rápido (ângulos em radianos, beta 0,2), e o passo
