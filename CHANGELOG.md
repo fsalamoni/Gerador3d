@@ -2,6 +2,18 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.53 — 2026-12-26 (cabeça acompanha o giro em menos da metade do tempo)
+
+O filtro dos ângulos da cabeça quase não abria em movimento rápido (ângulos em radianos, beta 0,2), e o passo
+do desenho era 0,4 fixo por quadro, mais lento a 30 quadros que a 60. Agora beta 5 e passo pelo tempo
+(`headLerp`). Medido na página `/obs` no PC do dono, câmera simulada, troca para o rosto virado, mediana:
+
+- 30 quadros por segundo: metade do giro na tela de 114 para 51 ms; 90% de 256 para 112 ms.
+- 60 quadros por segundo: metade de 89 para 51 ms; 90% de 213 para 107 ms.
+- Cabeça parada com ruído na imagem: desvio de 0,008° a 0,031° antes e 0,009° a 0,028° depois.
+
+Não mede a câmera real nem o OBS. Uma rodada por caso.
+
 ## 0.7.52 — 2026-12-26 (boca chega mais cedo ao fim do movimento)
 
 Suavização das expressões mais solta: corte mínimo 2,5 (era 1,5), beta 10 (era 6), passo do desenho de 12 ms

@@ -185,6 +185,15 @@ igual. `tests/resposta.ts`: fala a 5 por segundo passa de 68% para 83% do movime
 melhoraram; o personagem de 1,96 milhão de faces leva 294 ms a 90% sem causa achada; tremor com olho
 semicerrado não medido; nada medido com câmera real.
 
+**Cabeça lenta (corrigido na 0.7.53) e o que sobra do atraso:** giro de cabeça em `/obs` (PC do dono,
+câmera simulada): 90% na tela de 256 para 112 ms a 30 fps e de 213 para 107 ms a 60; saída do filtro a 90% de
+222 para 59 ms; tremor parado igual (até 0,03°). Do filtro à tela sobram uns 50 ms, que são o `headLerp`
+(tau 32,6 ms); encurtar não foi medido. **Piscada, por etapa, 90% ao fechar a 30 fps:** leitura crua do
+MediaPipe 115 a 118 ms (uns 3 quadros para o `eyeBlink` subir), filtro 128 a 149, morph 154 a 158; ao abrir, 53
+a 56 ms. A maior parte é do MediaPipe, a nossa cadeia soma 40 a 50 ms. **Em aberto:** na troca de boca,
+`browInnerUp` e `eyeSquint` chegam por último (90% em 255 e 322 ms a 30 fps), sem separar leitura crua de
+filtro, e pode ser artefato da troca de imagem; nada medido com câmera real.
+
 ## Plano, em ordem
 
 **Etapa 1: o que se monta é o que se transmite (M1, M2). Feita, falta validar no PC do Flavio.**
