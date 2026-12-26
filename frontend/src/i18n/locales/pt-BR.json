@@ -154,6 +154,7 @@
     "generating": "Gerando…",
     "jobStarted": "Geração iniciada!",
     "viewInLibrary": "Ver na biblioteca",
+    "useLive": "Usar na câmera (monta o rosto)",
     "noModelForTask": "Nenhum modelo configurado para esta tarefa. Abra as Configurações para escolher um modelo.",
     "configure": "Configurar"
   },

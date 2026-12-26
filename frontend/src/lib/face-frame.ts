@@ -61,7 +61,11 @@ export function computeFaceFrame(lm: FaceLandmarks, centroid?: THREE.Vector3): F
   const loLip = v(lm.lowerLip)
   const mouthC = mouthL.clone().add(mouthR).multiplyScalar(0.5)
   const eyeMid = eyeL.clone().add(eyeR).multiplyScalar(0.5)
-  const right = mouthR.clone().sub(mouthL).normalize()
+  let right = mouthR.clone().sub(mouthL).normalize()
+  // Um bigode na frente de um canto só põe esse canto mais à frente que o outro, e o rosto todo virava para o lado
+  // (medido: 28° num pescador). Boca e olhos correm juntos; quando discordam tanto, valem os olhos.
+  const brow = eyeR.clone().sub(eyeL).normalize()
+  if (brow.dot(right) > 0 && brow.dot(right) < Math.cos((20 * Math.PI) / 180)) right = brow
   let up = eyeMid.clone().sub(mouthC)
   up.addScaledVector(right, -up.dot(right)).normalize()
   let fwd = new THREE.Vector3().crossVectors(right, up).normalize()

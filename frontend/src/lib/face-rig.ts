@@ -514,7 +514,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       return broad && Math.min(x - xL, xR - x) < 0.1 * (xR - xL)
     }
     // Sob o nariz a pele some atrás dele para quem olha de frente, mas é rosto, não dobra do lábio:
-    // ou está à frente dos lábios, ou quem olha de baixo a vê.
+    // ou está à frente dos lábios, ou quem olha de baixo a vê. O queixo que recua sob o lábio também.
     const TILT = 0.5
     const low = (x: number, y: number, z: number): V3 => [x, y * Math.cos(TILT) + z * Math.sin(TILT), z * Math.cos(TILT) - y * Math.sin(TILT)]
     const lowP = new Float32Array(edit.count * 3)
@@ -524,7 +524,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const underNose = (a: number, b: number, c: number) => {
       const [x, y, z] = [0, 1, 2].map((k) => (P[a * 3 + k] + P[b * 3 + k] + P[c * 3 + k]) / 3)
       const s = along(seam, x)
-      if (y - s[1] < 0.6) return false
+      if (Math.abs(y - s[1]) < 0.6) return false
       if (z > lipFront(x) - 0.3) return true
       const q = low(x, y, z)
       return q[2] > fromBelow.at(q[0], q[1]) - 0.25
@@ -2002,6 +2002,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const raisedP = P.slice(0, n0 * 3)
     for (const name of ['mouthUpperUpLeft', 'mouthUpperUpRight', 'noseSneerLeft', 'noseSneerRight']) moves.get(name)?.forEach((x, i) => { raisedP[i] += x })
     const raised = new DepthMap(raisedP, skinTri, -5, -5, 101, 101, 0.1)
+    // Aberta, o queixo desce e recua: o forro da boca atravessava a pele dele.
+    const dropped = new DepthMap(P.slice(0, n0 * 3).map((x, i) => x + moves.get('jawOpen')![i]), skinTri, -5, -9, 101, 141, 0.1)
+    const jawAt = new Map([...jaw.idx].map((i, k) => [i, [0, 1, 2].map((c) => jaw.d[k * 3 + c] * M[c] * opts.gain)]))
     const front = along(seam, (xL + xR) / 2)[2]
     // Cabeça fina ou focinho curto: o interior encolhe em profundidade até caber dentro dela.
     const behind = new DepthMap(Float32Array.from(P.slice(0, n0 * 3), (x, i) => (i % 3 === 2 ? -x : x)), skinTri, -5, -6, 101, 111, 0.1)
@@ -2017,6 +2020,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const squeeze = (z: number) => (z < front ? front - (front - z) * room : z)
     // Num sorriso de lábio erguido aparecia mais gengiva que dente: os de cima ficam mais altos, com a gengiva junto.
     // Só depois do encaixe: antes dele, a raiz mais alta batia na pele sob o nariz e a arcada inteira recuava.
+    let tall = 1.3
     if (!broad && verts.get('teeth')!.length) {
       const tops = [...new Set([...verts.get('teeth')!, ...verts.get('gums')!])].filter((i) => !below.has(i))
       const middle = verts.get('teeth')!.filter((i) => !below.has(i) && Math.abs(spots.get(i)![0] - (xL + xR) / 2) < 0.12 * Math.abs(xR - xL))
@@ -2024,9 +2028,17 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       // Onde o lábio de cima desce no meio, ele tapava os dentes da frente e só os do canto apareciam, como presas.
       const mx = (xL + xR) / 2
       const dip = Math.min(0.6 * M[1], Math.max(0, edge - (along(seam, mx)[1] - 0.6 * M[1])))
+      // Boca grande para o rosto sobe mais que os dentes ao sorrir: eles crescem até o lábio erguido.
+      const tips = islands(tpl.parts.teeth).filter((c) => !below.has(c[0]))
+        .map((c) => c.map((i) => spots.get(i)!).reduce((a, b) => (b[1] < a[1] ? b : a))).map((p) => [...p] as V3).sort((a, b) => a[0] - b[0])
+      const lifted = [...lip].filter(([v, side]) => side > 0 && Math.abs(P[v * 3] - mx) < 0.15 * (xR - xL))
+        .map(([v]) => P[v * 3 + 1] + ['mouthSmileLeft', 'mouthSmileRight', 'mouthUpperUpLeft', 'mouthUpperUpRight'].reduce((sum, n) => sum + 0.7 * (moves.get(n)?.[v * 3 + 1] ?? 0), 0))
+      const rim = Math.min(...verts.get('gums')!.filter((i) => !below.has(i) && spots.get(i)![1] > edge && Math.abs(spots.get(i)![0] - mx) < 0.15 * (xR - xL)).map((i) => spots.get(i)![1]))
+      tall = Math.min(2, Math.max(1.3, (Math.min(...lifted) - edge) / (rim - edge) || 1.3))
       for (const i of tops) {
         const p = spots.get(i)!
-        const high = (p[1] - edge) * 1.3
+        // O que passa de 1,3 conta da ponta de cada dente: contado da mais baixa, deixava os dentes desiguais.
+        const high = (p[1] - edge) * 1.3 + (tall - 1.3) * Math.max(0, p[1] - along(tips, p[0])[1] - 0.35 * M[1])
         // Só a ponta desce: a linha da gengiva fica onde estava, senão ela volta a aparecer no sorriso.
         p[1] = edge + high - dip * clamp01(1 - high / 0.9) * clamp01((0.94 - (2 * Math.abs(p[0] - mx)) / Math.abs(xR - xL)) / 0.35)
       }
@@ -2081,6 +2093,14 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
             }
           }
           if (Number.isFinite(cover)) z = Math.min(z, cover)
+          // Vale também para a bochecha ao lado da boca, que recua sob a armação dos óculos.
+          const fall = jawAt.get(i) ?? [0, 0, 0]
+          const off = p[1] - along(seam, p[0])[1]
+          if (Math.abs(off) > 0.4) for (const dx of [-0.4, 0, 0.4]) for (const dy of [-0.4, 0, 0.4]) {
+            const skinZ = dropped.at(p[0] + fall[0] + dx, p[1] + fall[1] + dy)
+            // Muito atrás já não é o queixo, é o fundo visto pela boca aberta.
+            if (skinZ > z + fall[2] - (off > 0 ? 3 : 2)) z = Math.min(z, skinZ - fall[2] - 0.2)
+          }
         } else {
           z = squeeze(z - back)
           z -= tuck.get(i) ?? 0
@@ -2122,7 +2142,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       }
       if (part === 'teeth') {
         // A raiz dos dentes de cima fica dentro da gengiva; a ponta dela furava a pele com o lábio erguido.
-        const deepRoot = (k: number) => !below.has(ids[k]) && pos[k * 3 + 1] > along(seam, pos[k * 3])[1] + 1.3
+        const deepRoot = (k: number) => !below.has(ids[k]) && pos[k * 3 + 1] > along(seam, pos[k * 3])[1] + Math.max(1.3, tall * M[1])
         tri = tri.filter((_, i) => { const t = i - (i % 3); return !(deepRoot(tri[t]) || deepRoot(tri[t + 1]) || deepRoot(tri[t + 2])) })
       }
       if (part === 'teeth' && wish.kind === 'orc') for (const c of tpl.canines) {

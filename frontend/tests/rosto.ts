@@ -9,7 +9,7 @@ import { parseFaceTemplate, type V3 } from '../src/lib/face-template'
 import { findMouthGap } from '../src/lib/mouth-gap'
 import { goggleEye, ownIrises, paintedEye } from '../src/lib/painted-eye'
 import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
-import { restBoxes } from '../src/lib/face-frame'
+import { computeFaceFrame, restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
 import { crooked, missesMouth } from '../src/lib/face-landmark-detect'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
@@ -654,6 +654,34 @@ for (const [what, face, tall] of [['rosto liso', rig(() => SKIN, true), 0.35], [
   }
   ok(`${what}: a gengiva cobre a raiz do dente sem ser furada por ele`, crossed <= 1, crossed)
   ok(`${what}: aparece dente, e não só gengiva, com o lábio erguido`, least > tall, least)
+}
+
+// ── Queixo que recua logo abaixo do lábio ──
+for (const deep of [2, 4]) {
+  const lipY = ref(66)[1]
+  const face = rig(() => SKIN, true, 0, (y) => deep / (1 + Math.exp((y - lipY + 1.3) / 0.08)))
+  const [skin, lining] = [front(face.mesh, ''), front(face.parts.find((p) => p.name.endsWith('inner'))!, '')]
+  const [skinOpen, liningOpen] = [front(face.mesh, 'jawOpen'), front(face.parts.find((p) => p.name.endsWith('inner'))!, 'jawOpen')]
+  let [holes, seen, through] = [0, 0, 0]
+  for (let x = -1.5; x <= 1.5; x += 0.1) {
+    for (let y = lipY - 0.9; y > lipY - 2.5; y -= 0.05) { seen++; if (skin(x, y) < 0 || lining(x, y) > skin(x, y)) holes++ }
+    // O contorno do lábio de baixo aberto é onde a pele volta a aparecer, de cima para baixo.
+    for (let y = lipY - 5.2; y > lipY - 7.5; y -= 0.05) if (skinOpen(x, y) > 0 && liningOpen(x, y) > skinOpen(x, y)) through++
+  }
+  ok(`queixo recuado ${deep}: a pele sob o lábio fica inteira`, holes === 0, `${holes} de ${seen}`)
+  ok(`queixo recuado ${deep}: aberta, o forro da boca não atravessa o queixo`, through === 0, through)
+}
+
+// ── Para onde o rosto olha ──
+{
+  const turned = (deg: number): V3 => { const a = (deg * Math.PI) / 180; return [Math.cos(a), 0, Math.sin(a)] }
+  const facing = (mouth: number) => {
+    const m = turned(mouth)
+    const f = computeFaceFrame({ eyeLeft: [-3, 6, 0], eyeRight: [3, 6, 0], mouthLeft: m.map((c) => -2 * c) as V3, mouthRight: m.map((c) => 2 * c) as V3, upperLip: [0, 0.3, 0], lowerLip: [0, -0.3, 0] } as FaceLandmarks)
+    return (Math.atan2(f.right.z, f.right.x) * 180) / Math.PI
+  }
+  ok('bigode na frente de um canto da boca não vira o rosto', Math.abs(facing(28)) < 1, facing(28))
+  ok('boca pouco inclinada segue valendo', Math.abs(facing(10) - 10) < 0.01, facing(10))
 }
 
 if (failed) process.exit(1)

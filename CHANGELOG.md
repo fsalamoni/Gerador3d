@@ -2,6 +2,17 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.32 — 2026-12-26 (gerou, o rosto monta sozinho)
+
+- Ao fim da geração, o botão "Usar na câmera (monta o rosto)" abre o Estúdio no personagem novo.
+- Aberto por esse botão ou por "Preparar rig", o Estúdio monta o rosto sozinho, uma vez, se o personagem
+  ainda não tem rosto montado. Rosto não reconhecido para nos pontos e pede conferência, como antes.
+- Risada: os dentes de cima crescem até o lábio erguido, com menos gengiva à mostra.
+- Boca aberta: o forro da boca não atravessa mais o queixo que recua, nem a bochecha sob os óculos.
+- Bigode na frente de um canto da boca não vira mais o rosto para o lado (quando boca e olhos discordam
+  mais de 20°, valem os olhos).
+- Limites: porco com a boca ruim, viking com gengiva manchada, onças e crocodilo só marcando os pontos.
+
 ## 0.7.31 — 2026-12-26 (dentes e gengiva na risada)
 
 - Risada com o lábio erguido: a gengiva não atravessa mais os dentes de cima e aparece mais dente que gengiva.
