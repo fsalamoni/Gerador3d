@@ -27,7 +27,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm'
 import type { FaceFrame } from '../lib/face-tracking'
-import { applyFaceToProcedural, applyFaceToVrm, applyFaceToGlbMorphs, renderLerp } from '../lib/avatar-mapping'
+import { applyFaceToProcedural, applyFaceToVrm, applyFaceToGlbMorphs, headLerp, renderLerp } from '../lib/avatar-mapping'
 import { computeFaceFrame, lipsFromCorners, restBoxes, type FaceLandmarks } from '../lib/face-frame'
 import {
   applyEyeShine,
@@ -735,7 +735,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
           _poseM.decompose(_poseP, _poseQ, _poseS)
           _poseE.setFromQuaternion(_poseQ, 'YXZ')
           _headTgt.setFromEuler(_tmpE.set(_poseE.x * 0.55, -_poseE.y * 0.55, -_poseE.z * 0.55, 'YXZ'))
-          glbRoot.quaternion.slerp(_headTgt.multiply(baseTurnRef.current), 0.4)
+          glbRoot.quaternion.slerp(_headTgt.multiply(baseTurnRef.current), headLerp(delta))
         }
         applyFaceToGlbMorphs(glbRoot, frame, renderLerp(delta), liveRef.current)
       } else if (proceduralHead) {

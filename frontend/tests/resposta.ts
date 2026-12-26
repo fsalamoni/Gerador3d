@@ -2,7 +2,7 @@
 // (suavização One-Euro + passo do desenho). Não mede a câmera nem o MediaPipe.
 // Rodar em frontend/:  npx esbuild tests/resposta.ts --bundle --platform=node --define:import.meta.env={} | node
 import * as THREE from 'three'
-import { applyFaceToGlbMorphs, renderLerp } from '../src/lib/avatar-mapping'
+import { applyFaceToGlbMorphs, headLerp, renderLerp } from '../src/lib/avatar-mapping'
 import { FaceStabilizer } from '../src/lib/face-smoothing'
 
 let failed = 0
@@ -67,6 +67,39 @@ function blink(ms: number, camFps = 30): number {
 const pisca = { p100: blink(100), p133: blink(133), p100a60: blink(100, 60) }
 console.log(JSON.stringify(pisca, (_, v) => (typeof v === 'number' ? +v.toFixed(3) : v)))
 ok('piscada de 100 ms fecha o olho quase todo (a 30 e a 60 quadros da câmera)', pisca.p100 > 0.85 && pisca.p100a60 > 0.85, pisca)
+
+/** Cabeça: `yaw(t)` em graus pela cadeia (filtro da pose + passo do desenho). Devolve [t, graus] por quadro desenhado. */
+function head(yaw: (t: number) => number, seconds: number, camFps = 30, drawFps = 60, amp = 0.15): [number, number][] {
+  const stab = new FaceStabilizer()
+  const jitter = noise(amp)
+  const [m, q, e, at, tgt] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Euler(), new THREE.Quaternion(), new THREE.Quaternion()]
+  const out: [number, number][] = []
+  let nextCam = 0
+  for (let i = 0; i < seconds * drawFps; i++) {
+    const t = i / drawFps
+    while (nextCam <= t + 1e-9) {
+      m.makeRotationY(((yaw(nextCam) + jitter()) * Math.PI) / 180)
+      const f = stab.process({ blendshapes: {}, matrix: m.toArray() }, nextCam * 1000)
+      tgt.setFromRotationMatrix(m.fromArray(f.matrix!))
+      nextCam += 1 / camFps
+    }
+    at.slerp(q.copy(tgt), headLerp(1 / drawFps))
+    out.push([t, (e.setFromQuaternion(at, 'YXZ').y * 180) / Math.PI])
+  }
+  return out
+}
+{
+  // Giro de 30° em 0,35 s: quanto depois da cabeça de verdade o personagem passa por 27°.
+  const turn = (camFps: number, drawFps: number) => (head((t) => 30 * Math.min(1, Math.max(0, (t - 1) / 0.35)), 3, camFps, drawFps, 0).find(([, y]) => y >= 27)![0] - (1 + 0.9 * 0.35)) * 1000
+  const still = head(() => 10, 6).filter(([t]) => t > 2).map(([, y]) => y)
+  const mean = still.reduce((p, x) => p + x, 0) / still.length
+  const shake = Math.sqrt(still.reduce((p, x) => p + (x - mean) ** 2, 0) / still.length)
+  const cabeca = { giro30: turn(30, 60), giro30a30: turn(30, 30), giro60: turn(60, 60), parada: shake }
+  console.log(JSON.stringify(cabeca, (_, v) => (typeof v === 'number' ? +v.toFixed(3) : v)))
+  ok('giro de cabeça: 90% com menos de 90 ms de atraso', cabeca.giro30 < 90 && cabeca.giro60 < 90, cabeca)
+  ok('giro de cabeça: desenho a 30 ou 60 quadros dá quase o mesmo', Math.abs(cabeca.giro30a30 - cabeca.giro30) < 25, [cabeca.giro30a30, cabeca.giro30])
+  ok('cabeça parada não treme (desvio menor que 0,08° com leitura de ±0,15°)', shake < 0.08, shake)
+}
 
 const r = { fala3: speech(3), fala5: speech(5), fala5a30: speech(5, 30, 30), parado: rest(), salto: step() }
 console.log(JSON.stringify(r, (_, v) => (typeof v === 'number' ? +v.toFixed(3) : v)))
