@@ -2,6 +2,13 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.31 — 2026-12-26 (dentes e gengiva na risada)
+
+- Risada com o lábio erguido: a gengiva não atravessa mais os dentes de cima e aparece mais dente que gengiva.
+- Boca pequena: os dentes do meio acompanham o lábio de cima; antes só os do canto apareciam, como presas.
+- Presa de orc segue o lábio de baixo ao abrir a boca e sorrir.
+- **Continuam:** dentes do pescador no recorte de ombros, lábio rasgado do porco, viking de olhos fechados no desenho.
+
 ## 0.7.30 — 2026-12-26 (piscada com a cabeça erguida)
 
 - A leitura da piscada acompanha a inclinação da cabeça (`blinkAtLevel`). Medido em renders do rosto modelo,

@@ -634,4 +634,26 @@ ok('boca larga: aberta mostra os dentes', gape.teeth > 0.08 * gape.inside, gape)
   ok('língua lisa: só a raiz e a ponta têm beira aberta', [...edges].filter(([, n]) => n === 1).length === 48)
 }
 
+// ── Gengiva e dentes de cima ──
+// Subindo pelo meio de cada dente da frente: primeiro dente, depois gengiva, e ela não volta a sumir atrás dele.
+for (const [what, face, tall] of [['rosto liso', rig(() => SKIN, true), 0.35], ['pele funda sob o nariz', rig(() => SKIN, true, 0, (y) => 0.9 * Math.exp(-(((y - ref(62)[1] - 1.6) / 0.7) ** 2))), 0.2]] as const) {
+  const [tooth, gum] = ['teeth', 'gums'].map((n) => front(face.parts.find((p) => p.name.endsWith(n))!, ''))
+  let crossed = 0
+  let least = Infinity
+  for (const dx of [-1.8, -1.1, -0.45, 0.45, 1.1, 1.8]) {
+    const x = ref(62)[0] + dx
+    let [swaps, crown, was] = [0, 0, true]
+    for (let y = ref(62)[1] + 0.1; y < ref(62)[1] + 2.4; y += 0.03) {
+      const [t, g] = [tooth(x, y), gum(x, y)]
+      if (t === -Infinity || g === -Infinity) continue
+      if (t > g !== was) { swaps++; was = t > g }
+      if (t > g) crown += 0.03
+    }
+    crossed = Math.max(crossed, swaps)
+    if (Math.abs(dx) < 1) least = Math.min(least, crown)
+  }
+  ok(`${what}: a gengiva cobre a raiz do dente sem ser furada por ele`, crossed <= 1, crossed)
+  ok(`${what}: aparece dente, e não só gengiva, com o lábio erguido`, least > tall, least)
+}
+
 if (failed) process.exit(1)
