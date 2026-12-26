@@ -2,6 +2,14 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.44 — 2026-12-26 (boca rasa ganha interior)
+
+- Boca que o modelo traz como um sulco raso ou pintada (cachorro de desenho, gnomo de barba): é fechada antes do
+  corte e ganha dentes, gengiva e língua como uma boca de lábios encostados.
+- Limites: vão bem mais alto que fundo (entre as pontas de um bigode) fica como estava, abrindo pouco e sem
+  interior. O limite 1,7 vem de três personagens e não tem teste próprio. De perto sobra uma linha fina entre os
+  lábios do cachorro e dentes de recorte irregular no gnomo.
+
 ## 0.7.43 — 2026-12-26 (boca que veio aberta fecha)
 
 - Personagem gerado de imagem com a boca aberta: em repouso a boca fecha, e abrir devolve a abertura do modelo.

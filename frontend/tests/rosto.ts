@@ -760,6 +760,30 @@ const [closed, gape] = [look(0), look(1)]
 ok('boca larga: fechada não mostra rasgo', closed.inside === 0 && closed.hole === 0, closed)
 ok('boca larga: abre quase de canto a canto', gape.wide >= 0.7 * 46, gape)
 ok('boca larga: aberta mostra os dentes', gape.teeth > 0.08 * gape.inside, gape)
+// ── Rosto que já vem de boca aberta: sulco raso ganha boca nova; boca funda fecha com a que tem ──
+for (const [what, deep, tall] of [['sulco raso', 1, 0.7], ['boca funda', 3, 1]] as const) {
+  const half = 2.6
+  const slot = (x: number, y: number) => deep * Math.min(1, Math.max(0, (half - Math.abs(x - heart[0])) / 0.3)) * (Math.abs(y - lipY) < tall / 2 ? 1 : 0)
+  const skin = (x: number, y: number) => 9 * Math.sqrt(Math.max(0, 1 - ((x - heart[0]) / 9) ** 2 - ((y - heart[1]) / 12) ** 2))
+  const geo = new THREE.PlaneGeometry(18, 24, 180, 240).translate(heart[0], heart[1], 0)
+  const q = geo.getAttribute('position')
+  for (let v = 0; v < q.count; v++) q.setZ(v, skin(q.getX(v), q.getY(v)) - slot(q.getX(v), q.getY(v)))
+  geo.computeVertexNormals()
+  const at = (x: number, y: number): V3 => [x, y, skin(x, y)]
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial())
+  buildFaceRig(m, { ...marks(false), mouthLeft: at(heart[0] - half, lipY), mouthRight: at(heart[0] + half, lipY), upperLip: at(heart[0], lipY + tall / 2), lowerLip: at(heart[0], lipY - tall / 2) } as FaceLandmarks, tpl, { gain: 1, mouth: true, eyes: false })
+  const parts = new Set<string>()
+  m.traverse((o) => { const part = /MouthInterior_(\w+)/.exec(o.name)?.[1]; if (part) parts.add(part) })
+  /** Altura do vão no meio da boca: linhas em que a pele fica bem atrás dos lábios, ou falta. */
+  const hollow = (w: number) => {
+    const f = front(m, 'jawOpen', w)
+    return Array.from({ length: 80 }, (_, j) => lipY + 1 - j * 0.05).filter((y) => f(heart[0], y) < skin(heart[0], y) - 0.7).length * 0.05
+  }
+  const [shut, open] = [hollow(0), hollow(1)]
+  ok(`${what}: fecha em repouso e abre`, shut < 0.25 * tall && open > 0.8 * tall, { shut, open })
+  ok(`${what}: ${deep < 2 ? 'ganha dentes e língua' : 'fica com o interior que tem'}`, deep < 2 ? parts.has('teeth') && parts.has('tongue') : parts.has('throat') && !parts.has('teeth'), [...parts])
+}
+
 // Um dente que ficasse metade em cada arcada teria uma aresta esticada entre as duas.
 {
   const g = within.get('teeth')!.geometry
