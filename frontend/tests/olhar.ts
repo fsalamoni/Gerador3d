@@ -133,4 +133,15 @@ ok('língua: sem a escolha, fica como está', driven({ ...up, jawOpen: 1 }, { bl
 ok('língua: sai inteira com a boca toda aberta', driven({ ...up, jawOpen: 1 }, { blink: 1, jaw: 1, tongue: 1 }, 'tongueOut') > 0.99)
 ok('língua: fica dentro na fala', driven({ ...up, jawOpen: 0.4 }, { blink: 1, jaw: 1, tongue: 1 }, 'tongueOut') === 0)
 ok('língua: a escolha a meio leva a meio', Math.abs(driven({ ...up, jawOpen: 1 }, { blink: 1, jaw: 1, tongue: 0.5 }, 'tongueOut') - 0.5) < 1e-3)
+{
+  // Calibrar sem rosto na câmera não termina nem guarda repouso; com rosto, termina.
+  const stab = new FaceStabilizer()
+  let done = false
+  stab.beginCalibration(3, () => { done = true })
+  for (let t = 0; t < 10; t++) stab.process({ blendshapes: {}, matrix: null }, t * 33)
+  ok('calibração: quadro sem rosto não conta', !done)
+  const face = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  for (let t = 10; t < 13; t++) stab.process({ blendshapes: { jawOpen: 0.1 }, matrix: face }, t * 33)
+  ok('calibração: com rosto, termina', done)
+}
 process.exit(failed ? 1 : 0)

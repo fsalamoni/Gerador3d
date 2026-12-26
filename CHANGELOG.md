@@ -2,6 +2,15 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.48 — 2026-12-26 (voltar, cancelar e concluir no painel do rosto; calibração)
+
+- Painel do rosto: rodapé sempre à vista com "Voltar" (sai mantendo o que foi feito; quem veio da biblioteca
+  volta para ela), "Cancelar" (repõe o personagem como estava quando o painel abriu) e "Concluir" (aplica o que
+  ficou pendente, como ponto corrigido ou dentes sem remontar, e fecha). Antes havia só um X e um "Concluir"
+  no fim da página. Cancelar e Concluir ficam desligados enquanto o rosto está sendo montado.
+- "Calibrar rosto neutro": quadro sem rosto não conta mais (antes calibrava com a câmera vazia e guardava um
+  repouso zerado); o botão fica desligado sem rosto à vista; há "Desfazer calibração".
+
 ## 0.7.47 — 2026-12-26 (Estúdio e biblioteca mais fáceis, escolha de câmera)
 
 - Biblioteca: "Abrir no Estúdio" abre o personagem daquele card (antes abria o Estúdio sem personagem). Cada

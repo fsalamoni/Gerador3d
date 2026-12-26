@@ -12,7 +12,7 @@
  *  - "Atualizar expressões" rebuilds after a correction.
  */
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { ScanFace, RotateCcw, Sparkles, Check, X, Download, Save, Wand2, Pencil } from 'lucide-react'
+import { ScanFace, RotateCcw, Sparkles, Check, X, Download, Save, Wand2, Pencil, ArrowLeft } from 'lucide-react'
 import type { AvatarCanvasHandle } from './AvatarCanvas'
 import type { FaceLandmarks, LandmarkKey } from '../lib/face-frame'
 import { movePoints } from '../lib/face-landmark-detect'
@@ -80,13 +80,20 @@ export default function FaceRigPanel({
   modelUrl,
   auto = false,
   onClose,
+  onBack,
+  onCancel,
   onBuilt,
 }: {
   avatar: RefObject<AvatarCanvasHandle>
   modelUrl: string
   /** Monta o rosto sozinho ao abrir, se o personagem ainda não tem rosto montado. */
   auto?: boolean
+  /** Concluir: fica o que foi feito e o painel fecha. */
   onClose: () => void
+  /** Voltar: fica o que foi feito e a pessoa volta para de onde veio. */
+  onBack: () => void
+  /** Cancelar: a receita de quando o painel abriu já foi reposta; quem chama recarrega o personagem. */
+  onCancel: () => void
   onBuilt: () => void
 }) {
   const [marks, setMarks] = useState<Marks>({})
@@ -114,6 +121,8 @@ export default function FaceRigPanel({
   const recipeRef = useRef<AvatarRecipe>(DEFAULT_RECIPE)
   /** A receita salva já foi lida (exista ou não)? */
   const recipeChecked = useRef(false)
+  /** A receita de quando o painel abriu (null = personagem ainda cru): é para ela que o Cancelar volta. */
+  const opened = useRef<AvatarRecipe | null>(null)
   /** Cor da íris que o detector leu na textura, até a pessoa montar. */
   const irisSeen = useRef<string>()
   const scleraSeen = useRef<string>()
@@ -139,6 +148,7 @@ export default function FaceRigPanel({
     void loadRecipe(modelUrl).then((r) => {
       if (cancelled) return
       recipeChecked.current = true
+      opened.current = r
       if (!r) return
       recipeRef.current = r
       // O modelo pode ter carregado antes da receita: o editor de material já foi semeado sem ela.
@@ -357,7 +367,7 @@ export default function FaceRigPanel({
   const buildWith = useCallback(
     async (g: number, withMouth = interior, withEyes = eyes, withHair = hair, pid = presetId) => {
       const a = avatar.current
-      if (!a || !ready) return
+      if (!a || !ready) return false
       setError(null)
       try {
         const lm: FaceLandmarks = {
@@ -382,8 +392,10 @@ export default function FaceRigPanel({
         setDirty(false)
         setSaved(false)
         onBuilt()
+        return true
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Falha ao gerar as expressões.')
+        return false
       }
     },
     [avatar, ready, marks, points, applyAndSave, onBuilt, interior, eyes, hair, presetId],
@@ -436,10 +448,25 @@ export default function FaceRigPanel({
     }
   }, [avatar])
 
-  const finish = useCallback(() => {
+  /** Concluir: o que foi mexido e ainda não montado (ponto corrigido, dentes/língua/íris) entra antes de fechar. */
+  const finish = useCallback(async () => {
     avatar.current?.clearPreview()
+    clearTimeout(gainTimer.current)
+    if (built && dirty && !(await buildWith(gain))) return
+    if (built && JSON.stringify(look) !== JSON.stringify(recipeRef.current.look ?? {})) {
+      try { await applyAndSave({ look }) } catch (e) { return setError(e instanceof Error ? e.message : 'Falha ao remontar.') }
+    }
     onClose()
-  }, [avatar, onClose])
+  }, [avatar, onClose, built, dirty, buildWith, gain, look, applyAndSave])
+
+  /** Desfaz o que foi mudado desde que o painel abriu. Sem mudança, só fecha. */
+  const cancel = useCallback(() => {
+    avatar.current?.clearPreview()
+    clearTimeout(gainTimer.current)
+    if (!recipeChecked.current || recipeRef.current === (opened.current ?? DEFAULT_RECIPE)) return onClose()
+    saveRecipe(modelUrl, { ...(opened.current ?? DEFAULT_RECIPE), savedAt: Date.now() })
+    onCancel()
+  }, [avatar, modelUrl, onCancel, onClose])
 
   return (
     <div className="rounded-2xl border border-brand-500/30 bg-brand-600/[0.06] p-4">
@@ -447,7 +474,7 @@ export default function FaceRigPanel({
         <p className="flex items-center gap-2 text-sm font-semibold text-brand-100">
           <ScanFace className="h-4 w-4" /> Mapear rosto
         </p>
-        <button onClick={finish} className="text-slate-400 transition hover:text-white">
+        <button onClick={() => void finish()} aria-label="Fechar" disabled={busy !== ''} className="text-slate-400 transition hover:text-white">
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -820,14 +847,32 @@ export default function FaceRigPanel({
             <b className="text-slate-400"> .obj/.usdz</b> = malha estática. .fbx exige o Blender (Configuração).
           </p>
 
-          <button
-            onClick={finish}
-            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
-          >
-            <Check className="h-3.5 w-3.5" /> Concluir
-          </button>
         </div>
       )}
+
+      {/* Sempre à vista, por mais que o painel cresça: sair não pode depender de rolar até o fim. */}
+      <div className="sticky bottom-0 -mx-4 -mb-4 mt-4 flex gap-2 rounded-b-2xl border-t border-white/10 bg-slate-900/95 p-3 backdrop-blur">
+        <button
+          onClick={() => { avatar.current?.clearPreview(); onBack() }}
+          title="Sai mantendo o que já foi feito"
+          className="flex items-center gap-1 rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-200 transition hover:bg-white/5"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" /> Voltar
+        </button>
+        <button
+          onClick={cancel} disabled={busy !== ''}
+          title="Desfaz o que foi mudado desde que este painel abriu"
+          className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-200 transition hover:bg-red-500/10 hover:text-red-200 disabled:opacity-40"
+        >
+          Cancelar
+        </button>
+        <button
+          onClick={() => void finish()} disabled={busy !== ''}
+          className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-40"
+        >
+          <Check className="h-3.5 w-3.5" /> Concluir
+        </button>
+      </div>
     </div>
   )
 }
