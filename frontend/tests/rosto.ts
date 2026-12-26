@@ -621,6 +621,59 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   ok('bigode sobre o lábio: de frente, a boca fechada não aparece por baixo dele', seen > 1000 && leaks < 0.02 * seen, `${leaks}/${seen}`)
 }
 
+// Molares de baixo no nível dos da frente: mais altos, amontoavam-se na risada vista de lado como uma presa torta.
+{
+  const teeth = rig(() => SKIN, true).parts.find((m) => m.name.endsWith('_teeth'))!
+  const [at, open] = [teeth.geometry.getAttribute('position'), teeth.geometry.morphAttributes.position[teeth.morphTargetDictionary!.jawOpen]]
+  let [middle, sides] = [-Infinity, -Infinity]
+  for (let v = 0; v < at.count; v++) {
+    if (open.getY(v) > -0.1) continue
+    const x = Math.abs(at.getX(v) - heart[0])
+    if (x < 0.5) middle = Math.max(middle, at.getY(v))
+    if (x > 1.95 && x < 2.25) sides = Math.max(sides, at.getY(v))
+  }
+  ok('arcada de baixo desce para os lados', Number.isFinite(middle) && sides < middle - 0.4, { middle, sides })
+}
+
+// Queixo raso sobre pescoço recuado (dragão): visto de lado e de baixo, o forro da boca não sai por baixo dele.
+{
+  const under = ref(62)[1] - 2.2
+  const { mesh, parts } = rig(() => SKIN, true, 0, undefined, ([x, y, z]) => [x, y, z - 7 * Math.min(1, Math.max(0, (under - y) / 0.4))])
+  const all = [mesh, ...parts]
+  for (const m of all) (m.material as THREE.Material).side = THREE.DoubleSide
+  const ray = new THREE.Raycaster()
+  for (const w of [0, 1]) {
+    for (const m of all) if (m.morphTargetDictionary?.jawOpen !== undefined) m.morphTargetInfluences![m.morphTargetDictionary.jawOpen] = w
+    let [leaks, seen] = [0, 0]
+    for (let y = under - 5; y < under - 0.2 - 2 * w; y += 0.2) for (let z = 0; z < RZ; z += 0.2) {
+      ray.set(new THREE.Vector3(heart[0] - 30, y, z), new THREE.Vector3(1, 0, 0))
+      const hit = ray.intersectObjects(all, false)[0]
+      seen++
+      if (hit && hit.object !== mesh) leaks++
+    }
+    ok(`queixo raso: o forro não sai por baixo dele (boca ${w})`, leaks < 0.005 * seen, `${leaks}/${seen}`)
+  }
+}
+
+// Presa de meio-orc: sai de trás do lábio de baixo e passa pela frente do de cima. Vai inteira com a mandíbula.
+{
+  const [lipY, e] = [ref(62)[1], [marks(false).eyeLeft, marks(false).eyeRight]]
+  const ORC: Rgb = [96, 122, 78]
+  const isTusk = (x: number, y: number) => { const w = 0.38 * Math.min(1, (lipY + 1.2 - y) / 0.9); return y > lipY - 0.5 && w > 0 && Math.abs(Math.abs(x - heart[0]) - 1.6) < w }
+  const { mesh } = rig((x, y, side) => { const c = e[side > 0 ? 0 : 1]; return isTusk(x + c[0], y + c[1]) ? [236, 226, 200] : ORC }, true, 0, undefined, ([x, y, z]) => [x, y, z + (isTusk(x, y) ? 0.5 : 0)])
+  const [at, jaw] = [mesh.geometry.getAttribute('position'), mesh.geometry.morphAttributes.position[mesh.morphTargetDictionary!.jawOpen]]
+  const fall = { ponta: [] as number[], pe: [] as number[], labio: [] as number[] }
+  for (let v = 0; v < at.count; v++) {
+    const [x, y] = [at.getX(v), at.getY(v)]
+    if (at.getZ(v) < 0) continue
+    if (isTusk(x, y)) { if (y > lipY + 0.6 && at.getZ(v) > 8.8) fall.ponta.push(jaw.getY(v)); else if (y < lipY - 0.3) fall.pe.push(jaw.getY(v)) }
+    else if (Math.abs(x - heart[0]) < 0.8 && y > lipY + 0.5 && y < lipY + 1) fall.labio.push(jaw.getY(v))
+  }
+  const mean = (q: number[]) => q.reduce((a, b) => a + b, 0) / q.length
+  const [tip, foot, lip] = [mean(fall.ponta), mean(fall.pe), mean(fall.labio)]
+  ok('presa de meio-orc desce inteira com a mandíbula', tip < 0.8 * foot && foot < -0.3 && Math.abs(lip) < 0.2 * Math.abs(foot), { tip, foot, lip, n: [fall.ponta.length, fall.pe.length] })
+}
+
 // Boca de desenho sem vinco: o corte sai na linha pintada, não na marca do detector (0,8 acima dela).
 {
   const drawn = ref(62)[1] - 0.8

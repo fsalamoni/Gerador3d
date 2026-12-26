@@ -490,6 +490,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const seam = placeSeam()
   const [xL, xR] = [seam[0][0], seam[seam.length - 1][0]]
   const eyes: EyeFit[] = opts.eyes ? fitEyes() : []
+  // Presa para fora da boca fechada (meio-orc) passa pela frente do outro lábio: o corte dá a volta nela.
+  // Lida antes de a malha ser refinada: os vértices novos não têm cor.
+  const tusks: { x: number; from: number; to: number; up: boolean }[] = []
+  const notch = opts.mouth && !gap ? tuskNotch() : () => 0
 
   const onLipBand = (v: number) => {
     const [x, y, z] = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]
@@ -568,8 +572,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const [x, y, z] = [0, 1, 2].map((k) => (P[a * 3 + k] + P[b * 3 + k] + P[c * 3 + k]) / 3)
       return x > xL && x < xR && Math.abs(y - along(seam, x)[1]) < 1.6 && z > along(seam, x)[2] - 6 && z < depth.at(x, y) - 0.35
     })
+    const cutAt = (x: number) => along(seam, x)[1] + notch(x)
     const above = (v: number) => {
-      const d = P[v * 3 + 1] - along(seam, P[v * 3])[1]
+      const d = P[v * 3 + 1] - cutAt(P[v * 3])
       return Math.abs(d) < 0.015 ? 0 : d
     }
     const inSpan = (x: number) => x > xL && x < xR
@@ -583,7 +588,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       let [lo, hi] = [0, 1]
       const g = (t: number) => {
         const x = P[a * 3] + (P[b * 3] - P[a * 3]) * t
-        return P[a * 3 + 1] + (P[b * 3 + 1] - P[a * 3 + 1]) * t - along(seam, x)[1]
+        return P[a * 3 + 1] + (P[b * 3 + 1] - P[a * 3 + 1]) * t - cutAt(x)
       }
       for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (g(m) * da > 0) lo = m; else hi = m }
       return lo
@@ -645,7 +650,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const [x, y] = [0, 1].map((k) => (P[tri[0] * 3 + k] + P[tri[1] * 3 + k] + P[tri[2] * 3 + k]) / 3)
       // O vértice fora da linha decide o lado; o centro de um triângulo fino engana.
       const loose = tri.find((v) => !rim.has(v))
-      if ((loose === undefined ? y - along(seam, x)[1] : above(loose)) < 0) for (let k = 0; k < 3; k++) edit.tri[t + k] = twin.get(tri[k]) ?? tri[k]
+      if ((loose === undefined ? y - cutAt(x) : above(loose)) < 0) for (let k = 0; k < 3; k++) edit.tri[t + k] = twin.get(tri[k]) ?? tri[k]
     }
     for (let v = 0; v < edit.count; v++) if (onLipBand(v)) lip.set(v, above(v) >= 0 ? 1 : -1)
     for (const [v, t] of twin) {
@@ -959,6 +964,55 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       if (to[i][1] - to[j][1] > 0.35) continue
       const [fm, tm] = [mid(from[i], from[j]), mid(to[i], to[j])]
       for (const q of [i, j]) to[q] = [0, 1, 2].map((c) => tm[c] + from[q][c] - fm[c]) as V3
+    }
+  }
+
+  /** Quanto o corte da boca sobe (ou desce) em cada x para contornar as presas; preenche `tusks`. */
+  function tuskNotch(): (x: number) => number {
+    const none = () => 0
+    if (!paintOn || !(xR > xL)) return none
+    const step = 0.05
+    const [LOW, HIGH] = [-1.6, 1.6].map((y) => Math.round(y / step))
+    const [N, ROWS] = [Math.floor((xR - xL) / step) + 1, HIGH - LOW + 1]
+    const ys = seam.map((p) => p[1])
+    const y0 = Math.min(...ys) - 1.7
+    const map = new DepthMap(P, edit.tri, xL, y0, N, Math.ceil((Math.max(...ys) + 1.7 - y0) / step) + 1, step)
+    const see = paintOn(map)
+    const spot = (k: number): [number, number] => { const x = xL + (k % N) * step; return [x, along(seam, x)[1] + (Math.floor(k / N) + LOW) * step] }
+    const tone = Array.from({ length: N * ROWS }, (_, k) => { const c = see(...spot(k)); return c && lab(c) })
+    const light = tone.flatMap((q) => (q ? [q[0]] : [])).sort((a, b) => a - b)
+    if (light.length < 100) return none
+    const bone = tone.map((q) => !!q && q[0] > 55 && q[0] > light[light.length >> 1] + 15 && Math.hypot(q[1], q[2]) < 35)
+    const found: { cols: Map<number, [number, number]>; up: boolean }[] = []
+    const seen = new Set<number>()
+    for (let s = 0; s < bone.length; s++) {
+      if (!bone[s] || seen.has(s)) continue
+      const list = [s]
+      seen.add(s)
+      for (const k of list) for (const o of [k % N ? k - 1 : -1, (k + 1) % N ? k + 1 : -1, k - N, k + N]) if (bone[o] && !seen.has(o)) { seen.add(o); list.push(o) }
+      const cols = new Map<number, [number, number]>()
+      for (const k of list) { const [i, j] = [k % N, Math.floor(k / N) + LOW]; const c = cols.get(i); cols.set(i, c ? [Math.min(c[0], j), Math.max(c[1], j)] : [j, j]) }
+      const [lo, hi] = [Math.min(...[...cols.values()].map((c) => c[0])), Math.max(...[...cols.values()].map((c) => c[1]))]
+      if (lo > -2 || hi < 2 || cols.size < 3) continue
+      const up = hi > -lo
+      // Estreita, com a ponta à vista e saltada da pele dos dois lados: nem brilho, nem bigode branco, nem lábio claro.
+      if (cols.size * step > 0.2 * (xR - xL) || (up ? hi : -lo) * step < 0.25 || (up ? hi === HIGH : lo === LOW)) continue
+      const [i0, i1] = [Math.min(...cols.keys()), Math.max(...cols.keys())]
+      const juts = list.filter((k) => (up ? k >= -LOW * N : k < -LOW * N)).map((k) => { const [x, y] = spot(k); return map.at(x, y) - Math.max(...[i0 - 3, i1 + 3].map((i) => map.at(xL + i * step, y))) }).sort((a, b) => a - b)
+      if (juts[juts.length >> 1] > 0.08) found.push({ cols, up })
+    }
+    // Mais que duas é uma fileira de dentes à mostra.
+    if (!found.length || found.length > 2) return none
+    for (const { cols, up } of found) {
+      const [from, to] = [Math.min(...cols.keys()) - 1, Math.max(...cols.keys()) + 1].map((i) => xL + i * step)
+      tusks.push({ x: (from + to) / 2, from, to, up })
+    }
+    const rise = new Float32Array(N)
+    for (const { cols, up } of found) for (const [i, [lo, hi]] of cols) for (const o of [i - 1, i, i + 1]) if (o > 0 && o < N - 1) rise[o] = up ? Math.max(rise[o], (hi + 1) * step) : Math.min(rise[o], (lo - 1) * step)
+    return (x) => {
+      const f = Math.min(N - 1.001, Math.max(0, (x - xL) / step))
+      const i = Math.floor(f)
+      return rise[i] + (rise[i + 1] - rise[i]) * (f - i)
     }
   }
 
@@ -1833,6 +1887,15 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const p: V3 = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]
       if (p.some((x, c) => !(x >= lo[c] && x <= hi[c]))) continue
       const s = lip.get(v) ?? 0
+      // Presa é dura: além da linha da boca ela anda toda como o lábio de onde nasce, no meio dela.
+      const tusk = tusks.find((t) => p[0] > t.from && p[0] < t.to && s === (t.up ? -1 : 1))
+      const past = tusk ? (p[1] - along(seam, p[0])[1]) * -s : 0
+      if (tusk && past > -0.3) {
+        p[0] += (tusk.x - p[0]) * smooth((past + 0.3) / 0.3)
+        const [, y, z] = along(seam, p[0])
+        p[1] = y + s * Math.max(0.05, -past)
+        p[2] = Math.min(p[2], z)
+      }
       const fits = (i: number) => s === 0 || (side.get(i) ?? s) === s
       let near = -1
       let best = Infinity
@@ -2332,6 +2395,16 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         p[1] = edge + high - dip * clamp01(1 - high / 0.9) * clamp01((0.94 - (2 * Math.abs(p[0] - mx)) / Math.abs(xR - xL)) / 0.35)
       }
     }
+    // A arcada de baixo sobe para o fundo: com a boca aberta, e mais de lado, os molares amontoavam-se acima do lábio
+    // como uma presa torta. Eles descem até a linha dos dentes da frente, com a gengiva junto.
+    const crowns = islands(verts.get('teeth')!.length ? tpl.parts.teeth : []).filter((c) => below.has(c[0]))
+      .map((c) => { const q = c.map((i) => spots.get(i)!); return [mid(...q)[0], Math.max(...q.map((p) => p[1])), front - mid(...q)[2]] as V3 }).sort((a, b) => a[0] - b[0])
+    if (crowns.length > 4 && crowns.some((c) => Math.abs(c[0] - (xL + xR) / 2) < 0.15 * (xR - xL))) {
+      const middle = crowns.filter((c) => Math.abs(c[0] - (xL + xR) / 2) < 0.15 * (xR - xL))
+      const [level, near] = [1, 2].map((k) => Math.min(...middle.map((c) => c[k])))
+      const sink = crowns.map(([x, y, far]): V3 => [x, Math.max(0, y - level) + 0.12 * Math.max(0, far - near), 0])
+      for (const i of new Set([...verts.get('teeth')!, ...verts.get('gums')!])) if (below.has(i)) { const p = spots.get(i)!; p[1] -= along(sink, p[0])[1] }
+    }
     // Acima da boca a raiz dos dentes recua para trás da pele, também com o lábio erguido. Dente e gengiva recuam
     // juntos, pelo maior recuo em volta: cada vértice por si achatava os dentes na gengiva, e um atravessava o outro.
     const uppers = [...new Set([...verts.get('gums')!, ...verts.get('teeth')!])].filter((i) => !below.has(i))
@@ -2371,6 +2444,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       return (mirrored ? up > 0 : up < 0) && [a, b, c].every((v) => opened[v + 1] < along(seam, opened[v])[1] - 0.4 && opened[v + 2] < front - 1)
     })
     const under = new DepthMap(Float32Array.from({ length: n0 * 3 }, (_, i) => opened[i - (i % 3) + [0, 2, 1][i % 3]]), chin, -5, front - 10, 101, 96, 0.1)
+    // O mesmo com a boca fechada: a face é a mesma, no lugar de repouso.
+    const underShut = new DepthMap(Float32Array.from({ length: n0 * 3 }, (_, i) => P[i - (i % 3) + [0, 2, 1][i % 3]]), chin, -5, front - 10, 101, 96, 0.1)
     const lows = [...verts.get('gums')!, ...verts.get('teeth')!].filter((i) => jawAt.has(i))
     const outside = lows.filter((i) => { const [p, fall] = [spots.get(i)!, jawAt.get(i)!]; return under.at(p[0] + fall[0], squeeze(p[2] - back) + fall[2]) > p[1] + fall[1] - 0.1 })
     const out = new Set<number>(outside.length > 0.1 * lows.length ? outside : [])
@@ -2418,7 +2493,14 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
           z = squeeze(z - back)
           z -= tuck.get(i) ?? 0
         }
-        pos.push(p[0], p[1], z)
+        let y = p[1]
+        if (part !== 'teeth') {
+          // Visto de lado, o forro saía por baixo de um queixo raso: fica acima da pele dele, também com a boca aberta.
+          const fall = jawAt.get(i) ?? [0, 0, 0]
+          const floor = Math.max(...[-0.3, 0, 0.3].flatMap((dx) => [-0.3, 0, 0.3].flatMap((dz) => [under.at(p[0] + fall[0] + dx, z + fall[2] + dz) - fall[1], underShut.at(p[0] + dx, z + dz)]))) + 0.15
+          if (y < floor) y = Math.min(floor, Math.max(y, lip))
+        }
+        pos.push(p[0], y, z)
       }
       let deltas = new Map<string, Float32Array>()
       for (const [name, s] of tpl.shapes) {
