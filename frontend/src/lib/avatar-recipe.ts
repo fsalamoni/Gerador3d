@@ -75,12 +75,18 @@ export interface AvatarLook {
 // A câmera lê baixo a boca bem aberta: de saída o personagem abre um quarto a mais.
 export const DEFAULT_LIVE: AvatarLive = { blink: 1, jaw: 1.25, expr: 1, shine: 1 }
 
-/** Fundos prontos (CSS puro: nada para baixar, igual no Studio e no OBS). */
+/** Cenário desenhado por `scripts/fundos.py` (em `public/fundos`), com a cor antiga por baixo enquanto carrega. */
+const scene = (id: string, fallback: string) => `center / cover no-repeat url("/fundos/${id}.webp"), ${fallback}`
+
+/** Fundos prontos: cores em CSS e cenários servidos pelo próprio app, iguais no Studio e no OBS. */
 export const BACKGROUNDS: Record<string, { label: string; css: string }> = {
   noite: { label: 'Noite', css: 'radial-gradient(ellipse at 50% 35%, #27324f 0%, #0b1020 70%)' },
-  taverna: { label: 'Taverna', css: 'radial-gradient(ellipse at 50% 30%, #6b3f1d 0%, #2a160a 60%, #120904 100%)' },
-  floresta: { label: 'Floresta', css: 'linear-gradient(180deg, #0f2a1c 0%, #1e4a2c 55%, #0a1a10 100%)' },
-  masmorra: { label: 'Masmorra', css: 'radial-gradient(ellipse at 50% 20%, #3a3f47 0%, #17191d 65%, #08090a 100%)' },
+  taverna: { label: 'Taverna', css: scene('taverna', 'radial-gradient(ellipse at 50% 30%, #6b3f1d 0%, #2a160a 60%, #120904 100%)') },
+  floresta: { label: 'Floresta', css: scene('floresta', 'linear-gradient(180deg, #0f2a1c 0%, #1e4a2c 55%, #0a1a10 100%)') },
+  masmorra: { label: 'Masmorra', css: scene('masmorra', 'radial-gradient(ellipse at 50% 20%, #3a3f47 0%, #17191d 65%, #08090a 100%)') },
+  montanhas: { label: 'Montanhas', css: scene('montanhas', 'linear-gradient(180deg, #344e82 0%, #9696b4 45%, #161c32 100%)') },
+  espaco: { label: 'Espaço', css: scene('espaco', 'radial-gradient(ellipse at 50% 40%, #3a1a5c 0%, #060712 75%)') },
+  biblioteca: { label: 'Biblioteca', css: scene('biblioteca', 'radial-gradient(ellipse at 50% 25%, #5a3418 0%, #180e09 75%)') },
   ceu: { label: 'Céu', css: 'linear-gradient(180deg, #2b5c9e 0%, #8fbbe6 60%, #dfeaf5 100%)' },
   fogo: { label: 'Fogo', css: 'radial-gradient(ellipse at 50% 100%, #ffb347 0%, #c2410c 35%, #3b0a04 75%, #120302 100%)' },
   verde: { label: 'Verde (chroma)', css: '#00b140' },

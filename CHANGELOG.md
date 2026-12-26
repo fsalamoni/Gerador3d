@@ -2,6 +2,12 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.33 — 2026-12-26 (cenários de fundo)
+
+- Fundo do personagem: seis cenários desenhados (taverna, floresta, masmorra, montanhas, espaço, biblioteca),
+  no lugar das cores lisas. São feitos por código (`scripts/fundos.py`), sem foto nem download: 180 KB somados.
+  Iguais no Estúdio e no OBS; quem já tinha escolhido taverna, floresta ou masmorra passa a ver o cenário.
+
 ## 0.7.32 — 2026-12-26 (gerou, o rosto monta sozinho)
 
 - Ao fim da geração, o botão "Usar na câmera (monta o rosto)" abre o Estúdio no personagem novo.
