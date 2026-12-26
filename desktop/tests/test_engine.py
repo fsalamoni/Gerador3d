@@ -51,6 +51,9 @@ def gen_ok(backend_name, task, prompt, image_path, out_path, progress=None, para
 with mock.patch.object(ls.genbackends, "generate", side_effect=gen_ok):
     j = ls.new_job("text_to_3d", prompt="a red car"); store.put(j); ls.run_generate(store, j)
 check("generate succeeded", store.get(j["id"])["status"] == "succeeded")
+with mock.patch.object(ls.genbackends, "generate", side_effect=lambda **k: (gen_ok(**k), "saiu sem cor")[1]):
+    j = ls.new_job("text_to_3d", prompt="a red car"); store.put(j); ls.run_generate(store, j)
+check("cor que falha vira aviso na tela", store.get(j["id"])["status"] == "succeeded" and store.get(j["id"])["warning"] == "saiu sem cor")
 
 j = ls.new_job("image_to_3d"); j["params"]["_imageDataUrl"] = ""; store.put(j); ls.run_generate(store, j)
 check("image sem imagem -> failed", store.get(j["id"])["status"] == "failed")

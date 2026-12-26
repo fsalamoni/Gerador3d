@@ -704,7 +704,8 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
     except Exception as exc:  # noqa: BLE001
         print(f"[backends] limpeza da malha pulada ({exc}).", flush=True)
 
-    # Cor (opt-in, params{"texture": true}). Se falhar, sai só a forma.
+    # Cor (opt-in, params{"texture": true}). Se falhar, sai só a forma, com aviso.
+    aviso = None
     if params.get("texture", False):
         try:
             cut = image_arg.get("front") if isinstance(image_arg, dict) else image_arg
@@ -724,30 +725,32 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
             mesh = _paint_isolated(mesh, cut, params, progress, cache_key + ":paint")
         except Exception as exc:  # noqa: BLE001
             print(f"[backends] cor indisponível ({exc}); exportando só a forma.", flush=True)
+            aviso = f"A pintura falhou e o modelo saiu só com a forma, sem cor. Gerar de novo pode resolver. Detalhe: {str(exc)[-200:]}"
     _validate_mesh(mesh, cache_key)
     if progress:
         progress(90, "exportando GLB")
     _sem_metal(mesh).export(out_path)
+    return aviso
 
 
 def _hunyuan(task, prompt, image_path, out_path, progress, params=None):
-    _run_hunyuan("hunyuan", "tencent/Hunyuan3D-2.1", "",
-                 task, prompt, image_path, out_path, progress, params)
+    return _run_hunyuan("hunyuan", "tencent/Hunyuan3D-2.1", "",
+                        task, prompt, image_path, out_path, progress, params)
 
 
 def _hunyuan_mini(task, prompt, image_path, out_path, progress, params=None):
     # Hunyuan3D-2mini: DiT menor (cabe em ~12-16GB com flashvdm).
-    _run_hunyuan("hunyuan-mini", "tencent/Hunyuan3D-2mini", "hunyuan3d-dit-v2-mini",
-                 task, prompt, image_path, out_path, progress, params)
+    return _run_hunyuan("hunyuan-mini", "tencent/Hunyuan3D-2mini", "hunyuan3d-dit-v2-mini",
+                        task, prompt, image_path, out_path, progress, params)
 
 
 def _hunyuan_mini_mv(task, prompt, image_path, out_path, progress, params=None):
     # Hunyuan3D-2mv (multi-view): usa várias vistas (frente/costas/lados) p/ maior
     # fidelidade. O cache_key terminando em "-mv" ativa o caminho de dict de vistas.
-    _run_hunyuan("hunyuan-mini-mv",
-                 os.environ.get("HUNYUAN_MV_MODEL", "tencent/Hunyuan3D-2mv"),
-                 os.environ.get("HUNYUAN_MV_SUBFOLDER", "hunyuan3d-dit-v2-mv"),
-                 task, prompt, image_path, out_path, progress, params)
+    return _run_hunyuan("hunyuan-mini-mv",
+                        os.environ.get("HUNYUAN_MV_MODEL", "tencent/Hunyuan3D-2mv"),
+                        os.environ.get("HUNYUAN_MV_SUBFOLDER", "hunyuan3d-dit-v2-mv"),
+                        task, prompt, image_path, out_path, progress, params)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1646,11 +1649,11 @@ _BACKENDS = {
 
 
 def generate(backend_name, task, prompt, image_path, out_path, progress=None, params=None):
-    """Dispatcher: roda o backend escolhido para produzir out_path (.glb)."""
+    """Dispatcher: roda o backend escolhido para produzir out_path (.glb). Devolve um aviso para o usuário, ou None."""
     fn = _BACKENDS.get((backend_name or "triposr").lower())
     if fn is None:
         raise ValueError(
             f"Backend '{backend_name}' desconhecido. "
             f"Opções: {', '.join(_BACKENDS)}."
         )
-    fn(task, prompt, image_path, out_path, progress, params or {})
+    return fn(task, prompt, image_path, out_path, progress, params or {})

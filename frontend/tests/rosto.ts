@@ -316,8 +316,8 @@ const marks = (points: boolean): FaceLandmarks => ({
   ...(points && { points: Array.from({ length: 68 }, (_, i) => onHead(ref(i))) }),
 }) as FaceLandmarks
 
-/** `brow` = altura de um osso da sobrancelha logo acima dos olhos; `dent` = quanto a pele afunda na altura y; `warp` = leva cada ponto da frente a outro lugar. */
-function rig(paint: (x: number, y: number) => Rgb, points = false, brow = 0, dent?: (y: number) => number, warp?: (p: V3) => V3) {
+/** `shell` = distância de uma segunda folha, preta e virada para dentro, atrás da pele. `brow` = altura de um osso da sobrancelha logo acima dos olhos; `dent` = quanto a pele afunda na altura y; `warp` = leva cada ponto da frente a outro lugar. */
+function rig(paint: (x: number, y: number) => Rgb, points = false, brow = 0, dent?: (y: number) => number, warp?: (p: V3) => V3, shell = 0) {
   const lm = marks(points)
   const geo = new THREE.SphereGeometry(1, 180, 180).rotateY(Math.PI / 2).scale(RX, RY, RZ).translate(heart[0], heart[1], 0)
   const pos = geo.getAttribute('position')
@@ -333,6 +333,15 @@ function rig(paint: (x: number, y: number) => Rgb, points = false, brow = 0, den
   }
   geo.setAttribute('color', new THREE.BufferAttribute(tone, 3))
   geo.deleteAttribute('uv')
+  if (shell) {
+    const [n, ids] = [pos.count, [...geo.index!.array]]
+    const all = [...pos.array]
+    for (let v = 0; v < n; v++) all.push(pos.getX(v), pos.getY(v), pos.getZ(v) - Math.sign(pos.getZ(v)) * shell)
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(all, 3))
+    geo.setAttribute('color', new THREE.Float32BufferAttribute([...tone, ...new Float32Array(n * 3)], 3))
+    geo.setIndex([...ids, ...ids.map((_, i) => ids[i - (i % 3) + [0, 2, 1][i % 3]] + n)])
+    geo.computeVertexNormals()
+  }
   const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true }))
   const names = buildFaceRig(mesh, lm, tpl, { gain: 1, mouth: true, eyes: true })
   const parts: THREE.Mesh[] = []
@@ -787,6 +796,43 @@ for (const deep of [2, 4]) {
   }
   ok('bigode na frente de um canto da boca não vira o rosto', Math.abs(facing(28)) < 1, facing(28))
   ok('boca pouco inclinada segue valendo', Math.abs(facing(10) - 10) < 0.01, facing(10))
+}
+
+// ── Rosto gerado: pálpebra fechada só com pele ──
+{
+  /** Cor do que se vê de frente, com a piscada em `w`. */
+  const seenColor = (m: THREE.Mesh, x: number, y: number, w: number): Rgb | null => {
+    const g = m.geometry
+    const [at, tone, d] = [g.getAttribute('position'), g.getAttribute('color'), g.morphAttributes.position[m.morphTargetDictionary!.eyeBlinkLeft]]
+    const p = (v: number, c: number) => at.getComponent(v, c) + w * d.getComponent(v, c)
+    let [best, out]: [number, Rgb | null] = [-Infinity, null]
+    const ids = g.index!.array
+    for (let t = 0; t < ids.length; t += 3) {
+      const [a, b, e] = [ids[t], ids[t + 1], ids[t + 2]]
+      const den = (p(b, 1) - p(e, 1)) * (p(a, 0) - p(e, 0)) + (p(e, 0) - p(b, 0)) * (p(a, 1) - p(e, 1))
+      if (Math.abs(den) < 1e-12) continue
+      const u = ((p(b, 1) - p(e, 1)) * (x - p(e, 0)) + (p(e, 0) - p(b, 0)) * (y - p(e, 1))) / den
+      const s = ((p(e, 1) - p(a, 1)) * (x - p(e, 0)) + (p(a, 0) - p(e, 0)) * (y - p(e, 1))) / den
+      if (u < 0 || s < 0 || u + s > 1) continue
+      const z = u * p(a, 2) + s * p(b, 2) + (1 - u - s) * p(e, 2)
+      if (z > best) { best = z; out = [0, 1, 2].map((c) => u * tone.getComponent(a, c) + s * tone.getComponent(b, c) + (1 - u - s) * tone.getComponent(e, c)) as Rgb }
+    }
+    return out
+  }
+  const e = marks(false).eyeLeft
+  /** Olho pintado com a inclinação do contorno do olho esquerdo. */
+  const almond = (x: number, y: number) => eyeAt(2.3, 0.9, 0.42)(x, y - 0.07 + 0.25 * x)
+  /** Fração da pálpebra fechada que `odd` aponta. */
+  const stray = (m: THREE.Mesh, w: number, odd: (q: Rgb) => boolean) => {
+    let [bad, all] = [0, 0]
+    for (let x = -0.8; x <= 0.8; x += 0.1) for (let y = -0.3; y <= 0.9; y += 0.05) {
+      const q = seenColor(m, e[0] + x, e[1] + y, w)
+      if (q) { all++; if (odd(q)) bad++ }
+    }
+    return bad / all
+  }
+  const double = stray(rig(almond, true, 0, undefined, undefined, 0.1).mesh, 1, (q) => q[0] < 0.05)
+  ok('casca dupla: a folha de trás não aparece na pálpebra fechada', double < 0.01, double)
 }
 
 // ── Olho fechado com sorriso ──
