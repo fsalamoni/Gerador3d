@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { FaceLandmarks } from '../src/lib/face-frame'
-import { buildFaceRig, EYE_ANATOMY_NAME } from '../src/lib/face-rig'
+import { buildFaceRig, EYE_ANATOMY_NAME, withoutGlint, type FaceLook } from '../src/lib/face-rig'
 import { parseFaceTemplate, type V3 } from '../src/lib/face-template'
 import { findMouthGap } from '../src/lib/mouth-gap'
 import { goggleEye, ownIrises, paintedEye } from '../src/lib/painted-eye'
@@ -13,7 +13,7 @@ import { restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
 import { crooked, missesMouth } from '../src/lib/face-landmark-detect'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
-import { beastFace, behindBeak, mouthEnd, openBeak, paintedFace } from '../src/lib/painted-face'
+import { beastFace, behindBeak, mouthEnd, openBeak, paintedFace, underMoustache } from '../src/lib/painted-face'
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
 
 let failed = 0
@@ -58,6 +58,10 @@ const toon = paintedFace(drawing(true), S)
 ok('desenho: os dois olhos', !!toon && near(toon.eyes[0].look[0], 190, 4) && near(toon.eyes[1].look[0], 322, 4) && near(toon.eyes[0].look[1], -240, 4), toon?.eyes.map((e) => e.look))
 ok('desenho: a boca, de canto a canto', !!toon?.mouth && near(toon.mouth.left[0], 226, 5) && near(toon.mouth.right[0], 286, 5) && toon.mouth.upper[1] < toon.mouth.lower[1] && near(toon.mouth.lower[1], 334, 5), toon?.mouth)
 ok('par de olhos sem boca não inventa boca', paintedFace(drawing(false), S)?.mouth === null)
+// Macaco de desenho: boca vermelha em pé, e a gola larga embaixo dela.
+const oh = paintedFace((x, y) => { const c = drawing(false)(x, y); return !c ? c : ((x - 256 + (y - 318) * 0.3) / 13) ** 2 + ((y - 318) / 20) ** 2 < 1 ? [190, 30, 30] : Math.abs(x - 256) < 22 && Math.abs(y - 368) < 4 ? [170, 90, 70] : c }, S)?.mouth
+ok('boca em "o" vale mais que a gola', !!oh && near(oh.upper[1], 298, 5) && near(oh.lower[1], 338, 5), oh)
+ok('boca em "o": os dois cantos no mesmo nível', !!oh && near(oh.left[1], oh.right[1], 1), oh)
 const patched = (x: number, y: number): Rgb | null => { const c = drawing(true)(x, y); return c && x > 256 ? [c[0] * 0.6, c[1] * 0.9, c[2]] : c }
 ok('par com pele diferente em cada olho não é rosto', paintedFace(patched, S) === null)
 const bearded = (x: number, y: number): Rgb | null => {
@@ -89,6 +93,9 @@ ok('íris cortada pela beira da figura não quebra a medida', [0, 0.5, -0.5].eve
 // Lente vazada: a malha tem um furo dentro da íris (homem de chapéu e óculos parava a montagem inteira).
 const holed = (r: number) => (x: number, y: number): Rgb | null => (Math.hypot(x - 0.3, y + 0.5) < r ? null : eyeAt(4, 3.4, 1.1)(x, y))
 ok('furo na malha dentro da íris não quebra a medida', [0.15, 0.3, 0.5, 0.8].every((r) => [0, 0.4].every((x) => paintedEye(holed(r), [x, 0], 3) !== undefined)))
+// Furo pequeno no alto de uma íris em pé, preta em cima: a mesma leitura parava num palhaço.
+const pit = (v: number) => (x: number, y: number): Rgb | null => (Math.hypot(x, y - v) < 0.2 ? null : (x / 1) ** 2 + (y / 1.7) ** 2 < 1 ? [12, 12, 14] : eyeAt(4.4, 4.6, 0)(x, y))
+ok('furo no alto da íris não quebra a medida', [0.9, 1.1, 1.2, 1.3, 1.4].every((v) => paintedEye(pit(v), [0, 0], 3) !== undefined))
 ok('rosto liso não tem bico', openBeak((x, y) => (Math.hypot(x - 256, y - 256) > 200 ? -Infinity : 0), toon!.eyes) === null)
 ok('pele lisa não tem rosto', paintedFace((x, y) => (Math.hypot(x - 256, y - 256) > 200 ? null : SKIN), S) === null)
 
@@ -97,6 +104,19 @@ const smile = (rise: number) => (x: number, y: number): Rgb => (Math.abs(y - (30
 const ends = (rise: number) => mouthEnd(smile(rise), [296, 300], [216, 300], [1, 0], 120)
 ok('boca larga: o canto vai até o fim do sorriso', near(ends(0.6)[0], 335, 5) && near(ends(0.6)[1], 277, 5), ends(0.6))
 ok('linha reta ou que desce não puxa o canto', ends(0)[0] === 296 && ends(-0.6)[0] === 296, [ends(0), ends(-0.6)])
+
+// ── Bigode: a boca lida em cima dele desce até a fenda (medido nos dois pescadores; claridade / cor a cada 0,04) ──
+const lines = (l: number[], c: number[]) => (v: number): Rgb | null => { const i = Math.round((v + 0.16) / 0.04); return l[i] === undefined ? null : [l[i], c[i], 0] }
+const slits = [
+  underMoustache(lines([57, 55, 51, 53, 46, 36, 49, 5, 34, 57, 68, 64, 60, 57, 58], [5, 6, 6, 8, 8, 9, 8, 7, 32, 42, 38, 39, 42, 43, 37])),
+  underMoustache(lines([61, 54, 45, 39, 40, 44, 51, 56, 21, 16, 28, 38, 47, 48, 49], [2, 2, 3, 4, 4, 4, 4, 4, 4, 15, 25, 30, 33, 34, 33])),
+]
+ok('boca lida no bigode desce até a fenda', near(slits[0], 0.12, 0.03) && near(slits[1], 0.2, 0.03), slits)
+ok('dragão branco, macaco e homem de barba ficam como estão', [
+  lines([95, 97, 97, 97, 95, 94, 88, 84, 39, 87, 90, 89, 86, 81, 51], [4, 4, 4, 4, 5, 4, 4, 4, 3, 7, 6, 6, 7, 7, 35]),
+  lines([87, 83, 73, 34, 48, 86, 54, 36, 41, 46, 47, 46, 39, 32, 24], [25, 26, 36, 45, 30, 24, 37, 35, 34, 33, 31, 25, 26, 24, 21]),
+  lines([36, 71, 40, 34, 47, 77, 64, 30, 29, 42, 56, 63, 39, 32, 29], [20, 28, 41, 46, 41, 35, 36, 43, 36, 28, 24, 22, 17, 6, 2]),
+].every((r) => underMoustache(r) === 0))
 
 // ── Cor da íris ────────────────────────────────────────────────────────────
 const lids: EyeCorners[] = [[{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: -25 }, { x: 50, y: 25 }]]
@@ -122,6 +142,8 @@ ok('olho aberto ou pele sem cílio não conta como fechado', closedLash(lids[0],
 const lips = (upper: number, lower: number) => ({ eyeLeft: [-1, 2, 0], eyeRight: [1, 2, 0], upperLip: [0, upper, 0], lowerLip: [0, lower, 0] }) as unknown as FaceLandmarks
 ok('lábios lidos no queixo: vale a boca pintada', missesMouth(lips(-0.1, -0.5), lips(0.4, 0)))
 ok('lábios lidos dentro da boca, ou boca pintada fechada: vale a leitura', !missesMouth(lips(0.35, 0.05), lips(0.4, 0)) && !missesMouth(lips(-0.1, -0.5), lips(0.1, 0)))
+const strayed = { ...lips(0.1, 0), eyeLeft: [-0.3, 2.9, 0] } as unknown as FaceLandmarks
+ok('olho lido no cabelo (rosto torto): vale a pintura; boca pintada longe, sozinha, não', missesMouth(strayed, lips(0.1, 0)) && !missesMouth(lips(-1, -1.1), lips(0.1, 0)))
 
 // ── Material sem valor de metal; íris pintada não recebe a cor lida ─────────
 const mats = [{ pbrMetallicRoughness: { roughnessFactor: 0.9 } }, { pbrMetallicRoughness: { metallicFactor: 1 } }, { pbrMetallicRoughness: { metallicRoughnessTexture: { index: 0 } } }]
@@ -574,6 +596,42 @@ ok('boca larga: aberta mostra os dentes', gape.teeth > 0.08 * gape.inside, gape)
     long = Math.max(long, Math.abs(q.getY(a) - q.getY(b)))
   }
   ok('boca larga: nenhum dente fica partido entre as duas arcadas', long < 1, long)
+}
+
+// ── Reflexo branco pintado no olho de uma cor só ──
+{
+  const red: [number, number, number] = [110, 20, 16]
+  const eye = (x: number, y: number): [number, number, number] => (Math.hypot(x - 0.1, y - 0.2) < 0.08 ? [225, 215, 210] : [110 + 40 * y, 20, 16])
+  const clean = withoutGlint(eye, red, 1)
+  ok('reflexo pintado some e o degradê do olho fica', clean(0.1, 0.2)![1] < 30 && clean(0.1, -0.4)![0] === 94, clean(0.1, 0.2))
+  ok('olho de branco claro não muda', withoutGlint(eye, [230, 228, 225], 1) === eye)
+}
+
+// ── Dentes, língua e íris escolhidos pelo usuário ──
+{
+  const flat = () => new THREE.Mesh(apeGeo.clone(), new THREE.MeshStandardMaterial({ color: 0xc8a080 }))
+  const build = (pick?: FaceLook, eyes = false) => {
+    const m = flat()
+    buildFaceRig(m, apeMarks, tpl, { gain: 1, mouth: true, eyes, look: pick })
+    const parts = new Map<string, THREE.Mesh>()
+    m.traverse((o) => { const part = /MouthInterior_(\w+)|EyeAnatomy_\w+?_(\w+)/.exec(o.name); if (part) parts.set(part[1] ?? part[2], o as THREE.Mesh) })
+    return parts
+  }
+  const spread = (m: THREE.Mesh) => { const b = new THREE.Box3().setFromBufferAttribute(m.geometry.getAttribute('position') as THREE.BufferAttribute); return b.max.y - b.min.y }
+  const same = (a: THREE.Mesh, b: THREE.Mesh) => a.geometry.getAttribute('position').array.every((x, i) => x === b.geometry.getAttribute('position').array[i])
+  const plainRig = build()
+  const kinds = (['vampire', 'serrated', 'orc'] as const).map((kind) => build({ teeth: { kind } }).get('teeth')!)
+  ok('escolha igual à de fábrica não muda dente nenhum', same(plainRig.get('teeth')!, build({ teeth: { size: 'medium', kind: 'normal', shade: 0.5 }, tongue: true, iris: true }).get('teeth')!))
+  ok('cada tipo de dente tem forma própria, sem número quebrado', kinds.every((m) => !same(m, plainRig.get('teeth')!) && [...m.geometry.getAttribute('position').array].every(Number.isFinite)))
+  ok('presa de orc anda com a mandíbula até o último vértice', (() => { const g = kinds[2].geometry; const a = g.morphAttributes.position.find((q) => q.name === 'jawOpen')!; return a.count === g.getAttribute('position').count && Math.abs(a.getY(a.count - 1)) > 0.1 })())
+  const sizes = (['short', 'medium', 'long'] as const).map((size) => build({ teeth: { size } }).get('teeth')!)
+  ok('curto, médio e longo são diferentes', !same(sizes[0], sizes[1]) && !same(sizes[1], sizes[2]), sizes.map(spread))
+  ok('sem dentes e sem língua: as peças somem, o resto fica', (() => { const p = build({ teeth: { kind: 'none' }, tongue: false }); return !p.has('teeth') && !p.has('tongue') && p.has('gums') && p.has('inner') })())
+  ok('sem íris: só o globo', (() => { const p = build({ iris: false }, true); return p.has('globe') && !p.has('iris') && !p.has('pupil') && !p.has('painted') })())
+  const g = plainRig.get('tongue')!.geometry
+  const edges = new Map<string, number>()
+  for (let t = 0; t < g.index!.count; t++) { const [a, b] = [g.index!.getX(t), g.index!.getX(t % 3 === 2 ? t - 2 : t + 1)].sort((x, y) => x - y); edges.set(`${a},${b}`, (edges.get(`${a},${b}`) ?? 0) + 1) }
+  ok('língua lisa: só a raiz e a ponta têm beira aberta', [...edges].filter(([, n]) => n === 1).length === 48)
 }
 
 if (failed) process.exit(1)

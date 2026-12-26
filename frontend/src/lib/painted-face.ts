@@ -316,6 +316,12 @@ function paintedMouth(view: View, [a, b]: [PaintedEye, PaintedEye]): PaintedFace
     const [v, half] = [(top + low) / 2, Math.max((r[0] - l[0]) / 2, 0.2 * N)]
     return { left: at(u - half, v), right: at(u + half, v), upper: at(u, top - 1), lower: at(u, low + 1) }
   }
+  // Boca em pé: os pontos mais à esquerda e à direita caem em alturas quaisquer e entortavam a cabeça.
+  // Ficam nivelados, na largura de uma boca redonda (mais estreita, o interior dela vazava).
+  if (low - top > r[0] - l[0]) {
+    const [v, half] = [(top + low) / 2, (low - top) / 2]
+    return { left: at(u - half, v), right: at(u + half, v), upper: at(u, top - 1), lower: at(u, low + 1) }
+  }
   return { left: at(...l), right: at(...r), upper: at(u, top - 1), lower: at(u, low + 1) }
 
   /** A mancha solta mais larga e vermelha no meio do rosto, de `high` para baixo. */
@@ -341,13 +347,33 @@ function paintedMouth(view: View, [a, b]: [PaintedEye, PaintedEye]): PaintedFace
       const [u0, u1] = [Math.min(...us), Math.max(...us)]
       const wide = u1 - u0 + 1
       const v = vs.reduce((x, y) => x + y, 0) / vs.length
-      if (wide < (high > 0.3 ? 0.08 : 0.12) * N || Math.abs(u0 + u1) / 2 > 0.22 * N || v < high * N || wide < 0.8 * (Math.max(...vs) - Math.min(...vs) + 1)) continue
+      if (wide < (high > 0.3 ? 0.08 : 0.12) * N || Math.abs(u0 + u1) / 2 > 0.22 * N || v < high * N) continue
       const red = median(list.map((k) => tone[k]![1] - skin[k]![1]))
-      const score = wide * (1 + Math.max(0, red) / 15) * (1 - Math.abs(u0 + u1) / N)
+      // Mais alta que larga só a boca em "o", bem vermelha e cheia (macaco de desenho: 39 e 0,75).
+      const tall = Math.max(...vs) - Math.min(...vs) + 1
+      if (wide < (red > 30 && list.length > 0.6 * wide * tall ? 0.5 : 0.8) * tall) continue
+      // Boca de desenho fica entre 0,4 e 0,7 da distância entre os olhos; de 0,9 para baixo já é gola ou camisa.
+      const score = wide * (1 + Math.max(0, red) / 15) * (1 - Math.abs(u0 + u1) / N) * (v > 0.85 * N ? 0.5 : 1)
       if (!best || score > best.score) best = { list, score }
     }
     return best && best.list
   }
+}
+
+/**
+ * O detector de gente põe a boca em cima do bigode, e a fenda está logo abaixo dele. Quanto descer, em distâncias
+ * entre os olhos (0 = os lábios lidos já servem). `row(v)` é a cor (Lab) na altura v abaixo da linha lida.
+ * Só vale com as três coisas: pelo sem cor de pele na linha lida, uma linha bem escura e pele depois dela.
+ */
+export function underMoustache(row: (v: number) => Rgb | null): number {
+  const color = (q: Rgb) => Math.hypot(q[1], q[2])
+  const hair = [-0.16, -0.12, -0.08, -0.04, 0].map(row)
+  if (hair.some((q) => !q || color(q) > 12 || q[0] < 30)) return 0
+  const pale = hair.map((q) => q![0]).sort((a, b) => a - b)[2]
+  let slit = [0, 0.5 * pale]
+  for (let v = 0.04; v < 0.29; v += 0.02) { const q = row(v); if (q && q[0] < slit[1]) slit = [v, q[0]] }
+  const skin = [0.06, 0.1, 0.14].map((d) => row(slit[0] + d)).filter((q) => q && color(q) > 15).length
+  return slit[0] && skin > 1 ? slit[0] : 0
 }
 
 /**

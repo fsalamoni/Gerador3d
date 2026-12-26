@@ -339,7 +339,7 @@ export function paintedEye(at: (x: number, y: number) => Rgb | null, c: [number,
   const iris = mask((k) => {
     const [i, j] = [(k % N) - H - ci, Math.floor(k / N) - H - cj]
     // Para cima só o que é quase preto: a sombra da sobrancelha também destoa da pele.
-    return !!blob[k] && Math.hypot(i / 1.15, j / 1.7) < r0 && (j < 1.05 * r0 || (j < 1.4 * r0 && tone[k]![0] < 0.45 * skin[0]))
+    return !!blob[k] && Math.hypot(i / 1.15, j / 1.7) < r0 && (j < 1.05 * r0 || (j < 1.4 * r0 && !!tone[k] && tone[k]![0] < 0.45 * skin[0]))
   })
   let foot = N
   each((k, _i, j) => { if (iris[k]) foot = Math.min(foot, j) })

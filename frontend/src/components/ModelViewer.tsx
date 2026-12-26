@@ -3,7 +3,7 @@
  * placeholder when no URL is available (demo mode / pending jobs). Includes
  * orbit controls and gentle auto-rotation.
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -18,10 +18,18 @@ interface Props {
 
 export default function ModelViewer({ url, className = '', autoRotate = true }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
+  // O navegador só mantém 16 telas 3D abertas: com mais cartões na biblioteca, os primeiros ficavam brancos.
+  // Só desenha o que está à vista.
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    const watch = new IntersectionObserver((entries) => setVisible(entries[entries.length - 1].isIntersecting))
+    if (containerRef.current) watch.observe(containerRef.current)
+    return () => watch.disconnect()
+  }, [])
 
   useEffect(() => {
     const container = containerRef.current
-    if (!container) return
+    if (!container || !visible) return
 
     const width = container.clientWidth
     const height = container.clientHeight
@@ -127,6 +135,7 @@ export default function ModelViewer({ url, className = '', autoRotate = true }: 
       resizeObserver.disconnect()
       controls.dispose()
       renderer.dispose()
+      renderer.forceContextLoss()
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement)
       }
@@ -139,7 +148,7 @@ export default function ModelViewer({ url, className = '', autoRotate = true }: 
         }
       })
     }
-  }, [url, autoRotate])
+  }, [url, autoRotate, visible])
 
   return <div ref={containerRef} className={`h-full w-full ${className}`} />
 }

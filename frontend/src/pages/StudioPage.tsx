@@ -374,6 +374,15 @@ export default function StudioPage() {
                   />
                 </label>
               ))}
+              <label className="block text-xs text-slate-300">
+                Língua ao abrir bem a boca <span className="text-slate-500">{Math.round((live.tongue ?? 0) * 100)}%</span>
+                <input
+                  type="range" min={0} max={1} step={0.05} value={live.tongue ?? 0} className="w-full"
+                  onChange={(e) => tune({ ...live, tongue: Number(e.target.value) })}
+                  onPointerUp={() => tune(live, true)}
+                  onKeyUp={() => tune(live, true)}
+                />
+              </label>
               <label className="mt-1 flex items-center gap-2 text-xs text-slate-300">
                 Cor do brilho
                 <input

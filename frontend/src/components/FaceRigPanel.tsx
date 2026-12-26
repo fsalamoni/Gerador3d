@@ -16,7 +16,7 @@ import { ScanFace, RotateCcw, Sparkles, Check, X, Download, Save, Wand2, Pencil 
 import type { AvatarCanvasHandle } from './AvatarCanvas'
 import type { FaceLandmarks, LandmarkKey } from '../lib/face-frame'
 import { movePoints } from '../lib/face-landmark-detect'
-import { DEFAULT_RECIPE, loadRecipe, saveRecipe, type AvatarRecipe } from '../lib/avatar-recipe'
+import { DEFAULT_RECIPE, loadRecipe, saveRecipe, type AvatarLook, type AvatarRecipe } from '../lib/avatar-recipe'
 import { CREATURE_PRESETS } from '../lib/creature-presets'
 import { upload3DModel } from '../lib/upload-service'
 import CopilotPhotoButton from './CopilotPhotoButton'
@@ -105,6 +105,7 @@ export default function FaceRigPanel({
   const [mat, setMat] = useState<{ color: string; metalness: number; roughness: number } | null>(null)
   const [hairColor, setHairColor] = useState('#2a1a12')
   const [irisColor, setIrisColor] = useState('#5b3a1e')
+  const [look, setLook] = useState<AvatarLook>({})
 
   // O que está de fato aplicado ao avatar na tela (e, portanto, salvo).
   const recipeRef = useRef<AvatarRecipe>(DEFAULT_RECIPE)
@@ -141,6 +142,7 @@ export default function FaceRigPanel({
       setPresetId(r.presetId)
       if (r.hairColor) setHairColor(r.hairColor)
       if (r.irisColor) setIrisColor(r.irisColor)
+      if (r.look) setLook(r.look)
       if (!r.landmarks) return
       showLandmarks(r.landmarks)
       setBuilt(true)
@@ -635,6 +637,82 @@ export default function FaceRigPanel({
         </div>
       )}
 
+      {built && recipeRef.current.landmarks && (
+        <div className="mt-2 rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-2">
+          <p className="text-[11px] font-medium text-slate-300">Dentes, língua e íris</p>
+          <div className="mt-1.5 grid grid-cols-2 gap-2 text-[11px] text-slate-300">
+            <label>
+              Tipo de dente
+              <select
+                value={look.teeth?.kind ?? ''}
+                onChange={(e) => setLook({ ...look, teeth: { ...look.teeth, kind: (e.target.value || undefined) as NonNullable<AvatarLook['teeth']>['kind'] } })}
+                className="mt-0.5 w-full rounded-md border border-white/10 bg-slate-800/60 px-1.5 py-1 text-xs text-slate-100"
+              >
+                <option value="">Do personagem</option>
+                <option value="normal">Normal</option>
+                <option value="vampire">Vampiro</option>
+                <option value="serrated">Serrilhado</option>
+                <option value="orc">Orc</option>
+                <option value="none">Sem dentes</option>
+              </select>
+            </label>
+            <label>
+              Tamanho
+              <select
+                value={look.teeth?.size ?? 'medium'}
+                onChange={(e) => setLook({ ...look, teeth: { ...look.teeth, size: e.target.value as NonNullable<AvatarLook['teeth']>['size'] } })}
+                className="mt-0.5 w-full rounded-md border border-white/10 bg-slate-800/60 px-1.5 py-1 text-xs text-slate-100"
+              >
+                <option value="short">Curto</option>
+                <option value="medium">Médio</option>
+                <option value="long">Longo</option>
+              </select>
+            </label>
+            <label className="flex items-center justify-between gap-2">
+              <span>Cor dos dentes</span>
+              <span className="flex items-center gap-1">
+                {look.teeth?.color && (
+                  <button type="button" onClick={() => setLook({ ...look, teeth: { ...look.teeth, color: undefined } })} className="text-slate-500 hover:text-white">
+                    original
+                  </button>
+                )}
+                <input
+                  type="color" value={look.teeth?.color ?? '#f3eee4'}
+                  onChange={(e) => setLook({ ...look, teeth: { ...look.teeth, color: e.target.value } })}
+                  className="h-6 w-10 cursor-pointer rounded border border-white/10 bg-transparent"
+                />
+              </span>
+            </label>
+            <label>
+              Sombra dos dentes
+              <input
+                type="range" min={0} max={1} step={0.05} value={look.teeth?.shade ?? 0.5}
+                onChange={(e) => setLook({ ...look, teeth: { ...look.teeth, shade: Number(e.target.value) } })}
+                className="w-full accent-brand-500"
+              />
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={look.tongue !== false} onChange={(e) => setLook({ ...look, tongue: e.target.checked ? undefined : false })} />
+              Língua
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={look.iris !== false} onChange={(e) => setLook({ ...look, iris: e.target.checked ? undefined : false })} />
+              Íris e pupila
+            </label>
+          </div>
+          <button
+            type="button" disabled={busy !== ''}
+            onClick={() => { setError(null); applyAndSave({ look }).catch((e) => setError(e instanceof Error ? e.message : 'Falha ao remontar.')) }}
+            className="mt-2 w-full rounded-lg border border-brand-500/40 bg-brand-600/15 px-3 py-1.5 text-xs font-semibold text-slate-100 transition hover:bg-brand-600/25 disabled:opacity-50"
+          >
+            Aplicar e remontar o rosto
+          </button>
+          <p className="mt-1 text-[10px] text-slate-500">
+            Fica salvo com o personagem e vale no OBS. Olho esculpido de focinho não perde a íris.
+          </p>
+        </div>
+      )}
+
       {built && (
         <div className="mt-4 border-t border-white/10 pt-3">
           <p className="rounded-lg bg-emerald-500/10 px-2.5 py-2 text-xs text-emerald-300">
@@ -668,7 +746,7 @@ export default function FaceRigPanel({
             <TestBtn label='"Ô" (oh)' onDown={() => preview('mouthFunnel', 1)} onUp={() => preview('mouthFunnel', 0)} />
             <TestBtn label="Sobrancelha" onDown={() => { preview('browInnerUp', 1); preview('browOuterUpLeft', 1); preview('browOuterUpRight', 1) }} onUp={() => { preview('browInnerUp', 0); preview('browOuterUpLeft', 0); preview('browOuterUpRight', 0) }} />
             <TestBtn label="Queixo p/ lado" onDown={() => preview('jawLeft', 1)} onUp={() => preview('jawLeft', 0)} />
-            <TestBtn label="Língua" onDown={() => preview('tongueOut', 1)} onUp={() => preview('tongueOut', 0)} />
+            <TestBtn label="Língua" onDown={() => { preview('jawOpen', 0.6); preview('tongueOut', 1) }} onUp={() => { preview('jawOpen', 0); preview('tongueOut', 0) }} />
           </div>
 
           <VoiceLipSync avatar={avatar} />

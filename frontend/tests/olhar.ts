@@ -58,10 +58,10 @@ for (const c of [true, false]) {
 ok('personagem sem a forma de olhar para baixo também fecha todo', closes(0.726, 0.859, ['eyeBlinkLeft']) > 0.94)
 
 // Alcance escolhido pelo usuário (receita, `live`): a piscada fecha mais cedo e a boca abre mais.
-function driven(shapes: Record<string, number>, reach: { blink: number; jaw: number }, name: string): number {
+function driven(shapes: Record<string, number>, reach: { blink: number; jaw: number; tongue?: number }, name: string): number {
   const mesh = new THREE.Mesh()
-  mesh.morphTargetDictionary = { eyeBlinkLeft: 0, eyeLookDownLeft: 1, jawOpen: 2, mouthSmileLeft: 3 }
-  mesh.morphTargetInfluences = [0, 0, 0, 0]
+  mesh.morphTargetDictionary = { eyeBlinkLeft: 0, eyeLookDownLeft: 1, jawOpen: 2, mouthSmileLeft: 3, tongueOut: 4 }
+  mesh.morphTargetInfluences = [0, 0, 0, 0, 0]
   for (let t = 0; t < 40; t++) applyFaceToGlbMorphs(mesh, { blendshapes: shapes, matrix: null }, 0.5, reach)
   return mesh.morphTargetInfluences[mesh.morphTargetDictionary[name]]
 }
@@ -78,4 +78,9 @@ ok('boca toda aberta com alcance 2 para em 1,3', Math.abs(driven({ ...up, jawOpe
 ok('piscada a 0,9 fecha tudo', driven({ ...up, eyeBlinkLeft: 0.1 + 0.56 * 0.9 * 0.95, eyeLookDownLeft: 0 }, { blink: 1, jaw: 1 }, 'eyeBlinkLeft') > 0.999)
 ok('alcance menor que 1 abre menos', Math.abs(driven({ ...up, jawOpen: 1 }, { blink: 1, jaw: 0.5 }, 'jawOpen') - 0.5) < 1e-3)
 ok('o alcance não mexe nas outras formas', Math.abs(driven(up, { blink: 2, jaw: 2 }, 'mouthSmileLeft') - 0.5) < 1e-3)
+// A câmera não lê a língua: ela sai com a boca bem aberta, o quanto o usuário escolheu.
+ok('língua: sem a escolha, fica como está', driven({ ...up, jawOpen: 1 }, { blink: 1, jaw: 1 }, 'tongueOut') === 0)
+ok('língua: sai inteira com a boca toda aberta', driven({ ...up, jawOpen: 1 }, { blink: 1, jaw: 1, tongue: 1 }, 'tongueOut') > 0.99)
+ok('língua: fica dentro na fala', driven({ ...up, jawOpen: 0.4 }, { blink: 1, jaw: 1, tongue: 1 }, 'tongueOut') === 0)
+ok('língua: a escolha a meio leva a meio', Math.abs(driven({ ...up, jawOpen: 1 }, { blink: 1, jaw: 1, tongue: 0.5 }, 'tongueOut') - 0.5) < 1e-3)
 process.exit(failed ? 1 : 0)
