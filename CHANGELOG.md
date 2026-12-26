@@ -2,6 +2,26 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.50 — 2026-12-26 (dentes, boca aberta e moldura do olho no riso)
+
+Os defeitos de montagem do teste do dono com a câmera, reproduzidos no personagem dele pelo caminho do Estúdio:
+
+- Dentes gigantes e caco de dente atravessando o lábio: `mouthPress`, `mouthRoll` e `mouthShrug` puxam o lábio
+  para trás e a arcada ficava parada. Agora cada expressão da boca leva a arcada para trás o quanto o lábio
+  dela recua, sozinha ou somada ao sorriso (`face-rig.ts`).
+- Boca aberta em V: o lábio de baixo da referência desce em reta do canto ao meio; agora desce em arco, com o
+  forro junto (`roundMouth`).
+- Buraco preto acima da íris com o olho semicerrado: a moldura preta pintada em volta do olho ficava na
+  pálpebra e descia com ela. Ela passa a contar como olho quando dá boa parte da volta.
+- Um olho mais aberto que o outro no riso: a câmera lê os lados diferentes sem que o rosto esteja. Diferença
+  de até 0,15 vira a média dos dois; de 0,35 em diante (piscadela) cada olho segue o seu (`eyesTogether`).
+
+Os rasgos vermelhos na testa do mesmo teste não são defeito de malha: são os olhos do rig cortados na altura
+da sobrancelha, porque os pontos dos olhos daquele personagem foram salvos acima do lugar. Não muda nesta versão.
+
+Custo: a montagem do rosto ficou de 10 a 20% mais longa na cabeça de teste (8,2 a 10,8 s antes, 10,2 a 11,9 s
+depois, medida com o PC ocupado).
+
 ## 0.7.49 — 2026-12-26 (risada na câmera: olhos e boca)
 
 Medido nas quatro fotos do dono na câmera (recortes pequenos, uma pessoa só):
