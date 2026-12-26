@@ -70,6 +70,10 @@ const snow = (x: number, y: number): Rgb => {
 const white = paleSkin(snow, [0, 0], 200)
 const wide = white && buttonEye(snow, [6, -5], 200, false, white)
 ok('olho grande em pele branca é medido inteiro', !!wide && near(wide.width, 97, 9) && near(wide.height, 97, 9) && Math.hypot(...wide.center) < 5, wide && [wide.width, wide.height, wide.center])
+// O mesmo com rubor na bochecha e o canto escuro da boca logo abaixo: a pálpebra ia até eles e passava da cabeça.
+const rosy = (x: number, y: number): Rgb => (Math.hypot(x + 85, y + 70) < 55 ? [214, 128, 134] : Math.hypot(x - 15, y + 72) < 7 ? [60, 50, 50] : snow(x, y))
+const alone = buttonEye(rosy, [6, -5], 200, false, paleSkin(rosy, [0, 0], 200)!)
+ok('rubor e canto da boca não entram no olho grande em pele branca', !!alone && near(alone.width, 97, 9) && near(alone.height, 97, 9) && Math.hypot(...alone.center) < 5, alone && [alone.width, alone.height, alone.center])
 ok('pele com cor não passa por branca', paleSkin(button(false), [0, 0], 200) === null)
 
 // ── Rosto pintado inteiro, visto de frente (desenho que o detector humano não reconhece) ──
@@ -594,6 +598,29 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   }
 }
 
+// Bigode que pende sobre o lábio de baixo: a pele atrás dele fica, senão o interior aparece com a boca fechada.
+{
+  const lipY = ref(62)[1]
+  const beard = ([x, y, z]: V3): V3 => {
+    const wide = Math.min(1, Math.max(0, (heart[0] - 1.2 - x) / 0.5)) * Math.min(1, Math.max(0, (x - heart[0] + 4) / 0.5))
+    const t = Math.min(1, Math.max(0, (y - lipY - 0.3) / 0.3)) * Math.min(1, Math.max(0, (lipY + 3 - y) / 2)) * wide
+    return [x, y - 3 * t * Math.max(0, 1 - (y - lipY - 0.3) / 2), z + 1.6 * t]
+  }
+  const { mesh, parts } = rig(eyeAt(3, 1.2, 0.58), true, 0, undefined, beard)
+  const all = [mesh, ...parts]
+  for (const m of all) (m.material as THREE.Material).side = THREE.DoubleSide
+  const ray = new THREE.Raycaster()
+  let [leaks, seen] = [0, 0]
+  for (let x = -2; x <= 0; x += 0.05) for (let y = lipY - 2; y < lipY; y += 0.05) {
+    ray.set(new THREE.Vector3(heart[0] + x, y, 40), new THREE.Vector3(0, 0, -1))
+    const hit = ray.intersectObjects(all, false)[0]
+    if (!hit) continue
+    seen++
+    if (hit.object !== mesh) leaks++
+  }
+  ok('bigode sobre o lábio: de frente, a boca fechada não aparece por baixo dele', seen > 1000 && leaks < 0.02 * seen, `${leaks}/${seen}`)
+}
+
 // Boca de desenho sem vinco: o corte sai na linha pintada, não na marca do detector (0,8 acima dela).
 {
   const drawn = ref(62)[1] - 0.8
@@ -646,6 +673,27 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   ok('ave: em repouso o bico de baixo encosta no de cima', near(shut, 0.18, 0.05), shut)
   ok('ave: o bico de baixo abre e o peito fica', bill > 0.3 && chest < 0.1 * bill, { bill, chest })
   ok('ave: a garganta quase não anda', throat < 0.1 * bill, { bill, throat })
+}
+
+// ── Focinho de boca fechada com a cabeça sentada no peito: o queixo desce e o peito fica ──
+{
+  const side: [number, number][] = [[-2, 1.2], [0, 1], [1.2, 0.2], [1.2, -0.15], [0.4, -0.35], [0.8, -0.5], [1, -2.5], [-2, -2.5]]
+  const dense = side.flatMap(([z, y], i) => {
+    const [z2, y2] = side[(i + 1) % side.length]
+    const n = Math.ceil(Math.hypot(z2 - z, y2 - y) / 0.06)
+    return Array.from({ length: n }, (_, k) => new THREE.Vector2(z + ((z2 - z) * k) / n, y + ((y2 - y) * k) / n))
+  })
+  const geo = new THREE.ExtrudeGeometry(new THREE.Shape(dense), { depth: 1, steps: 16, bevelEnabled: false }).translate(0, 0, -0.5).rotateY(-Math.PI / 2)
+  const lm = { eyeLeft: [-0.5, 0.8, 0], eyeRight: [0.5, 0.8, 0], mouthLeft: [-0.5, 0, 0], mouthRight: [0.5, 0, 0], upperLip: [0, 0.02, 1.2], lowerLip: [0, -0.02, 1.2] } as FaceLandmarks
+  const { geometry } = buildMuzzleRig(geo, muzzleFrame(lm)!, { gain: 1, mouth: true, eyes: false }, [lm.eyeLeft as V3, lm.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
+  const [q, d] = [geometry.getAttribute('position'), geometry.morphAttributes.position.find((a) => a.name === 'jawOpen')!]
+  let [chin, chest] = [0, 0]
+  for (let v = 0; v < q.count; v++) {
+    const go = Math.hypot(d.getX(v), d.getY(v), d.getZ(v))
+    if (q.getZ(v) > 1.1 && near(q.getY(v), -0.13, 0.05)) chin = Math.max(chin, go)
+    if (q.getZ(v) > 0.7 && q.getY(v) < -0.45 && Math.abs(q.getX(v)) < 0.3) chest = Math.max(chest, go)
+  }
+  ok('focinho sobre o peito: o queixo desce e o peito fica', chin > 0.3 && chest < 0.25 * chin, { chin, chest })
 }
 
 // ── Focinho com olhos: sem buraco no fundo da garganta, e a marca na borda do olho ainda acha o globo ──

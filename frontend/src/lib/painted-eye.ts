@@ -181,12 +181,13 @@ export function buttonEye(at: (x: number, y: number) => Rgb | null, c: [number, 
   const tone = (x: number, y: number) => { const q = at(x, y); return q && lab(q) }
   const core = tone(...c)
   if (!core || (!pale && core[0] > 35)) return null
-  const part = (q: Rgb) => (pale ? gapOf(q, pale) > 20 : q[0] < core[0] + 25)
+  // Em pele branca, claro e avermelhado é o rubor da bochecha, não o olho.
+  const part = (q: Rgb) => (pale ? gapOf(q, pale) > 20 && !(q[0] > pale[0] - 40 && q[1] > pale[1] + 6) : q[0] < core[0] + 25)
   const rays = Array.from({ length: 48 }, (_, k) => [Math.cos((k * Math.PI) / 24), Math.sin((k * Math.PI) / 24)])
   /** Até onde vai o escuro em cada raio; `skip` = quanto de brilho pintado se pode saltar. O brilho que ainda corta uns poucos raios some na mediana dos vizinhos. */
-  const reach = (from: [number, number], skip: number) => rays.map(([x, y]) => {
+  const reach = (from: [number, number], skip: number, size = Infinity) => rays.map(([x, y]) => {
     let last = 0
-    for (let r = 0; r < 0.4 * apart && r - last <= skip + step; r += step) { const q = tone(from[0] + r * x, from[1] + r * y); if (q && part(q)) last = r }
+    for (let r = 0; r < 0.4 * apart && r - last <= (last > 0.7 * size ? 0.3 * size : skip) + step; r += step) { const q = tone(from[0] + r * x, from[1] + r * y); if (q && part(q)) last = r }
     return last
   }).map((_, i, all) => median(Array.from({ length: 15 }, (_, k) => all[(i + k + 41) % 48])))
   let look = c
@@ -197,7 +198,9 @@ export function buttonEye(at: (x: number, y: number) => Rgb | null, c: [number, 
     skip = leap * median(r)
     look = [0, 1].map((k) => look[k] + (2 * rays.reduce((s, q, i) => s + q[k] * r[i], 0)) / rays.length) as [number, number]
   }
-  const edge = reach(look, leap * median(reach(look, pale ? 0.15 * apart : 0)))
+  const size = median(reach(look, pale ? 0.15 * apart : 0))
+  // Já perto da beira, o salto é curto: passava por cima da pele e chegava à narina e ao canto da boca.
+  const edge = reach(look, leap * size, pale ? size : Infinity)
   const R = median(edge)
   if (R < 0.09 * apart || Math.min(...edge) < 0.55 * R || Math.max(...edge) > 1.6 * R) return null
   if (lens && (R < 0.1 * apart || Math.max(...edge) > 1.4 * Math.min(...edge))) return null
