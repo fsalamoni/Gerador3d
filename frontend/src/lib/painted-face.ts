@@ -16,16 +16,27 @@ export type View = (x: number, y: number) => Rgb | null
 /** Cada beirada vota no centro do disco escuro de raio R a que pertenceria: íris somam muitos votos. [x, y, votos]. */
 function darkDiscs(light: Float32Array, S: number, R: number, edge: number, q: number, most: number, least: number): [number, number, number][] {
   const votes = new Float32Array(S * S)
+  const count = new Int32Array(S * S)
   for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
     const i = y * S + x
     const [gx, gy] = [light[i + 1] - light[i - 1], light[i + S] - light[i - S]]
     const steep = Math.hypot(gx, gy)
     if (!(steep > edge)) continue
     const [cx, cy] = [Math.round(x - (gx / steep) * R), Math.round(y - (gy / steep) * R)]
-    if (cx > 1 && cy > 1 && cx < S - 2 && cy < S - 2) votes[cy * S + cx] += 1 / R
+    if (cx > 1 && cy > 1 && cx < S - 2 && cy < S - 2) { votes[cy * S + cx] += 1 / R; count[cy * S + cx]++ }
+  }
+  // Soma do quadrado de lado 2q + 1 em volta de cada ponto. A tabela acumulada diz antes quem não chega ao mínimo:
+  // era quase tudo, e somar isso à toa levava a maior parte do tempo da busca.
+  const W = S + 1
+  const table = new Int32Array(W * W)
+  for (let y = 0; y < S; y++) for (let x = 0, line = 0; x < S; x++) {
+    line += count[y * S + x]
+    table[(y + 1) * W + x + 1] = table[y * W + x + 1] + line
   }
   const sum = new Float32Array(S * S)
   for (let y = q; y < S - q; y++) for (let x = q; x < S - q; x++) {
+    const [up, low] = [(y - q) * W + x, (y + q + 1) * W + x]
+    if (table[low + q + 1] - table[low - q] - table[up + q + 1] + table[up - q] < least * R - 1) continue
     for (let b = -q; b <= q; b++) for (let a = -q; a <= q; a++) sum[y * S + x] += votes[(y + b) * S + x + a]
   }
   const out: [number, number, number][] = []
@@ -314,7 +325,9 @@ function paintedMouth(view: View, [a, b]: [PaintedEye, PaintedEye], depth?: (x: 
   // Boca embaixo de bigode se emenda na sombra dele: sem achar no corte comum, só o que é bem escuro.
   const common = tone.map((t, k) => !!skin[k] && gapOf(t!, skin[k]!) > 14 && (t![0] < skin[k]![0] - 8 || t![1] > skin[k]![1] + 10))
   // A janela larga fica por último: nela entram a sombra do pescoço e a orelha.
-  const plain = widestMark(common, 0.25, 0.8)
+  // Mas se só sobrou mancha na altura do peito, a boca pode ser larga e ter encostado na borda: aí vale olhar nela.
+  const near = widestMark(common, 0.25, 0.8)
+  const plain = near && Math.min(...near) / W + V0 > 0.9 * N ? widestMark(common, 0.25, 1) : near
   const hidden = plain ? null : widestMark(tone.map((t, k) => !!skin[k] && t![0] < skin[k]![0] - 60), 0.5, 0.8)
   // Risquinho fino e claro, a boca fechada de muito desenho: só abaixo do nariz e se nada mais serviu.
   const faint = () => widestMark(tone.map((t, k) => !!skin[k] && t![0] < skin[k]![0] - 5), 0.5, 0.8)

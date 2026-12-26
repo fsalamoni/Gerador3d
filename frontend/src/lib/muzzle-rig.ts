@@ -16,6 +16,7 @@ import { EditMesh } from './face-mesh-cut'
 import type { FaceLandmarks, V3 } from './face-frame'
 import type { FaceLook, MouthOptions } from './face-rig'
 import { findMouthGap } from './mouth-gap'
+import { lab } from './painted-eye'
 
 export interface Muzzle {
   origin: THREE.Vector3
@@ -317,7 +318,9 @@ export function buildMuzzleRig(
   }
 
   // ── Olhos: o globo já está esculpido; acha-se a esfera dele e a abertura das pálpebras ──
-  interface Eye { name: 'Left' | 'Right'; c: V3; R: number; n: V3; a: V3; b: V3; top: number; bottom: number; az: [number, number] }
+  interface Eye { name: 'Left' | 'Right'; c: V3; R: number; n: V3; a: V3; b: V3; top: number; bottom: number; az: [number, number]; paint?: Paint }
+  /** Olho pintado que sai da esfera: contorno da pintura e altura da pele, em ângulos vistos do centro do globo. */
+  interface Paint { c: V3; R: number; n: V3; a: V3; b: V3; color: THREE.Color; az: [number, number]; edge: (az: number) => [number, number]; skin: (az: number, el: number) => number }
   const eyes: Eye[] = []
   const around: number[] = []
   const eyeSpan = Math.hypot(...eyePoints[0].map((q, k) => q - eyePoints[1][k])) / W
@@ -421,10 +424,152 @@ export function buildMuzzleRig(
     }
     return { name, c, R, n: nn, a, b, top, bottom, az: [at(azs, 0.03), at(azs, 0.97)] }
   }
+  /**
+   * Olho pintado numa pele que não é esfera (águia): a casca redonda afundava na pele e deixava um canto do olho
+   * aberto. Aqui a abertura é a própria pintura. Só vale se a casca redonda deixaria pintura à mostra.
+   */
+  const paintOf = (ball: Eye): Paint | undefined => {
+    const [STEP, HALF] = [0.05, 26]
+    const SIDE = 2 * HALF + 1
+    const uv = source.getAttribute('uv')
+    const tint = source.getAttribute('color')
+    const texel = uv ? readTexels(material as THREE.MeshStandardMaterial, 1024) : null
+    if (!texel && !tint) return undefined
+    const own = (material as THREE.MeshStandardMaterial).color ?? new THREE.Color(1, 1, 1)
+    const toLab = (q: THREE.Color): V3 => { const h = q.clone().convertLinearToSRGB(); return lab([h.r * 255, h.g * 255, h.b * 255]) }
+    const colorAt = (ids: number[], w: number[]): THREE.Color | null => {
+      if (ids.some((i) => i >= source.getAttribute('position').count)) return null
+      const mix = (f: (i: number) => number) => ids.reduce((sum, i, k) => sum + f(i) * w[k], 0)
+      const q = texel
+        ? new THREE.Color().setRGB(...texel(mix((i) => uv.getX(i)), mix((i) => uv.getY(i))).map((t) => t / 255) as V3, THREE.SRGBColorSpace)
+        : new THREE.Color(mix((i) => tint.getX(i)), mix((i) => tint.getY(i)), mix((i) => tint.getZ(i)))
+      return q.multiply(own)
+    }
+    const looked = (eye: Pick<Eye, 'c' | 'R' | 'n' | 'a' | 'b'>, near: number) => {
+      // A pele mais de fora em cada direção, e a cor dela ali.
+      const far = new Float32Array(SIDE * SIDE)
+      const tone: (V3 | null)[] = Array(SIDE * SIDE).fill(null)
+      const hue: (THREE.Color | null)[] = []
+      const slope: V3[] = []
+      const reach = 1.8 * eye.R
+      const ray = new THREE.Ray(new THREE.Vector3(...eye.c))
+      const hit = new THREE.Vector3()
+      const dirs = Array.from({ length: SIDE * SIDE }, (_, k) => {
+        const [az, el] = [((k % SIDE) - HALF) * STEP, (Math.floor(k / SIDE) - HALF) * STEP]
+        return new THREE.Vector3(...[0, 1, 2].map((x) => Math.cos(el) * (Math.cos(az) * eye.n[x] + Math.sin(az) * eye.a[x]) + Math.sin(el) * eye.b[x]) as V3)
+      })
+      for (let t = 0; t < edit.tri.length; t += 3) {
+        const ids = [edit.tri[t], edit.tri[t + 1], edit.tri[t + 2]]
+        const tri = new THREE.Triangle(...ids.map((i) => new THREE.Vector3(P[i * 3], P[i * 3 + 1], P[i * 3 + 2])) as [THREE.Vector3, THREE.Vector3, THREE.Vector3])
+        if ([tri.a, tri.b, tri.c].every((q) => q.distanceTo(ray.origin) > reach)) continue
+        const flat = tri.getNormal(new THREE.Vector3())
+        const middle = tri.getMidpoint(new THREE.Vector3())
+        const wide = Math.max(...[tri.a, tri.b, tri.c].map((q) => q.distanceTo(middle)))
+        middle.sub(ray.origin)
+        for (let k = 0; k < dirs.length; k++) {
+          const ahead = middle.dot(dirs[k])
+          if (ahead < 0 || middle.lengthSq() - ahead * ahead > wide * wide) continue
+          ray.direction.copy(dirs[k])
+          if (!ray.intersectTriangle(tri.a, tri.b, tri.c, false, hit)) continue
+          const len = hit.distanceTo(ray.origin)
+          if (len > reach || len <= far[k]) continue
+          far[k] = len
+          slope[k] = flat.clone().multiplyScalar(Math.sign(flat.dot(dirs[k]))).toArray()
+          hue[k] = colorAt(ids, tri.getBarycoord(hit, new THREE.Vector3())!.toArray())
+          tone[k] = hue[k] && toLab(hue[k]!)
+        }
+      }
+      const gapOf = (x: V3, y: V3) => Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2])
+      // Cor do olho: a do meio dele. É olho o que é quase dessa cor; o brilho no meio não conta, só o contorno.
+      const heart = tone.filter((q, k) => q && Math.hypot((k % SIDE) - HALF, Math.floor(k / SIDE) - HALF) < near / STEP) as V3[]
+      if (heart.length < 9) return undefined
+      const eyeTone = [0, 1, 2].map((k) => heart.map((q) => q[k]).sort((x, y) => x - y)[heart.length >> 1]) as V3
+      const dark = tone.map((q) => !!q && gapOf(q, eyeTone) < 30)
+      // Uma casca a menos solta o olho da sombra da sobrancelha; depois ela volta.
+      const round = (k: number) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((x) => k + y * SIDE + x))
+      const core = dark.map((q, k) => q && round(k).every((i) => dark[i]))
+      const start = core.map((q, k) => [q ? Math.hypot((k % SIDE) - HALF, Math.floor(k / SIDE) - HALF) : Infinity, k]).reduce((x, y) => (y[0] < x[0] ? y : x))
+      if (start[0] > 8) return undefined
+      const region = new Set([start[1]])
+      for (const k of region) for (const i of [k - 1, k + 1, k - SIDE, k + SIDE]) if (core[i]) region.add(i)
+      const whole = new Set([...region].flatMap(round))
+      return { whole, far, tone, hue, slope, dirs, round }
+    }
+    // O globo estimado pode ser pequeno ou estar de lado: olha-se de novo, já de frente para a pintura.
+    let eye: Pick<Eye, 'c' | 'R' | 'n' | 'a' | 'b'> = ball
+    let view = looked(eye, 0.5 * Math.min(ball.top - ball.bottom, ball.az[1] - ball.az[0]))
+    for (let pass = 0; pass < 3 && view; pass++) {
+      const spots = [...view.whole].filter((k) => view!.far[k]).map((k) => new THREE.Vector3(...eye.c).addScaledVector(view!.dirs[k], view!.far[k]))
+      const heart = new THREE.Box3().setFromPoints(spots).getCenter(new THREE.Vector3())
+      const ahead = new THREE.Vector3()
+      for (const k of view.whole) if (view.slope[k]) ahead.add(new THREE.Vector3(...view.slope[k]))
+      ahead.normalize()
+      if (Math.hypot(ahead.x, ahead.z) < 0.1) return undefined
+      // Raio folgado: assim a pintura cabe em uns 45° para cada lado.
+      const R = 1.5 * Math.max(...spots.map((q) => q.clone().sub(heart).projectOnPlane(ahead).length()))
+      const a = new THREE.Vector3(ahead.z, 0, -ahead.x).normalize()
+      // A pele no meio da pintura fica a um raio do centro.
+      const lift = Math.max(...spots.map((q) => q.clone().sub(heart).dot(ahead)))
+      eye = { c: heart.addScaledVector(ahead, lift - R).toArray(), R, n: ahead.toArray(), a: a.toArray(), b: new THREE.Vector3().crossVectors(ahead, a).toArray() }
+      view = looked(eye, 0.3)
+    }
+    if (!view) return undefined
+    const { whole, far, tone, hue, dirs, round } = view
+    const cols = [...whole].map((k) => k % SIDE)
+    const rows = [...whole].map((k) => Math.floor(k / SIDE))
+    const [x0, x1] = [Math.min(...cols), Math.max(...cols)]
+    if (x0 < 3 || x1 > SIDE - 4 || Math.min(...rows) < 3 || Math.max(...rows) > SIDE - 4) return undefined // vazou: não é só o olho
+    // Quanto da pintura a casca redonda deixaria à mostra.
+    const Rl = ball.R * Math.min(1.16, 1.04 / Math.cos((ball.top - ball.bottom) / 2))
+    const bare = [...whole].filter((k) => {
+      const d = [0, 1, 2].map((x) => eye.c[x] + dirs[k].getComponent(x) * far[k] - ball.c[x])
+      const len = Math.hypot(...d)
+      const dot = (q: V3) => (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / len
+      const [az, el] = [Math.atan2(dot(ball.a), dot(ball.n)), Math.asin(dot(ball.b))]
+      return len > Rl || az < ball.az[0] - 0.4 || az > ball.az[1] + 0.4 || el > ball.top + 0.06 || el < ball.bottom - 0.06
+    }).length
+    if (bare < 0.05 * whole.size) return undefined
+    // Cor da pálpebra: a mais comum na faixa de pele logo abaixo do olho. Acima é sobrancelha, que pode ter outra cor.
+    const rim = Array.from({ length: x1 - x0 + 1 }, (_, i) => i).filter((i) => i > 0.2 * (x1 - x0) && i < 0.8 * (x1 - x0)).flatMap((i) => {
+      const low = Math.min(...rows.filter((_y, k) => cols[k] === x0 + i))
+      return [1, 2, 3].map((d) => Math.max(0, low - d) * SIDE + x0 + i)
+    }).filter((k) => tone[k] && tone[k]![0] > 25)
+    if (rim.length < 9) return undefined
+    const alike = (k: number) => rim.filter((i) => Math.hypot(...[0, 1, 2].map((c) => tone[k]![c] - tone[i]![c])) < 15).length
+    const color = hue[rim.map((k) => [alike(k), k]).reduce((x, y) => (y[0] > x[0] ? y : x))[1]]!
+    // Contorno por coluna, com uma folga além da pintura.
+    let line = Array.from({ length: x1 - x0 + 1 }, (_, k): [number, number] => {
+      const ys = rows.filter((_y, i) => cols[i] === x0 + k)
+      return [(Math.min(...ys) - HALF - 0.5) * STEP, (Math.max(...ys) - HALF + 0.5) * STEP]
+    })
+    for (let pass = 0; pass < 6; pass++) line = line.map((q, k) => q.map((_v, i) => ((line[k - 1] ?? q)[i] + q[i] + (line[k + 1] ?? q)[i]) / 3) as [number, number])
+    line = line.map(([low, high]) => [low - 0.01, high + 0.01])
+    // Pele alisada por fora: a pálpebra passa por cima de cada relevo em vez de copiar todos.
+    const blurred = (list: Float32Array, f: (q: number[]) => number) => list.map((_v, k) => f(round(k).map((i) => list[i]).filter((q) => q > 0)))
+    let skinFar = blurred(far, (q) => Math.max(0, ...q))
+    for (let pass = 0; pass < 4; pass++) skinFar = blurred(skinFar, (q) => (q.length ? q.reduce((x, y) => x + y, 0) / q.length : 0))
+    const ends: [number, number] = [(x0 - HALF - 0.5) * STEP, (x1 - HALF + 0.5) * STEP]
+    return {
+      ...eye, color, az: ends,
+      edge: (az) => {
+        const f = clamp01((az - ends[0]) / (ends[1] - ends[0])) * (line.length - 1)
+        const k = Math.min(line.length - 2, Math.floor(f))
+        return [0, 1].map((i) => line[k][i] + (line[k + 1][i] - line[k][i]) * (f - k)) as [number, number]
+      },
+      skin: (az, el) => {
+        const [x, y] = [az, el].map((q) => Math.max(0, Math.min(SIDE - 1.001, q / STEP + HALF)))
+        const k = Math.floor(y) * SIDE + Math.floor(x)
+        const [f, g] = [x % 1, y % 1]
+        const at = (i: number) => skinFar[i] || eye.R
+        return (at(k) * (1 - f) + at(k + 1) * f) * (1 - g) + (at(k + SIDE) * (1 - f) + at(k + SIDE + 1) * f) * g
+      },
+    }
+  }
   let [eyeL, eyeR] = [findEye(0, 'Left'), findEye(1, 'Right')]
   if (eyeL && !eyeR) eyeR = findEye(1, 'Right', eyeL.R)
   if (eyeR && !eyeL) eyeL = findEye(0, 'Left', eyeR.R)
   for (const eye of [eyeL, eyeR]) if (eye) eyes.push(eye)
+  if (opts.eyes) for (const eye of eyes) eye.paint = paintOf(eye)
   // Sobrancelha: a pele acima do olho sobe ou desce (deformação, complemento das pálpebras).
   const brow = (eye: Eye, amount: number, where: -1 | 0 | 1): Delta => (x, y, z) => {
     const d: V3 = [x - eye.c[0], y - eye.c[1], z - eye.c[2]]
@@ -478,23 +623,56 @@ export function buildMuzzleRig(
 
   /** Pálpebras: duas cascas sobre o globo; a de cima desce a maior parte, a de baixo sobe o resto. */
   function buildLids(): THREE.Mesh {
-    const [ROWS, COLS] = [6, 14]
+    const [ROWS, COLS] = eyes.some((eye) => eye.paint) ? [10, 24] : [6, 14]
     const at: number[] = []
     const index: number[] = []
     const shut = new Map<string, number[]>()
-    for (const eye of eyes) {
+    for (const ball of eyes) {
+      const eye = { ...ball, ...ball.paint }
       const gap = eye.top - eye.bottom
       // Um vértice vai em linha reta da margem até o lugar: o raio folgado evita que o caminho
       // corte o globo no meio do piscar.
       const Rl = eye.R * Math.min(1.16, 1.04 / Math.cos(gap / 2))
-      const spot = (az: number, el: number): V3 => [0, 1, 2].map((k) =>
-        eye.c[k] + Rl * (Math.cos(el) * (Math.cos(az) * eye.n[k] + Math.sin(az) * eye.a[k]) + Math.sin(el) * eye.b[k])) as V3
+      const spot = (az: number, el: number, r = Rl): V3 => [0, 1, 2].map((k) =>
+        eye.c[k] + r * (Math.cos(el) * (Math.cos(az) * eye.n[k] + Math.sin(az) * eye.a[k]) + Math.sin(el) * eye.b[k])) as V3
       const base0 = at.length / 3
       const move: number[] = []
+      /** Folha que sai da beira da pintura e desce (ou sobe) rente à pele. */
+      const drawnSheet = (paint: Paint, upper: boolean) => {
+        const [from, to]: V3[][] = [[], []]
+        for (let j = 0; j <= ROWS; j++) for (let k = 0; k <= COLS; k++) {
+          const az = paint.az[0] + ((paint.az[1] - paint.az[0]) * k) / COLS
+          const [low, high] = paint.edge(az)
+          // As duas se encontram perto da beira de baixo, uma um pouco por cima da outra.
+          const [start, end] = upper ? [high, low + 0.16 * (high - low)] : [low, low + 0.2 * (high - low)]
+          const el = start + ((end - start) * j) / ROWS
+          from.push(spot(az, start, paint.skin(az, start) + 0.02 * eye.R))
+          to.push(spot(az, el, paint.skin(az, el) + (upper ? 0.04 : 0.03) * eye.R))
+        }
+        // O morph anda em reta e a pele é redonda: a partida, uma linha sem área, sobe o que faltar no caminho.
+        for (let k = 0; k <= COLS; k++) {
+          let lack = 0
+          for (let j = 1; j <= ROWS; j++) for (const t of [0.2, 0.4, 0.6, 0.8]) {
+            const i = j * (COLS + 1) + k
+            const d = [0, 1, 2].map((x) => from[i][x] + (to[i][x] - from[i][x]) * t - eye.c[x])
+            const dot = (q: V3) => d[0] * q[0] + d[1] * q[1] + d[2] * q[2]
+            const len = Math.hypot(...d)
+            lack = Math.max(lack, Math.min(0.4 * eye.R, (paint.skin(Math.atan2(dot(eye.a), dot(eye.n)), Math.asin(dot(eye.b) / len)) + 0.02 * eye.R - len) / (1 - t)))
+          }
+          for (let j = 0; j <= ROWS; j++) {
+            const i = j * (COLS + 1) + k
+            const d = from[i].map((q, x) => q - eye.c[x])
+            const len = Math.hypot(...d)
+            from[i] = from[i].map((q, x) => q + (d[x] / len) * lack) as V3
+          }
+        }
+        from.forEach((q, i) => { at.push(...q); const end = i <= COLS ? q : to[i]; move.push(end[0] - q[0], end[1] - q[1], end[2] - q[2]) })
+      }
       // [margem de onde sai, fração do caminho que percorre (negativa: sobe)]
       for (const [edge, share] of [[eye.top + 0.06, 0.72], [eye.bottom - 0.06, -0.33]]) {
       const base = at.length / 3
-      for (let j = 0; j <= ROWS; j++) {
+      if (eye.paint) drawnSheet(eye.paint, share > 0)
+      else for (let j = 0; j <= ROWS; j++) {
         for (let k = 0; k <= COLS; k++) {
           const f = k / COLS
           const az = eye.az[0] - 0.4 + (eye.az[1] - eye.az[0] + 0.8) * f
@@ -532,7 +710,8 @@ export function buildMuzzleRig(
     geo.setIndex(index)
     // A normal vale para a pálpebra fechada (aberta ela não tem área): aponta para fora do globo.
     const normal = new Float32Array(count * 3)
-    eyes.forEach((eye, e) => {
+    eyes.forEach((ball, e) => {
+      const eye = { ...ball, ...ball.paint }
       const per = 2 * (ROWS + 1) * (COLS + 1)
       for (let i = e * per; i < (e + 1) * per; i++) {
         const d = [0, 1, 2].map((k) => at[i * 3 + k] + shut.get(eye.name)![i * 3 + k] - eye.c[k])
@@ -549,7 +728,7 @@ export function buildMuzzleRig(
       return attr
     }))
     const skin = material as THREE.MeshStandardMaterial
-    const lidMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: skinColor(skin, source, around), roughness: 0.8, metalness: 0 }))
+    const lidMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: eyes.find((eye) => eye.paint)?.paint!.color ?? skinColor(skin, source, around), roughness: 0.8, metalness: 0 }))
     lidMesh.name = lidName
     lidMesh.updateMorphTargets()
     return lidMesh

@@ -49,7 +49,6 @@ import { undoDefaultMetal } from '../lib/gltf-metal'
 import { bakeSkinnedMeshes } from '../lib/bake-skinned'
 import { addMissingNormals } from '../lib/smooth-normals'
 import { sourceGeometry } from '../lib/face-rig'
-import { loadFaceTemplate } from '../lib/face-template'
 import { applyRecipeOffthread } from '../lib/rig-offthread'
 import type { Bounds3 } from '../lib/copilot-client'
 import { convertModelLocal } from '../lib/local-api'
@@ -289,7 +288,9 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
     buildFaceRig: async (r) => {
       const mesh = faceMeshRef.current
       if (!mesh) throw new Error('Nenhuma malha de rosto carregada.')
-      const names = applyRecipe(mesh, r, await loadFaceTemplate())
+      // Fora da tela principal, como no /obs: montar um personagem pesado travava o Estúdio por segundos.
+      await applyRecipeOffthread(mesh, r)
+      const names = Object.keys(mesh.morphTargetDictionary ?? {})
       relookRef.current?.() // os globos são novos: o brilho escolhido volta
       const root = rootRef.current
       if (root) {
@@ -533,16 +534,9 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         const mesh = modelMeshes(root)[saved.meshIndex ?? -1] ?? faceMeshRef.current
         if (!mesh) return
         try {
-          if (onReadyRef.current) {
-            await applyRecipeOffthread(mesh, saved)
-            if (disposed) return
-            faceMeshRef.current = mesh
-          } else {
-            const template = await loadFaceTemplate()
-            if (disposed) return
-            faceMeshRef.current = mesh
-            applyRecipe(mesh, saved, template)
-          }
+          await applyRecipeOffthread(mesh, saved)
+          if (disposed) return
+          faceMeshRef.current = mesh
           turnToCamera(root, mesh, saved.landmarks, baseTurnRef.current)
         } catch (e) {
           // O avatar ainda acompanha a cabeça; só as expressões ficam de fora.

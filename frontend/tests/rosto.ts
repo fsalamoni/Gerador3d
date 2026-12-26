@@ -92,6 +92,9 @@ const back = (_: number, y: number) => (y > 345 ? -80 : 0)
 const small = paintedFace(thin(true), S, back)?.mouth
 ok('risquinho no rosto vale mais que a sombra do pescoço', !!small && near(small.lower[1], 320, 5) && near(small.left[0], 242, 5) && near(small.right[0], 270, 5), small)
 ok('só a sombra do pescoço não é boca', paintedFace(thin(false), S, back)?.mouth === null)
+// Bocarra que vai além da janela de busca, com um medalhão no peito: sobrava só o medalhão, e a fala mexia o peito.
+const grin = paintedFace((x, y) => { const c = drawing(false)(x, y); return !c ? c : Math.abs(x - 256) < 112 && Math.abs(y - 318) < 9 ? [120, 40, 40] : Math.abs(x - 256) < 14 && Math.abs(y - 378) < 8 ? [120, 110, 105] : c }, S)?.mouth
+ok('boca larga vale mais que o medalhão no peito', !!grin && near(grin.lower[1], 328, 6) && near(grin.left[0], 144, 8), grin)
 // Macaco de desenho: boca vermelha em pé, e a gola larga embaixo dela.
 const oh = paintedFace((x, y) => { const c = drawing(false)(x, y); return !c ? c : ((x - 256 + (y - 318) * 0.3) / 13) ** 2 + ((y - 318) / 20) ** 2 < 1 ? [190, 30, 30] : Math.abs(x - 256) < 22 && Math.abs(y - 368) < 4 ? [170, 90, 70] : c }, S)?.mouth
 ok('boca em "o" vale mais que a gola', !!oh && near(oh.upper[1], 298, 5) && near(oh.lower[1], 338, 5), oh)
@@ -611,6 +614,33 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
     if (!ray.intersectObjects(all, true).length) holes++
   }
   ok('focinho: de boca aberta não se vê através da cabeça', holes === 0, `${holes}/${seen}`)
+  // Olho pintado numa pele que não é esfera (águia): um lado dela saía por cima da pálpebra fechada.
+  const proud = eye(-1)
+  const q = proud.getAttribute('position')
+  for (let i = 0; i < q.count; i++) {
+    const d = new THREE.Vector3().fromBufferAttribute(q, i).sub(new THREE.Vector3(-0.42, 0.34, 0.2))
+    d.multiplyScalar(1 + 0.3 * Math.max(0, Math.min(1, (d.z / 0.13 - 0.25) / 0.3)))
+    q.setXYZ(i, d.x - 0.42, d.y + 0.34, d.z + 0.2)
+  }
+  const paint = (g: THREE.BufferGeometry, r: number, k: number, b: number) => { const c = g.clone(); c.setAttribute('color', new THREE.BufferAttribute(new Float32Array(c.getAttribute('position').count * 3).map((_, i) => [r, k, b][i % 3]), 3)); return c }
+  const face = mergeGeometries([paint(head, 0.7, 0.35, 0.05), paint(proud, 0.01, 0.01, 0.02), paint(eye(1), 0.01, 0.01, 0.02)])!
+  const m = lm(0)
+  const { lids, geometry: hide } = buildMuzzleRig(face, muzzleFrame(m)!, { gain: 1, mouth: true, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
+  const cover = lids!
+  ;(cover.material as THREE.Material).side = THREE.DoubleSide
+  cover.morphTargetInfluences![cover.morphTargetDictionary!.eyeBlinkLeft] = 1
+  const flesh = new THREE.Mesh(hide, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }))
+  let [bare, tried] = [0, 0]
+  for (let u = -0.6; u <= 0.75; u += 0.15) for (let v = -0.45; v <= 0.45; v += 0.15) {
+    const out = new THREE.Vector3(-1, 1, 0).normalize().addScaledVector(new THREE.Vector3(0, 0, 1), u).addScaledVector(new THREE.Vector3(1, 1, 0).normalize(), v).normalize()
+    ray.set(new THREE.Vector3(-0.42, 0.34, 0.2).addScaledVector(out, 2), out.clone().negate())
+    const [a, b] = [ray.intersectObject(cover)[0], ray.intersectObject(flesh)[0]]
+    tried++
+    if (b && !(a && a.distance < b.distance)) bare++
+  }
+  ok('focinho: a pálpebra fechada passa por cima da pele do olho', bare === 0, `${bare}/${tried}`)
+  const tone = (cover.material as THREE.MeshStandardMaterial).color
+  ok('focinho: a pálpebra tem a cor da pele em volta', near(tone.r, 0.7, 0.05) && near(tone.g, 0.35, 0.05), tone.toArray())
 }
 
 // ── Boca larga (macaco): cantos na lateral de um focinho, com vinco e queixo que recua ──
@@ -796,4 +826,51 @@ for (const deep of [2, 4]) {
   ok('desenho: o meio do globo é redondo', side(1) - side(-1) > 0.25, side(1) - side(-1))
 }
 
-if (failed) process.exit(1)
+// ── Montar fora da linha principal dá o mesmo que na página, também ao remontar ──
+import { applyRecipe, DEFAULT_RECIPE, type AvatarRecipe } from '../src/lib/avatar-recipe'
+import { applyRecipeOffthread, runRigJob, type RigJob } from '../src/lib/rig-offthread'
+
+async function offthread() {
+  let jobs = 0
+  const g = globalThis as Record<string, unknown>
+  const RealURL = URL
+  g.URL = class extends RealURL { constructor(u: string | URL, b?: string | URL) { super(u, b ?? 'file:///') } }
+  g.fetch = async () => new Response(bin)
+  g.Worker = class {
+    onmessage?: (e: { data: unknown }) => void
+    terminate() {}
+    postMessage(job: RigJob) {
+      jobs++
+      void runRigJob(structuredClone(job)).then(({ reply }) => this.onmessage?.({ data: structuredClone(reply) }))
+    }
+  }
+  const head = () => {
+    const geo = new THREE.SphereGeometry(1, 120, 120).rotateY(Math.PI / 2).scale(RX, RY, RZ).translate(heart[0], heart[1], 0)
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geo.getAttribute('position').count * 3).fill(0.6), 3))
+    geo.deleteAttribute('uv')
+    return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true }))
+  }
+  /** Tudo o que se vê: peças, vértices, expressões e cores. */
+  const seen = (mesh: THREE.Mesh) => {
+    const out: string[] = []
+    mesh.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (!m.isMesh) { out.push(o.name); return }
+      const lists = [m.geometry.getAttribute('position'), ...(m.geometry.morphAttributes.position ?? [])]
+      const sums = lists.map((a) => { let t = 0; for (let i = 0; i < a.array.length; i++) t += a.array[i] * ((i % 97) + 1); return t.toFixed(3) })
+      out.push([o === mesh ? 'pele' : o.name, Object.keys(m.morphTargetDictionary ?? {}).join(), (m.material as THREE.MeshStandardMaterial).color?.getHexString(), ...sums].join(' '))
+    })
+    return out.join('\n')
+  }
+  const full: AvatarRecipe = { ...DEFAULT_RECIPE, landmarks: marks(true), hair: true }
+  const [here, there] = [head(), head()]
+  const looks: [string, AvatarRecipe][] = [['primeira', full], ['sem boca nem cabelo', { ...full, mouth: false, hair: false }], ['de volta', { ...full, irisColor: '#3366aa' }]]
+  for (const [name, look] of looks) {
+    applyRecipe(here, look, tpl)
+    await applyRecipeOffthread(there, look)
+    const [a, b] = [seen(here), seen(there)]
+    ok('fora da página, montagem ' + name + ': igual à da página', a === b, [here.children.map((c) => c.name), there.children.map((c) => c.name)])
+  }
+  ok('fora da página: o Worker montou as três', jobs === 3, jobs)
+}
+void offthread().then(() => { if (failed) process.exit(1) }, (e) => { console.error(e); process.exit(1) })

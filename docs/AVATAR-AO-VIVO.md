@@ -875,6 +875,11 @@ Mesa (0.7.36): personagem sem rosto montado tem o rosto achado na página do jog
 Medido num PC só, sem câmera: 8 personagens em 1920x1080 a 59,9 qps; ao entrar alguém, engasgos de até 367 ms.
 Tentado e adiado (0.7.36): montar o rosto do Estúdio no Worker. Ao remontar com outra aparência, a anatomia
 antiga ficava na cena (`applyRecipeOffthread` não substitui o que já existe); o Estúdio segue travando na montagem.
+Montagem do Estúdio no Worker (0.7.37): `applyRecipeOffthread` passou a mandar a malha original e a instalar pelo
+mesmo `install` da página; o `AvatarCanvas` usa esse caminho no Estúdio, no `/obs` e na mesa. No painel, pedidos
+feitos durante uma montagem se juntam na seguinte (`pending`/`running` em `FaceRigPanel`). Medido com a cabeça
+leve de teste: maior intervalo entre quadros ao remontar 783 a 817 ms antes e 800 a 817 ms depois, ou seja, sem
+ganho ali; sobra uma tarefa de 0,8 s na tela principal, ainda não localizada. Falta medir com personagem pesado.
 Simulado com o filtro atual, desenho a 60: câmera a 15/30/60 quadros entrega 77/88/93% da fala a 3 Hz com 57/41/28 ms
 de atraso. Falta medir com câmera real.
 Sobrancelha e olhar não foram tirados dessa medida (o render não os mostra como um rosto de verdade). `tests/olhar.ts`.

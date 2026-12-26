@@ -2,6 +2,18 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.37 — 2026-12-26 (olho pintado fecha inteiro, rosto achado mais rápido, montagem do Estúdio no Worker)
+
+- Olho pintado em pele que não é esfera (águia, raposa): a pálpebra segue o contorno da pintura e fecha inteira,
+  na cor da pele de baixo do olho.
+- Achar o rosto: a rede de criaturas fica 20 s na placa entre pedidos e sai antes de gerar (raposa: 13,9 para
+  5,7 s). A busca de olhos descarta cedo quem não chega ao mínimo, com o mesmo resultado.
+- Boca larga vale mais que uma mancha na altura do peito.
+- O Estúdio monta o rosto no Worker, pelo mesmo caminho do OBS e da mesa. Remontar com outra aparência dá o mesmo
+  que na página (antes sobrava a anatomia antiga). Ajustes feitos durante uma montagem se juntam na seguinte.
+- Limite: com o personagem leve de teste a tela ainda para uns 0,8 s ao remontar, igual a antes; ganho em
+  personagem pesado ainda não medido.
+
 ## 0.7.36 — 2026-12-26 (cabeça virada na imagem, montagem mais rápida, mesa e fundo)
 
 - Personagem gerado com a cabeça virada (dragão, raposa, águia): o rosto passa a ser achado sozinho, lendo a

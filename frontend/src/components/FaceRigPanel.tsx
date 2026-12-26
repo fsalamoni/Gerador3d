@@ -163,26 +163,42 @@ export default function FaceRigPanel({
       setError('Não consegui salvar no motor local: o OBS pode mostrar a versão anterior.'))
   }, [modelUrl])
 
+  const pending = useRef<Partial<AvatarRecipe> | null>(null)
+  const running = useRef<Promise<void> | null>(null)
   /** Constrói na tela e salva a mesma receita. Lança erro se o rig falhar. */
-  const applyAndSave = useCallback(async (patch: Partial<AvatarRecipe>) => {
+  const applyAndSave = useCallback((patch: Partial<AvatarRecipe>): Promise<void> => {
     const a = avatar.current
-    if (!a) return
-    setBusy('rig')
-    await new Promise((r) => setTimeout(r, 30)) // deixa o botão mostrar "Criando…" antes de travar a tela
-    const next = { ...recipeRef.current, ...patch, meshIndex: a.getFaceMeshIndex(), savedAt: Date.now() }
-    try {
-      await a.buildFaceRig(next)
-      recipeRef.current = next
-      persist(next)
-    } finally {
-      setBusy('')
-    }
+    if (!a) return Promise.resolve()
+    // A montagem roda fora da tela e demora: o que for pedido enquanto ela roda se junta numa só montagem seguinte,
+    // senão duas se cruzariam e a mais velha ganharia.
+    pending.current = { ...pending.current, ...patch }
+    running.current ??= (async () => {
+      setBusy('rig')
+      try {
+        while (pending.current) {
+          const next = { ...recipeRef.current, ...pending.current, meshIndex: a.getFaceMeshIndex(), savedAt: Date.now() }
+          pending.current = null
+          // Já vale como a receita atual: um ajuste feito durante a montagem parte dela. Se falhar, volta a anterior.
+          const before = recipeRef.current
+          recipeRef.current = next
+          try { await a.buildFaceRig(next) } catch (e) { recipeRef.current = before; throw e }
+          persist(next)
+        }
+      } finally {
+        pending.current = null
+        running.current = null
+        setBusy('')
+      }
+    })()
+    return running.current
   }, [avatar, persist])
 
   /** Muda só cores, sem refazer a geometria. */
   const tintAndSave = useCallback((patch: Partial<AvatarRecipe>) => {
     const a = avatar.current
     if (!a) return
+    // Com uma montagem em curso, a cor entra na seguinte: pintada agora, a montagem que termina a desfaria.
+    if (running.current) return void applyAndSave(patch).catch(() => {})
     const next = { ...recipeRef.current, ...patch, meshIndex: a.getFaceMeshIndex(), savedAt: Date.now() }
     a.tintFaceRig(next)
     recipeRef.current = next
@@ -250,7 +266,7 @@ export default function FaceRigPanel({
   const applyMat = useCallback(
     (patch: { color?: string; metalness?: number; roughness?: number }) => {
       setMat((m) => (m ? { ...m, ...patch } : m))
-      tintAndSave({ material: { ...recipeRef.current.material, ...patch } })
+      tintAndSave({ material: { ...recipeRef.current.material, ...pending.current?.material, ...patch } })
     },
     [tintAndSave],
   )

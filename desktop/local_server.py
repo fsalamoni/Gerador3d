@@ -255,6 +255,7 @@ def run_generate(store: Store, job):
         )
         # Um job de geração por vez (evita disputa de GPU/_MODELS entre requests).
         with _GEN_LOCK:
+          facepoints.release()  # a rede que acha o rosto pode ter ficado na placa
           try:
             genbackends.generate(backend_name=backend, **gen_kwargs)
           except Exception as e:  # noqa: BLE001

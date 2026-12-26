@@ -272,7 +272,7 @@ export function sourceGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
 }
 
 /** Troca a geometria pela riggada e tira a anatomia de uma montagem anterior. */
-function install(mesh: THREE.Mesh, source: THREE.BufferGeometry, built: THREE.BufferGeometry): void {
+export function install(mesh: THREE.Mesh, source: THREE.BufferGeometry, built: THREE.BufferGeometry): void {
   const old = originals.get(mesh)
   if (old && old.built === mesh.geometry) old.built.dispose()
   originals.set(mesh, { source, built })
@@ -286,16 +286,20 @@ function install(mesh: THREE.Mesh, source: THREE.BufferGeometry, built: THREE.Bu
   }
 }
 
+/**
+ * O GLTFLoader guarda os nomes dos morphs só no dicionário da malha. Sem eles nos atributos,
+ * os morphs que o modelo já tinha perderiam o nome e os ARKit antigos ficariam em dobro.
+ */
+export function nameMorphs(mesh: THREE.Mesh, source: THREE.BufferGeometry): void {
+  for (const [name, at] of Object.entries(mesh.morphTargetDictionary ?? {})) {
+    for (const list of Object.values(source.morphAttributes)) if (list[at] && !list[at].name) list[at].name = name
+  }
+}
+
 /** Constrói o rosto completo. Troca `mesh.geometry` e devolve os nomes dos morphs. */
 export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTemplate, opts: FaceRigOptions): string[] {
   const source = reduceGeometry(sourceGeometry(mesh), RIG_TARGET_VERTICES)
-  // O GLTFLoader guarda os nomes dos morphs só no dicionário da malha. Sem eles nos atributos,
-  // os morphs que o modelo já tinha perderiam o nome e os ARKit antigos ficariam em dobro.
-  if (mesh.morphTargetDictionary) {
-    for (const [name, at] of Object.entries(mesh.morphTargetDictionary)) {
-      for (const list of Object.values(source.morphAttributes)) if (list[at] && !list[at].name) list[at].name = name
-    }
-  }
+  nameMorphs(mesh, source)
   const srcPos = source.getAttribute('position') as THREE.BufferAttribute | undefined
   if (!srcPos) throw new Error('A malha selecionada não tem vértices (position).')
   if (srcPos.count > MAX_RIG_VERTICES) {

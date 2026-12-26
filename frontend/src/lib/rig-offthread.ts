@@ -7,7 +7,9 @@
  */
 import * as THREE from 'three'
 import { applyRecipe, tintRecipe, type AvatarRecipe } from './avatar-recipe'
+import { install, nameMorphs, sourceGeometry } from './face-rig'
 import { loadFaceTemplate } from './face-template'
+import { HAIR_NAME } from './hair-anatomy'
 
 type Attr = { array: THREE.TypedArray; size: number; normalized: boolean; name: string }
 interface Geo {
@@ -28,7 +30,6 @@ interface Node {
 export interface RigJob {
   id: number
   geometry: Geo
-  morphNames: Record<string, number> | null
   skin: { color?: number[]; flipY: boolean; image: ImageBitmap | null }
   recipe: AvatarRecipe
 }
@@ -77,7 +78,6 @@ export async function runRigJob(job: RigJob): Promise<{ reply: RigReply; buffers
       skin.map.flipY = job.skin.flipY
     }
     const mesh = new THREE.Mesh(openGeo(job.geometry), skin)
-    if (job.morphNames) mesh.morphTargetDictionary = job.morphNames
     applyRecipe(mesh, job.recipe, template)
 
     const seen: THREE.Material[] = []
@@ -148,7 +148,10 @@ function ask(job: RigJob): Promise<RigReply | null> {
 
 /** O mesmo resultado de `applyRecipe`. Se o Worker não funcionar, monta aqui mesmo. */
 export async function applyRecipeOffthread(mesh: THREE.Mesh, r: AvatarRecipe): Promise<void> {
-  const reply = r.landmarks ? await askFor(mesh, r) : null
+  // Sempre a malha como veio do arquivo: remontar em cima da já montada cortaria a boca duas vezes.
+  const source = sourceGeometry(mesh)
+  nameMorphs(mesh, source)
+  const reply = r.landmarks ? await askFor(mesh, source, r) : null
   if (!reply) {
     applyRecipe(mesh, r, await loadFaceTemplate())
     return
@@ -171,15 +174,16 @@ export async function applyRecipeOffthread(mesh: THREE.Mesh, r: AvatarRecipe): P
     for (const c of n.children) o.add(open(c))
     return o
   }
-  const old = mesh.geometry
-  mesh.geometry = openGeo(reply.geometry)
-  old.dispose()
-  mesh.updateMorphTargets()
+  // Pelo mesmo caminho da montagem na página: guarda a malha original e tira a anatomia da montagem anterior.
+  install(mesh, source, openGeo(reply.geometry))
+  const hair = mesh.getObjectByName(HAIR_NAME)
+  hair?.traverse((o) => (o as THREE.Mesh).geometry?.dispose())
+  hair?.removeFromParent()
   for (const c of reply.children) mesh.add(open(c))
   tintRecipe(mesh, r)
 }
 
-async function askFor(mesh: THREE.Mesh, recipe: AvatarRecipe): Promise<RigReply | null> {
+async function askFor(mesh: THREE.Mesh, source: THREE.BufferGeometry, recipe: AvatarRecipe): Promise<RigReply | null> {
   const skin = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial
   let image: ImageBitmap | null = null
   try {
@@ -188,7 +192,7 @@ async function askFor(mesh: THREE.Mesh, recipe: AvatarRecipe): Promise<RigReply 
     return null // textura que não dá para copiar: a cor da pele sairia errada
   }
   return ask({
-    id: next++, geometry: packGeo(mesh.geometry), morphNames: mesh.morphTargetDictionary ?? null,
+    id: next++, geometry: packGeo(source),
     skin: { color: skin.color?.toArray(), flipY: skin.map?.flipY ?? false, image }, recipe,
   })
 }
