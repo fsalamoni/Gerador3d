@@ -135,6 +135,10 @@ empate[..., :3] = (certa[..., :3] + frente[..., :3]) * .225 + outra[..., :3] * .
 for duvidosa, foi in ((fraca, (30, 0, 0)), (empate, None)):
     achada = backends._escolher_camera(duvidosa, torch.tensor(manchas), redondo)
     assert achada == foi, achada
+# A silhueta passa do ponto (um nobre: 30 graus com o rosto a 20): o desenho acerta o ângulo.
+backends._achar_camera = lambda *a: [((30, 0, 0), .95)]
+achada = backends._escolher_camera(fotografar((20, 0, 0)), torch.tensor(manchas), redondo)
+assert abs(achada[0] - 20) <= 2.5 and abs(achada[1]) <= 2.5, achada
 # A silhueta não indica giro nenhum (busto): de frente só se o desenho concordar. Um giro pequeno que o
 # desenho confirme serve; num grande a foto fica de fora, senão o bico da águia saía duas vezes.
 backends._achar_camera = lambda *a: []
