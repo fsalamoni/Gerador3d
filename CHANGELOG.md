@@ -2,6 +2,14 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.46 — 2026-12-26 (molares, forro sob o queixo, presas)
+
+- Dentes de baixo: na risada vista de lado os molares amontoavam-se como uma presa branca torta. A arcada de
+  baixo desce para os lados. Num dos rostos de teste ainda aparece um montinho ao fundo.
+- Queixo raso sobre pescoço recuado: o forro da boca não sai mais por baixo dele visto de lado (sobra até 0,5%).
+- Presas para fora da boca fechada (meio-orc): o corte da boca dá a volta nelas e elas descem inteiras com a
+  mandíbula. Vale para 1 ou 2 presas claras e estreitas, em boca humana sem vão. Provado só em cabeça sintética.
+
 ## 0.7.45 — 2026-12-26 (bigode, peito do focinho, olho em pele branca)
 
 - Bigode que pende sobre o lábio de baixo: a pele escondida só por ele não é mais apagada, e o interior da boca
