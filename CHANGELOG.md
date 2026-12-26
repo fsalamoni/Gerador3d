@@ -2,6 +2,12 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.28 — 2026-12-25 (versões do personagem salvas com nome)
+
+- Cartão "Versões salvas" no Studio: guarda com um nome tudo do personagem (rosto, cores, olhos,
+  boca, fundo e enquadramento); "Usar" volta àquela versão e o OBS mostra a mesma.
+- **Limite:** ficam no armazenamento do app naquele computador.
+
 ## 0.7.27 — 2026-12-25 (fala e risada chegam ao personagem; ajustes de olhos, boca, brilho e fundo)
 
 - **Resposta ao vivo.** O filtro das expressões engolia o movimento rápido. Medido antes e depois
