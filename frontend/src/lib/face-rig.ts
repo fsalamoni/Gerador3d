@@ -556,7 +556,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const underNose = (a: number, b: number, c: number) => {
       const [x, y, z] = [0, 1, 2].map((k) => (P[a * 3 + k] + P[b * 3 + k] + P[c * 3 + k]) / 3)
       const s = along(seam, x)
-      if (Math.abs(y - s[1]) < 0.6) return false
+      if (y < s[1] + 0.6 && y > s[1] - 0.1) return false
       if (z > lipFront(x) - 0.3) return true
       const q = low(x, y, z)
       return q[2] > fromBelow.at(q[0], q[1]) - 0.25

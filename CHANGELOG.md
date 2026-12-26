@@ -2,6 +2,16 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.45 — 2026-12-26 (bigode, peito do focinho, olho em pele branca)
+
+- Bigode que pende sobre o lábio de baixo: a pele escondida só por ele não é mais apagada, e o interior da boca
+  deixa de aparecer com a boca fechada (no teste, de 51 para 15 de 1640 raios; melhora, não zera).
+- Focinho com a cabeça sentada no peito: o peito fica parado quando o queixo desce.
+- Olho grande pintado em pele branca: rubor da bochecha, narina e canto da boca não entram mais no contorno; a
+  pálpebra passava da cabeça.
+- Limites: dragão de perfil marcado à mão fala, mas a pálpebra cobre só metade do olho. Presas para fora da boca
+  ainda não têm caso de teste.
+
 ## 0.7.44 — 2026-12-26 (boca rasa ganha interior)
 
 - Boca que o modelo traz como um sulco raso ou pintada (cachorro de desenho, gnomo de barba): é fechada antes do

@@ -290,8 +290,23 @@ export function buildMuzzleRig(
     lower[i] = leak ? Number((y < seamAt(x, z) || lowerRim.has(i)) && !twin.has(i) && y > -1.2 && Math.abs(x) < REACH) : Number(jawRoots.has(find(i)))
   }
 
-  /** Distância pela superfície, em larguras de boca, do ponto da malha mais perto de `from`; ∞ além de `limit`. */
-  function walkFrom(from: V3, limit: number): Float32Array {
+  // Cabeça sentada no peito: quem desce do beiço de baixo pela pele chega à garganta e sai no peito, que está ligado à
+  // mandíbula mas não é ela. O peito fica parado e a pele do queixo até a garganta estica.
+  if (lowerRim.size) {
+    const far = walkFrom(lowerRim, 3)
+    const under: [far: number, z: number][] = []
+    for (let i = 0; i < n; i++) if (lower[i] && far[i] < 3 && Math.abs(P[i * 3]) < 0.12) under.push([far[i], P[i * 3 + 2]])
+    under.sort((q, r) => q[0] - r[0])
+    let [throat, deepest, out] = [0, Infinity, false]
+    for (const [d, z] of under) {
+      if (z < deepest) [throat, deepest] = [d, z]
+      else if (z > deepest + 0.15) { out = true; break }
+    }
+    if (out && throat > 0) for (let i = 0; i < n; i++) lower[i] *= 1 - smooth((far[i] - 0.8 * throat) / (0.4 * throat))
+  }
+
+  /** Distância pela superfície, em larguras de boca, do ponto da malha mais perto de `from` (ou dos vértices dados); ∞ além de `limit`. */
+  function walkFrom(from: V3 | Set<number>, limit: number): Float32Array {
     const id = new Int32Array(n)
     const seen = new Map<string, number>()
     const out = new Float32Array(n).fill(Infinity)
@@ -300,10 +315,11 @@ export function buildMuzzleRig(
       const key = [0, 1, 2].map((k) => Math.round(P[i * 3 + k] * 1e4)).join()
       id[i] = seen.get(key) ?? i
       if (id[i] === i) seen.set(key, i)
+      if (from instanceof Set) { if (from.has(i)) out[id[i]] = 0; continue }
       const d = Math.hypot(P[i * 3] - from[0], P[i * 3 + 1] - from[1], P[i * 3 + 2] - from[2])
       if (d < near) [start, near] = [id[i], d]
     }
-    out[start] = 0
+    if (near < Infinity) out[start] = 0
     for (let moved = true; moved;) {
       moved = false
       for (let t = 0; t < edit.tri.length; t++) {
