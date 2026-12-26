@@ -2,6 +2,21 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.29 — 2026-12-26 (dentes, língua e íris à escolha)
+
+- Painel do rosto: tipo de dente (do personagem, normal, vampiro, serrilhado, orc, sem dentes), tamanho
+  (curto, médio, longo), cor e sombra; com ou sem língua; com ou sem íris. "Aplicar e remontar o rosto"
+  refaz o rig; fica na receita e o OBS mostra igual.
+- Língua nova: malha fechada, mais clara, com sulco, e o movimento `tongueOut`. No Studio, "Língua ao abrir
+  bem a boca" a põe para fora com a boca bem aberta (a câmera não lê a língua).
+- Brilho dos olhos: o reflexo branco pintado na foto de um olho de uma cor só é apagado na montagem, e o
+  brilho acima de 100% passa a ter efeito.
+- Biblioteca: miniaturas em branco com muitos cartões (o navegador só mantém 16 telas 3D) e o rótulo
+  "capabilities.upload".
+- Detecção em desenho: boca sob bigode, boca em "o" e olho lido no cabelo.
+- **Limites:** no focinho a língua não sai e o olho esculpido não perde a íris; vampiro e orc ficam discretos
+  no lobo; a língua para fora é uma regra pela abertura da boca, não uma leitura da câmera.
+
 ## 0.7.28 — 2026-12-25 (versões do personagem salvas com nome)
 
 - Cartão "Versões salvas" no Studio: guarda com um nome tudo do personagem (rosto, cores, olhos,

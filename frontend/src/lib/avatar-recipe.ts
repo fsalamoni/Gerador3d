@@ -47,6 +47,8 @@ export interface AvatarRecipe {
   view?: AvatarView
   /** Ajustes de uso ao vivo (alcance da piscada e da boca, brilho do olho, fundo); o /obs mostra igual. */
   live?: AvatarLive
+  /** Dentes, língua e íris escolhidos pelo usuário; mudar exige remontar o rig. */
+  look?: AvatarLook
   /** Date.now() da edição: decide entre a cópia local e a do motor. */
   savedAt: number
 }
@@ -59,9 +61,17 @@ export const DEFAULT_VIEW: AvatarView = { zoom: 1, x: 0, y: 0 }
  * `blink` e `jaw` multiplicam o quanto a pálpebra fecha e a boca abre (1 = como a câmera lê).
  * `expr` multiplica as demais expressões (sorriso, bochecha, sobrancelha).
  * `shine` é o reflexo do olho (0 = fosco, 1 = de fábrica, 2 = forte) e `shineColor` o tinge.
+ * `tongue` põe a língua para fora quando a boca abre bem (0 = nunca, 1 = inteira): a câmera não lê a língua.
  * `bg` é o fundo: id de {@link BACKGROUNDS} ou uma imagem em data URL; ausente = transparente no OBS.
  */
-export interface AvatarLive { blink: number; jaw: number; expr: number; shine: number; shineColor?: string; bg?: string }
+export interface AvatarLive { blink: number; jaw: number; expr: number; shine: number; shineColor?: string; bg?: string; tongue?: number }
+
+/** O {@link FaceLook} do rig com a cor em texto, para caber na receita. */
+export interface AvatarLook {
+  teeth?: { size?: 'short' | 'medium' | 'long'; kind?: 'normal' | 'vampire' | 'serrated' | 'orc' | 'none'; color?: string; shade?: number }
+  tongue?: boolean
+  iris?: boolean
+}
 // A câmera lê baixo a boca bem aberta: de saída o personagem abre um quarto a mais.
 export const DEFAULT_LIVE: AvatarLive = { blink: 1, jaw: 1.25, expr: 1, shine: 1 }
 
@@ -97,9 +107,9 @@ export function applyEyeShine(root: THREE.Object3D, live: AvatarLive): void {
         const rough = (m.userData.rough0 ??= m.roughness) as number
         const k = Math.min(1, live.shine)
         m.clearcoat = live.shineColor ? 0 : k
-        m.envMapIntensity = live.shine
         m.roughness = live.shineColor ? 0.12 + 0.6 * (1 - k) : rough + 0.55 * (1 - k)
-        m.specularIntensity = live.shineColor ? k : 1
+        // O verniz já está no máximo em 1: dali em diante quem brilha mais é a superfície.
+        m.specularIntensity = (live.shineColor ? k : 1) * (1 + 2.5 * Math.max(0, live.shine - 1))
         m.specularColor.set(live.shineColor ?? '#ffffff')
       }
     })
@@ -133,7 +143,7 @@ export function applyRecipe(mesh: THREE.Mesh, r: AvatarRecipe, template: FaceTem
   if (r.landmarks) {
     const preset = presetById(r.presetId)
     names = buildFaceRig(mesh, r.landmarks, template, {
-      gain: r.gain, mouth: r.mouth, eyes: r.eyes, mouthOptions: preset?.mouth, eyeOptions: preset?.eye,
+      gain: r.gain, mouth: r.mouth, eyes: r.eyes, mouthOptions: preset?.mouth, eyeOptions: preset?.eye, look: r.look,
     })
     const old = mesh.getObjectByName(HAIR_NAME)
     old?.traverse((o) => (o as THREE.Mesh).geometry?.dispose())
@@ -231,6 +241,7 @@ export function parseRecipe(raw: unknown): AvatarRecipe | null {
     shape: Array.isArray(o.shape) ? o.shape.slice(0, 32).map((w) => num(w, -3, 3) ?? 0) : undefined,
     view: parseView(o.view),
     live: parseLive(o.live),
+    look: parseLook(o.look),
     savedAt: num(o.savedAt, 0, Number.MAX_SAFE_INTEGER) ?? 0,
   }
 }
@@ -245,7 +256,20 @@ function parseLive(raw: unknown): AvatarLive | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const v = raw as Record<string, unknown>
   const bg = typeof v.bg === 'string' && v.bg.length < 900_000 && (v.bg in BACKGROUNDS || IMAGE_URL.test(v.bg)) ? v.bg : undefined
-  return { blink: num(v.blink, 0.5, 2) ?? 1, jaw: num(v.jaw, 0.5, 2) ?? DEFAULT_LIVE.jaw, expr: num(v.expr, 0.5, 2.5) ?? 1, shine: num(v.shine, 0, 2) ?? 1, shineColor: hex(v.shineColor), bg }
+  return { blink: num(v.blink, 0.5, 2) ?? 1, jaw: num(v.jaw, 0.5, 2) ?? DEFAULT_LIVE.jaw, expr: num(v.expr, 0.5, 2.5) ?? 1, shine: num(v.shine, 0, 2) ?? 1, shineColor: hex(v.shineColor), bg, tongue: num(v.tongue, 0, 1) }
+}
+
+const pick = <T extends string>(v: unknown, all: readonly T[]): T | undefined => all.find((x) => x === v)
+
+function parseLook(raw: unknown): AvatarLook | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const v = raw as Record<string, unknown>
+  const t = (v.teeth && typeof v.teeth === 'object' ? v.teeth : {}) as Record<string, unknown>
+  return {
+    teeth: { size: pick(t.size, ['short', 'medium', 'long'] as const), kind: pick(t.kind, ['normal', 'vampire', 'serrated', 'orc', 'none'] as const), color: hex(t.color), shade: num(t.shade, 0, 1) },
+    tongue: v.tongue === false ? false : undefined,
+    iris: v.iris === false ? false : undefined,
+  }
 }
 
 // ── Guardar / carregar ────────────────────────────────────────────────────────

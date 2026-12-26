@@ -17,7 +17,7 @@ import { dist, fitWarp, rbfField, type Warp } from './face-warp'
 import type { FaceTemplate, TemplatePart, V3 } from './face-template'
 import { EditMesh } from './face-mesh-cut'
 import { reduceGeometry } from './mesh-reduce'
-import { buildMuzzleRig, muzzleFrame, readTexels, skinColor } from './muzzle-rig'
+import { buildMuzzleRig, muzzleFrame, readTexels, skinColor, TOOTH_SIZE } from './muzzle-rig'
 import { findMouthGap, type MouthGap } from './mouth-gap'
 import { gapOf, goggleEye, lab, ownIrises, paintedEye, type OwnIris, type PaintedEye } from './painted-eye'
 import { computeFaceFrame, faceForward, meshCentroid, type FaceLandmarks } from './face-frame'
@@ -56,6 +56,51 @@ export interface EyeOptions {
   pupilNarrow?: number
 }
 
+/** Escolhas do usuário por cima do que a espécie manda. Campo ausente = o da espécie. */
+export interface FaceLook {
+  teeth?: {
+    size?: 'short' | 'medium' | 'long'
+    /** Ausente = o da espécie (criatura pode trazer presas); 'normal' tira as presas dela. */
+    kind?: 'normal' | 'vampire' | 'serrated' | 'orc' | 'none'
+    color?: THREE.ColorRepresentation
+    /** Sombra dos dentes do fundo: 0 = nenhuma, 0,5 = a de fábrica, 1 = forte. */
+    shade?: number
+  }
+  tongue?: boolean
+  /** false = globo liso, sem íris nem pupila. Não muda olho esculpido (rig de focinho). */
+  iris?: boolean
+}
+
+/**
+ * Olho de uma cor só (vermelho de monstro) sem o reflexo branco que veio pintado da foto: o globo fabricado já
+ * tem o próprio, que se move e se ajusta; o pintado ficava parado e não apagava.
+ */
+export function withoutGlint(see: (x: number, y: number) => V3 | null, color: V3, reach: number): (x: number, y: number) => V3 | null {
+  const strong = (q: V3) => Math.hypot(q[1], q[2])
+  const eye = lab(color)
+  if (eye[0] > 60 || strong(eye) < 10) return see
+  // 1 = reflexo: mais claro que o olho e quase sem a cor dele.
+  const glint = (c: V3) => { const q = lab(c); return smooth((q[0] - eye[0] + 6) / 10) * smooth((0.85 - strong(q) / strong(eye)) / 0.25) }
+  return (x, y) => {
+    const c = see(x, y)
+    if (!c) return c
+    // A beira do reflexo é meio-tom: conta também quem está encostado nele.
+    let k = glint(c)
+    for (let i = 0; i < 8 && k < 1; i++) {
+      const q = see(x + 0.045 * reach * Math.cos((i * Math.PI) / 4), y + 0.045 * reach * Math.sin((i * Math.PI) / 4))
+      if (q) k = Math.max(k, glint(q))
+    }
+    if (!k) return c
+    // A cor de quem está em volta e não é reflexo, para o degradê do olho continuar.
+    for (const r of [0.25, 0.45, 0.7]) {
+      const around = Array.from({ length: 16 }, (_, i) => see(x + r * reach * Math.cos((i * Math.PI) / 8), y + r * reach * Math.sin((i * Math.PI) / 8)))
+        .filter((q): q is V3 => !!q && glint(q) < 0.1 && strong(lab(q)) > 0.6 * strong(eye))
+      if (around.length > 3) return c.map((q, i) => q + (around.reduce((s, p) => s + p[i], 0) / around.length - q) * k) as V3
+    }
+    return c.map((q, i) => q + (color[i] - q) * k) as V3
+  }
+}
+
 export interface FaceRigOptions {
   /** 1 = movimento humano medido. */
   gain: number
@@ -63,6 +108,7 @@ export interface FaceRigOptions {
   eyes: boolean
   mouthOptions?: MouthOptions
   eyeOptions?: EyeOptions
+  look?: FaceLook
 }
 
 /** Fechar o olho é exato: exagerar atravessaria a pálpebra de baixo. */
@@ -987,9 +1033,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const upper = lidLine(rim, true)
       const closed = lidLine(rim, false).map((p): V3 => { const t = along(upper, p[0]); return [p[0], p[1] + (t[1] - p[1]) * 0.18, p[2] + (t[2] - p[2]) * 0.18] })
       // Perto da borda e atrás dela vale a cor lisa do olho: nunca a pele nem a sombra da pálpebra.
+      const clean = withoutGlint(see, color, wide)
       const paint: Paint = (x, y) => {
         const k = smooth((-polygonDistance(rim, x, y) / wide - 0.03) / 0.1)
-        const q = k ? see(x, y) : null
+        const q = k ? clean(x, y) : null
         if (!q) return color
         // De 0 (cor da pele) a 1 (cor do olho), sem degrau: a sombra fica no meio do caminho.
         const [a, b] = [off(lab(q), eye), off(lab(q), skin)]
@@ -1736,6 +1783,119 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     group.add(part)
   }
 
+  /**
+   * Língua fechada e lisa no lugar da de referência, que é aberta por baixo e aparecia rasgada para fora da
+   * boca. Cada fileira é um anel; `tongueOut` leva os da frente por cima dos dentes e do lábio de baixo.
+   */
+  function makeTongue(from: number[], moves: Map<string, Float32Array>, front: number): { pos: number[]; tri: number[]; deltas: Map<string, Float32Array> } {
+    const n = from.length / 3
+    const zs = Array.from({ length: n }, (_, k) => from[k * 3 + 2])
+    const [lo, hi] = [Math.min(...zs), Math.max(...zs)]
+    const mx = (xL + xR) / 2
+    const [ROWS, SEG] = [28, 24]
+    const share = (j: number) => 1 - (1 - j / ROWS) ** 2 // fileiras mais juntas na ponta, que é redonda
+    // Medidas da referência por fileira, alisadas: meia largura, topo e fundo.
+    let rows = Array.from({ length: ROWS + 1 }, (_, j) => {
+      const z = lo + (hi - lo) * share(j)
+      const near = zs.flatMap((q, k) => (Math.abs(q - z) < (hi - lo) / 12 ? [k] : []))
+      const ys = near.map((k) => from[k * 3 + 1])
+      return [Math.max(...near.map((k) => Math.abs(from[k * 3] - mx))), Math.max(...ys), Math.min(...ys)]
+    })
+    for (let pass = 0; pass < 3; pass++) rows = rows.map((r, j) => r.map((q, c) => ((rows[j - 1] ?? r)[c] + q + (rows[j + 1] ?? r)[c]) / 3))
+    const lipY = along(seam, mx)[1]
+    const line = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, rows[Math.round((1 - Math.sqrt(0.6)) * ROWS)][1] - 0.2 * M[1], lo + 0.4 * (hi - lo)),
+      new THREE.Vector3(0, lipY + 0.2 * M[1], front - 0.9 * M[2]),
+      new THREE.Vector3(0, lipY + 0.18 * M[1], front + 0.15 * M[2]),
+      new THREE.Vector3(0, lipY - 0.45 * M[1], front + 0.95 * M[2]),
+      new THREE.Vector3(0, lipY - 1.45 * M[1], front + 1.15 * M[2]),
+    ])
+    const width = 0.32 * (xR - xL)
+    const pos: number[] = []
+    const out: number[] = []
+    const tri: number[] = []
+    rows.forEach(([half, top, low], j) => {
+      const t = share(j)
+      const tip = Math.sqrt(1 - clamp01((t - 0.8) / 0.2) ** 2) // a ponta fecha redonda
+      const go = smooth((t - 0.15) / 0.35)
+      const at = clamp01((t - 0.4) / 0.6)
+      const [c, dir] = [line.getPointAt(at), line.getTangentAt(at)]
+      const round = Math.sqrt(1 - clamp01((at - 0.62) / 0.38) ** 2)
+      for (let k = 0; k < SEG; k++) {
+        const a = (k / SEG) * 2 * Math.PI
+        const [u, v] = [Math.cos(a), Math.sin(a) - (Math.sin(a) > 0 ? 0.22 * Math.exp(-((Math.cos(a) / 0.18) ** 2)) : 0)] // sulco no meio
+        const y = (top + low) / 2 + (v * (top - low) * (0.35 + 0.65 * tip)) / 2
+        pos.push(mx + u * half * tip, y, lo + (hi - lo) * t)
+        const rise = v * 0.24 * M[1] * (0.4 + 0.6 * round)
+        out.push((mx + u * width * round - pos[pos.length - 3]) * go, (c.y + dir.z * rise - y) * go, (c.z - dir.y * rise - pos[pos.length - 1]) * go)
+        if (j === ROWS) continue
+        const [q, r] = [j * SEG + k, j * SEG + ((k + 1) % SEG)]
+        tri.push(q, r, q + SEG, r, r + SEG, q + SEG)
+      }
+    })
+    // Nas outras expressões, segue os quatro pontos mais perto da referência.
+    const near = Array.from({ length: pos.length / 3 }, (_, v) => zs.map((_, k) => [Math.hypot(from[k * 3] - pos[v * 3], from[k * 3 + 1] - pos[v * 3 + 1], from[k * 3 + 2] - pos[v * 3 + 2]), k])
+      .sort((a, b) => a[0] - b[0]).slice(0, 4).map((q) => q[1]))
+    const deltas = new Map([...moves].map(([name, d]): [string, Float32Array] => [name, Float32Array.from(pos, (_, i) => near[Math.floor(i / 3)].reduce((sum, k) => sum + d[k * 3 + (i % 3)], 0) / 4)]))
+    deltas.set('tongueOut', Float32Array.from(out))
+    return { pos, tri, deltas }
+  }
+
+  /** Vértices de cada peça solta de uma lista de triângulos (cada dente é uma). */
+  function islands(tri: ArrayLike<number>): number[][] {
+    const up = new Map<number, number>()
+    const root = (i: number): number => { while ((up.get(i) ?? i) !== i) i = up.get(i)!; return i }
+    for (let t = 0; t < tri.length; t += 3) for (const k of [1, 2]) up.set(root(tri[t + k]), root(tri[t]))
+    const out = new Map<number, number[]>()
+    for (const i of new Set(Array.from(tri))) { const r = root(i); if (!out.has(r)) out.set(r, []); out.get(r)!.push(i) }
+    return [...out.values()]
+  }
+
+  /**
+   * Presa de orc: nasce no canino de baixo, sai por entre os lábios e sobe por fora, rente à pele.
+   * Anda com a mandíbula, como o dente de onde sai.
+   */
+  function tusk(canine: number[], pos: number[], tri: number[], deltas: Map<string, Float32Array>, grow: number): void {
+    const at = (k: number) => canine.reduce((s, v) => s + pos[v * 3 + k], 0) / canine.length
+    const side = Math.sign(at(0) - (xL + xR) / 2)
+    const thick = 0.3 * M[1] * Math.sqrt(grow)
+    const x0 = at(0)
+    const lipY = along(seam, x0)[1]
+    const out = (x: number, y: number) => { const z = depth.at(x, y); return Math.max(lipFront(x) - 0.2, Number.isFinite(z) ? z : -Infinity) }
+    const path = new THREE.CatmullRomCurve3([
+      [x0, lipY - 0.6 * M[1], at(2)],
+      [x0, lipY - 0.05 * M[1], lipFront(x0) - 0.1],
+      ...[0.35, 0.8, 1.3].map((h) => {
+        const [x, y] = [x0 + side * 0.12 * h * M[0], lipY + h * M[1] * grow]
+        return [x, y, out(x, y) + 0.7 * thick]
+      }),
+    ].map((p) => new THREE.Vector3(...(p as V3))))
+    const [ROWS, SEG] = [16, 12]
+    const base = pos.length / 3
+    for (let j = 0; j <= ROWS; j++) {
+      const t = j / ROWS
+      const [c, dir] = [path.getPointAt(t), path.getTangentAt(t)]
+      const across = new THREE.Vector3(1, 0, 0).addScaledVector(dir, -dir.x).normalize()
+      const over = new THREE.Vector3().crossVectors(dir, across)
+      const r = thick * Math.sqrt(1 - t ** 1.6)
+      for (let k = 0; k < SEG; k++) {
+        const a = (k / SEG) * 2 * Math.PI
+        const p = c.clone().addScaledVector(across, r * Math.cos(a)).addScaledVector(over, r * Math.sin(a))
+        pos.push(p.x, p.y, p.z)
+        if (j === ROWS) continue
+        const [q, n] = [base + j * SEG + k, base + j * SEG + ((k + 1) % SEG)]
+        tri.push(q, n, q + SEG, n, n + SEG, q + SEG)
+      }
+    }
+    const count = (ROWS + 1) * SEG
+    for (const [name, d] of deltas) {
+      const more = new Float32Array(d.length + count * 3)
+      more.set(d)
+      for (let v = 0; v < count; v++) for (let k = 0; k < 3; k++) more[d.length + v * 3 + k] = d[canine[0] * 3 + k]
+      deltas.set(name, more)
+    }
+  }
+
   function buildMouth(o: MouthOptions): THREE.Group {
     const group = new THREE.Group()
     group.name = MOUTH_INTERIOR_NAME
@@ -1772,15 +1932,39 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     for (const i of new Set([...verts.get('teeth')!, ...verts.get('gums')!])) spots.get(i)![1] += below.has(i) ? (broad ? 0.5 : 0) : broad ? -1 : -0.35 * M[1]
     // A língua descansa atrás dos dentes de baixo; no meio da boca ela enchia a abertura como um tapete.
     for (const i of verts.get('tongue')!) spots.get(i)![1] -= 0.55 * M[1]
-    if (o.fangs) {
-      for (const c of tpl.canines) {
+    const wish = opts.look?.teeth ?? {}
+    const grow = TOOTH_SIZE[wish.size ?? 'medium']
+    if (wish.kind === 'none') verts.set('teeth', [])
+    else if (grow !== 1 || wish.kind === 'serrated') for (const tooth of islands(tpl.parts.teeth)) {
+      const up = below.has(tooth[0]) ? 1 : -1 // para onde a ponta aponta
+      const tip = Math.max(...tooth.map((i) => up * spots.get(i)![1]))
+      const crown = tooth.filter((i) => tip - up * spots.get(i)![1] < M[1])
+      const [cx, cz] = [0, 2].map((k) => mid(...crown.map((i) => spots.get(i)!))[k])
+      for (const i of crown) {
+        const p = spots.get(i)!
+        const t = 1 - (tip - up * p[1]) / M[1] // 1 = ponta
+        p[1] += up * t * M[1] * (grow - 1 + (wish.kind === 'serrated' ? 0.25 : 0))
+        if (wish.kind !== 'serrated') continue
+        p[0] += (cx - p[0]) * t * 0.92
+        p[2] += (cz - p[2]) * t * 0.92
+      }
+    }
+    if (wish.kind === 'vampire' || (o.fangs && !wish.kind)) {
+      // Presa de vampiro é mais longa que a de criatura, sobretudo a de cima.
+      const long = wish.kind ? 1.2 * M[1] * grow : 0.55
+      // Em boca estreita o canino fica escondido no canto: vira presa o dente que está a 0,6 da meia boca.
+      const [half, all] = [(xR - xL) / 2, islands(tpl.parts.teeth)]
+      const far = (c: number[], s: number) => Math.abs(mid(...c.map((i) => spots.get(i)!))[0] - (xL + xR) / 2 - s * 0.6 * half)
+      const chosen = !wish.kind ? tpl.canines : [-1, 1].flatMap((s) => [true, false].map((low) =>
+        all.filter((c) => below.has(c[0]) === low).reduce((a, b) => (far(b, s) < far(a, s) ? b : a))))
+      for (const c of chosen) {
         const [ys, cx, cz] = [c.map((i) => spots.get(i)![1]), ...[0, 2].map((k) => mid(...c.map((i) => spots.get(i)!))[k])] as [number[], number, number]
         const [lo, hi] = [Math.min(...ys), Math.max(...ys)]
         const down = raw(c[0])[1] > tpl.seam[12][1]
         for (const i of c) {
           const p = spots.get(i)!
           const t = clamp01(down ? (hi - p[1]) / (hi - lo) : (p[1] - lo) / (hi - lo)) // 1 = ponta
-          p[1] += (down ? -1 : 1) * t * t * 0.55
+          p[1] += (down ? -1 : 1) * t * t * (wish.kind && !down ? 0.4 : 1) * long
           p[0] += (cx - p[0]) * t * 0.75
           p[2] += (cz - p[2]) * t * 0.75
         }
@@ -1820,12 +2004,13 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     // Décimo percentil: um vértice na beira da silhueta não decide por todos.
     const room = Math.min(1, Math.max(0.15, rooms.sort((a, b) => a - b)[Math.floor(rooms.length / 10)] ?? 1))
     const squeeze = (z: number) => (z < front ? front - (front - z) * room : z)
-    const color = { inner: 0x6e2c32, gums: o.gumColor ?? 0xb4585c, tongue: o.tongueColor ?? 0xc0595c, teeth: o.teethColor ?? 0xf3eee4 }
+    const color = { inner: 0x6e2c32, gums: o.gumColor ?? 0xb4585c, tongue: o.tongueColor ?? 0xe07a7e, teeth: wish.color ?? o.teethColor ?? 0xf3eee4 }
     const rough = { inner: 0.75, gums: 0.4, tongue: 0.55, teeth: 0.25 }
     for (const part of ['inner', 'gums', 'tongue', 'teeth'] as const) {
+      if ((part === 'teeth' && wish.kind === 'none') || (part === 'tongue' && opts.look?.tongue === false)) continue
       const ids = verts.get(part)!
       const slot = new Map(ids.map((i, k) => [i, k]))
-      const pos: number[] = []
+      let pos: number[] = []
       for (const i of ids) {
         const p = spots.get(i)!
         let z = part === 'inner' ? squeeze(p[2]) : p[2]
@@ -1855,7 +2040,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         }
         pos.push(p[0], p[1], z)
       }
-      const deltas = new Map<string, Float32Array>()
+      let deltas = new Map<string, Float32Array>()
       for (const [name, s] of tpl.shapes) {
         const d = new Float32Array(pos.length)
         let moved = false
@@ -1867,25 +2052,22 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         }
         if (moved) deltas.set(name, d)
       }
-      if (part === 'tongue') {
-        const zs = ids.map((_, k) => pos[k * 3 + 2])
-        const [lo, hi] = [Math.min(...zs), Math.max(...zs)]
-        const reach = front - hi + 2.2 * M[2]
-        const d = new Float32Array(pos.length)
-        for (let k = 0; k < ids.length; k++) {
-          const t = clamp01((pos[k * 3 + 2] - lo) / (hi - lo))
-          d[k * 3 + 1] = (2.15 * smooth(t * 1.6) - 0.7 * t ** 6) * M[1]
-          d[k * 3 + 2] = reach * t * t
-        }
-        deltas.set('tongueOut', d)
-      }
+      const made = part === 'tongue' ? makeTongue(pos, deltas, front) : null
+      if (made) ({ pos, deltas } = made)
       const mat = new THREE.MeshStandardMaterial({ color: color[part], roughness: rough[part], metalness: 0, vertexColors: true, side: THREE.DoubleSide })
       // Sem sombras projetadas na cena, o fundo da boca escurece pela profundidade.
+      const wide = Math.max(...pos.map((x, i) => (i % 3 ? 0 : Math.abs(x - (xL + xR) / 2))), 1e-3)
       const dark = (k: number) => {
         const t = clamp01((front - pos[k * 3 + 2] - 0.8 - (part === 'inner' ? 0 : back)) / (broad ? 9 : 4.5))
-        return (1 - t) ** (part === 'inner' ? 3 : 2) * 0.95 + 0.05
+        const tone = (1 - t) ** (part === 'inner' ? 3 : 2) * 0.95 + 0.05
+        // Sulco no meio e beira escura: lisa e da cor da gengiva, a língua sumia no fundo da boca.
+        if (part === 'tongue') {
+          const u = Math.abs(pos[k * 3] - (xL + xR) / 2) / wide
+          return tone * (1 - 0.35 * Math.exp(-((u / 0.1) ** 2))) * (1 - 0.6 * smooth((u - 0.55) / 0.45))
+        }
+        return part === 'teeth' && wish.shade !== undefined ? tone ** (2 * clamp01(wish.shade)) : tone
       }
-      let tri = Array.from(tpl.parts[part], (i) => slot.get(i)!)
+      let tri = made?.tri ?? Array.from(tpl.parts[part], (i) => slot.get(i)!)
       if (part === 'inner') {
         // A parte alta da frente fica atrás do nariz e apareceria pelas narinas.
         const high = (k: number) => pos[k * 3 + 1] > along(seam, pos[k * 3])[1] + 1.2 && pos[k * 3 + 2] > front - 2.5
@@ -1895,6 +2077,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         // A raiz dos dentes de cima fica dentro da gengiva; a ponta dela furava a pele com o lábio erguido.
         const deepRoot = (k: number) => !below.has(ids[k]) && pos[k * 3 + 1] > along(seam, pos[k * 3])[1] + 1.3
         tri = tri.filter((_, i) => { const t = i - (i % 3); return !(deepRoot(tri[t]) || deepRoot(tri[t + 1]) || deepRoot(tri[t + 2])) })
+      }
+      if (part === 'teeth' && wish.kind === 'orc') for (const c of tpl.canines) {
+        if (below.has(c[0])) tusk(c.map((i) => slot.get(i)!), pos, tri, deltas, grow)
       }
       addPart(group, part, pos, tri, mat, deltas, dark)
     }
@@ -2061,7 +2246,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const deg = Math.PI / 180
     // Se a espécie não muda o olho, o globo de desenho leva a pintura original: íris, brilho e tudo.
     const own = opts.eyeOptions ?? {}
-    const keepsPaint = own.irisColor === undefined && own.irisFrac === undefined && own.size === undefined && !own.pupilShape?.startsWith('slit')
+    const plain = opts.look?.iris === false
+    const keepsPaint = !plain && own.irisColor === undefined && own.irisFrac === undefined && own.size === undefined && !own.pupilShape?.startsWith('slit')
     // Na íris a pintura fica dividida pela cor do material: o seletor de cor do painel continua valendo.
     const tone = iris.color.toArray().map((c) => Math.max(c, 0.02)) as V3
     if (keepsPaint && eyes.some((e) => e.drawn ?? e.own)) iris.color.setRGB(...tone)
@@ -2150,6 +2336,16 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
           const n = new THREE.Vector3()
           for (let i = 0; i < normal.count; i++) { n.fromBufferAttribute(normal, i).lerp(flat, eye.drawn ? 0.75 : 0.1).normalize(); normal.setXYZ(i, n.x, n.y, n.z) }
         }
+      } else if (plain) {
+        // Sem íris: o globo todo da cor que o branco do olho tem na pintura do modelo.
+        const paint = (eye.drawn ?? eye.own)?.paint
+        const [r, x, y] = [1.3 * ((eye.drawn ?? eye.own)?.iris?.radius ?? 0.4 * R), ...((eye.drawn ?? eye.own)?.look ?? [0, 0])]
+        const around = paint ? Array.from({ length: 24 }, (_, k) => paint(x + r * Math.cos((k * Math.PI) / 12), y + r * Math.sin((k * Math.PI) / 12))) : []
+        const [cr, cg, cb] = [0, 1, 2].map((c) => around.map((q) => q[c]).sort((a, b) => a - b)[18] / 255)
+        const ball = white.clone()
+        if (paint) ball.color.setRGB(cr, cg, cb, THREE.SRGBColorSpace)
+        // Nome próprio: a cor do branco medida para a receita, mais escura, não passa por cima desta.
+        band('globe', () => 0, () => (eye.drawn ? 2 : Math.PI), 28, ball, (t) => 1 - 0.45 * smooth(t / 0.6))
       } else {
       band('pupil', () => 0, pupilAt, 3, pupil)
       // Íris mais clara junto à pupila e escura na borda (anel limbal).

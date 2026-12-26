@@ -124,7 +124,7 @@ const LID_SHUT = 0.66
 export const renderLerp = (delta: number): number => 1 - Math.exp(-delta / 0.02)
 
 /** Alcance escolhido pelo usuário: multiplica o quanto a pálpebra fecha e a boca abre. */
-export interface Reach { blink: number; jaw: number; expr?: number }
+export interface Reach { blink: number; jaw: number; expr?: number; tongue?: number }
 const PLAIN: Reach = { blink: 1, jaw: 1 }
 /** Olhar e pálpebra não entram na força das expressões: o olhar ampliado entorta o olho. */
 const EYES = /^eye/
@@ -158,6 +158,12 @@ export function applyFaceToGlbMorphs(
       // (jawOpen, mouthSmileLeft, eyeBlinkLeft, ...). Morphs de outros nomes —
       // ex.: VRMs "semânticos" com 'Fcl_MTH_A' ou morphs de roupa/cabelo — NÃO
       // são tocados; do contrário os zeraríamos, brigando com o expressionManager.
+      // A câmera não lê a língua: ela sai com a boca bem aberta, o quanto o usuário escolheu.
+      if (name === 'tongueOut' && reach.tongue !== undefined) {
+        const open = clamp01(((bs.jawOpen ?? 0) * reach.jaw - 0.45) / 0.3)
+        inf[dict[name]] += (reach.tongue * open * open * (3 - 2 * open) - inf[dict[name]]) * lerp
+        continue
+      }
       if (!(name in bs)) continue
       const idx = dict[name]
       // mouthClose junta os lábios COM a mandíbula aberta: acima dela, um lábio atravessa o outro.

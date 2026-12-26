@@ -14,7 +14,7 @@
 import * as THREE from 'three'
 import { EditMesh } from './face-mesh-cut'
 import type { FaceLandmarks, V3 } from './face-frame'
-import type { MouthOptions } from './face-rig'
+import type { FaceLook, MouthOptions } from './face-rig'
 import { findMouthGap } from './mouth-gap'
 
 export interface Muzzle {
@@ -38,6 +38,8 @@ const smooth = (x: number) => { const t = clamp01(x); return t * t * (3 - 2 * t)
 
 /** Focinho mais comprido que isto (em larguras de boca) usa este rig. Humano fica em 0,2 a 0,3. */
 const MIN_LENGTH = 0.6
+/** Tamanho dos dentes escolhido pelo usuário: quanto a coroa cresce. */
+export const TOOTH_SIZE = { short: 0.6, medium: 1, long: 1.5 }
 /** Abertura da mandíbula com jawOpen = 1. */
 const GAPE = (30 * Math.PI) / 180
 /** Boca que já vem aberta: a articulação fica atrás do canto (em larguras de boca), como num crânio, senão a fala mal se nota. */
@@ -81,7 +83,7 @@ export interface MuzzleRig {
 type Delta = (x: number, y: number, z: number, lower: boolean) => V3 | null
 
 export function buildMuzzleRig(
-  source: THREE.BufferGeometry, m: Muzzle, opts: { gain: number; mouth: boolean; eyes: boolean; mouthOptions?: MouthOptions },
+  source: THREE.BufferGeometry, m: Muzzle, opts: { gain: number; mouth: boolean; eyes: boolean; mouthOptions?: MouthOptions; look?: FaceLook },
   eyePoints: [V3, V3], material: THREE.Material, groupName: string, lidName: string,
 ): MuzzleRig {
   const { origin: o, right: r, up: u, fwd: w, width: W, length: Lz } = m
@@ -574,6 +576,7 @@ export function buildMuzzleRig(
   // ── Interior da boca ──────────────────────────────────────────────────────
   if (!opts.mouth || twin.size < 8) return { geometry, mouth: null, lids, names, eyes: eyes.length }
   const o2 = opts.mouthOptions ?? {}
+  const wish = opts.look?.teeth ?? {}
   const pos: number[] = []
   const col: number[] = []
   const low: boolean[] = []
@@ -584,7 +587,7 @@ export function buildMuzzleRig(
   }
   const gum = new THREE.Color(o2.gumColor ?? 0x9c4450)
   const dark = new THREE.Color(0x2a0a0c)
-  const tooth = new THREE.Color(o2.teethColor ?? 0xeee6d2)
+  const enamel = new THREE.Color(wish.color ?? o2.teethColor ?? 0xeee6d2)
   const tongue = new THREE.Color(o2.tongueColor ?? 0xc0606a)
   /** Mais escuro no fundo da boca e logo atrás do beiço (sombra dele): claro ali, aparecia como um risco vermelho no sorriso. */
   // Perto da beirada quase preto: a luz de frente bate ali em cheio e o vinho-escuro virava vermelho vivo no /obs.
@@ -706,7 +709,8 @@ export function buildMuzzleRig(
   }
   // Dentes: cones ao longo do contorno, os de baixo entre os de cima.
   const TEETH = 30
-  const cone = (base: V3, height: number, rad: number, isLower: boolean) => {
+  const cone = (base: V3, height: number, rad: number, isLower: boolean, tone: number) => {
+    const tooth = enamel.clone().multiplyScalar(Math.min(1, tone))
     const tip = add(base[0], base[1] + (isLower ? height : -height), base[2], tooth, isLower)
     const ring = Array.from({ length: 6 }, (_, k) => {
       const t = (k / 6) * 2 * Math.PI
@@ -719,23 +723,24 @@ export function buildMuzzleRig(
     }
   }
   for (const isLower of [false, true]) {
-    for (let k = 0; k < TEETH && !o2.beak; k++) {
+    for (let k = 0; k < TEETH && !o2.beak && wish.kind !== 'none'; k++) {
       const a = ((24 + ((k + (isLower ? 0.5 : 0)) * 132) / TEETH) * Math.PI) / 180
       const rho = isLower ? 0.78 : 0.84
       // Presas: os dentes a um terço do caminho entre a ponta e o canto, de cada lado.
-      const fang = o2.fangs ? Math.exp(-((Math.abs(a - Math.PI / 2) - 0.6) ** 2) / 0.02) : 0
-      const size = (0.065 + 0.06 * fang) * (o2.toothScale ?? 1) * Math.min(1, outline(a) / 0.5 + 0.4)
+      // Orc: só as de baixo crescem, e bem mais. Serrilhado: todos largos na base e encostados.
+      const fang = (wish.kind ? wish.kind === 'vampire' || (wish.kind === 'orc' && isLower) : o2.fangs) ? Math.exp(-((Math.abs(a - Math.PI / 2) - 0.6) ** 2) / 0.02) : 0
+      const size = (0.065 + (wish.kind === 'orc' ? 0.16 : 0.06) * fang) * TOOTH_SIZE[wish.size ?? 'medium'] * (o2.toothScale ?? 1) * Math.min(1, outline(a) / 0.5 + 0.4)
       const base = shell(a, rho, isLower)
       // A base fica na altura da linha da boca: mais alta, furaria a pele inclinada do focinho.
       base[1] = seamAt(Math.cos(a), Math.sin(a)) * rho * rho + (isLower ? -0.004 : 0.004)
-      cone(base, size, size * 0.22, isLower)
+      cone(base, size, size * (wish.kind === 'serrated' ? 0.42 : 0.22), isLower, 1 - 0.9 * Math.max(0, 2 * (wish.shade ?? 0.5) - 1) * (1 - Math.sin(a)))
     }
   }
   // Língua: uma folha grossa sobre o assoalho, mais fina na ponta.
   const tongueAt: number[] = []
   const [LONG, AROUND] = [10, 8]
   const grid: number[][] = []
-  for (let i = 0; i <= LONG; i++) {
+  for (let i = 0; i <= LONG && opts.look?.tongue !== false; i++) {
     const t = i / LONG
     const z = (0.08 + 0.66 * t) * Lz
     const half = 0.3 * widthAt(z) * Math.sqrt(1 - Math.pow(t, 3) * 0.8)
@@ -749,8 +754,8 @@ export function buildMuzzleRig(
     }
     grid.push(row)
   }
-  for (let i = 0; i < LONG; i++) for (let k = 0; k < AROUND; k++) quad(grid[i][k], grid[i][(k + 1) % AROUND], grid[i + 1][(k + 1) % AROUND], grid[i + 1][k], false)
-  for (let k = 1; k + 1 < AROUND; k++) {
+  if (grid.length) for (let i = 0; i < LONG; i++) for (let k = 0; k < AROUND; k++) quad(grid[i][k], grid[i][(k + 1) % AROUND], grid[i + 1][(k + 1) % AROUND], grid[i + 1][k], false)
+  if (grid.length) for (let k = 1; k + 1 < AROUND; k++) {
     if (m.mirrored) tri.push(grid[LONG][0], grid[LONG][k + 1], grid[LONG][k])
     else tri.push(grid[LONG][0], grid[LONG][k], grid[LONG][k + 1])
   }

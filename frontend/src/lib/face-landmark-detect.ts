@@ -9,8 +9,9 @@ import * as THREE from 'three'
 import { createImageLandmarker } from './face-tracking'
 import { IS_LOCAL } from './runtime'
 import type { FaceLandmarks, LandmarkKey, V3 } from './face-frame'
-import { beastFace, behindBeak, mouthEnd, openBeak, paintedFace } from './painted-face'
+import { beastFace, behindBeak, mouthEnd, openBeak, paintedFace, underMoustache } from './painted-face'
 import { DepthMap } from './face-rig'
+import { lab } from './painted-eye'
 import { closedLash, readEyes, type EyeCorners } from './eye-color'
 
 /** Pontos do MediaPipe na ordem iBUG 68 (índice 0 = lado esquerdo da imagem). */
@@ -254,7 +255,10 @@ export async function detectFaceLandmarks(
     const texel = (p: { x: number; y: number }) => paint(Math.floor(p.x * SIZE), Math.floor(p.y * SIZE))
     const corners = [[33, 133, 159, 145], [362, 263, 386, 374]].map((ids) => ids.map((i) => face![i]) as EyeCorners)
     const shut = painted ? corners.map((eye) => closedLash(eye, texel)) : []
-    if (painted) widenMouth(face, points, paint, hit)
+    if (painted) {
+      lowerMouth(face, points, paint, hit)
+      widenMouth(face, points, paint, hit)
+    }
     if (shut[0] && shut[1]) corners.forEach(([a, b], e) => {
       const wide = Math.hypot(b.x - a.x, b.y - a.y)
       const [ux, uy] = [(b.x - a.x) / wide, (b.y - a.y) / wide]
@@ -319,12 +323,16 @@ export async function detectFaceLandmarks(
 /**
  * A boca pintada é alta (aberta) e a linha entre os lábios da outra leitura cai fora dela. Na altura da boca,
  * de baixo (0) para cima (1), as leituras certas dão 0,50 a 0,72; o erro visto, −0,35 e −0,18.
+ * E um olho lido longe do olho pintado (no cabelo, com o rosto todo torto) perde o rosto inteiro: em distâncias
+ * entre os olhos, o erro visto deu 0,59; as leituras certas, até 0,23.
  */
 export function missesMouth(human: FaceLandmarks, paint: FaceLandmarks): boolean {
   const v = (p: number[]) => new THREE.Vector3(p[0], p[1], p[2])
   const low = v(paint.lowerLip as V3)
   const up = v(paint.upperLip as V3).sub(low)
-  if (up.length() < 0.12 * v(paint.eyeLeft as V3).distanceTo(v(paint.eyeRight as V3))) return false
+  const eyes = v(paint.eyeLeft as V3).distanceTo(v(paint.eyeRight as V3))
+  if ((['eyeLeft', 'eyeRight'] as const).some((k) => v(human[k] as V3).distanceTo(v(paint[k] as V3)) > 0.4 * eyes)) return true
+  if (up.length() < 0.12 * eyes) return false
   const seam = v(human.upperLip as V3).add(v(human.lowerLip as V3)).multiplyScalar(0.5).sub(low).dot(up) / up.lengthSq()
   return seam < 0 || seam > 1
 }
@@ -339,6 +347,28 @@ export function crooked(face: FaceLandmarks): boolean {
   const [middle, span] = [a.clone().add(b).multiplyScalar(0.5), b.clone().sub(a)]
   const sides = [-v(face.mouthLeft as V3).sub(middle).dot(span), v(face.mouthRight as V3).sub(middle).dot(span)]
   return Math.min(...sides) < 0.3 * Math.max(...sides)
+}
+
+/** Boca lida em cima do bigode desce inteira até a fenda que fica embaixo dele. */
+function lowerMouth(
+  face: { x: number; y: number }[], points: (V3 | null)[], paint: (x: number, y: number) => V3 | null,
+  hit: (p: { x: number; y: number }) => V3 | null,
+): void {
+  const mid = (...ids: number[]) => ({ x: ids.reduce((s, i) => s + face[IBUG68[i]].x, 0) / ids.length, y: ids.reduce((s, i) => s + face[IBUG68[i]].y, 0) / ids.length })
+  const [a, b, seam] = [mid(36, 39), mid(42, 45), mid(62, 66)]
+  const [ux, uy] = [b.x - a.x, b.y - a.y]
+  const drop = underMoustache((v) => {
+    const line = [-0.12, -0.08, -0.04, 0, 0.04, 0.08, 0.12].flatMap((u) => {
+      const c = paint(Math.round((seam.x + u * ux - v * uy) * SIZE), Math.round((seam.y + u * uy + v * ux) * SIZE))
+      return c ? [lab(c)] : []
+    })
+    return line.length < 5 ? null : [0, 1, 2].map((k) => line.map((q) => q[k]).sort((p, q) => p - q)[line.length >> 1]) as V3
+  })
+  if (!drop) return
+  const down = Array.from({ length: 20 }, (_, k) => ({ x: face[IBUG68[48 + k]].x - drop * uy, y: face[IBUG68[48 + k]].y + drop * ux }))
+  const moved = down.map(hit)
+  if (moved.some((p) => !p)) return
+  moved.forEach((p, k) => { points[48 + k] = p; face[IBUG68[48 + k]] = { ...face[IBUG68[48 + k]], ...down[k] } })
 }
 
 /** Leva os cantos da boca até o fim da linha pintada; os pontos entre eles acompanham. */

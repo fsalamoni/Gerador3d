@@ -848,3 +848,10 @@ Uma mudança no caminho ao vivo só está pronta quando:
 - [Chromium: detecção de janela coberta no Windows](https://chromium.googlesource.com/chromium/src/+/master/docs/windows_native_window_occlusion_tracking.md)
 - [Fórum do OBS: câmera em Browser Source](https://obsproject.com/forum/threads/cant-get-mediastream-permissions-in-browser-source.143858/latest) (relatos de usuários, não documentação oficial)
 - three-vrm 3.5.4, `VRMUtils.rotateVRM0`: gira apenas modelos com `metaVersion` 0
+
+**Dentes, língua e íris (0.7.29).** A receita ganhou `look` (tipo, tamanho, cor e sombra dos dentes; com ou sem língua; com ou
+sem íris), escolhido no painel do rig e aplicado ao remontar; o `/obs` reconstrói igual. A língua agora é uma malha fechada, com
+o morph `tongueOut`. O MediaPipe não mede a língua: `live.tongue` (0 a 1) a põe para fora quando `jawOpen` passa de 0,45 e chega
+inteira em 0,75. É uma regra, não uma leitura: língua para fora com a boca pouco aberta não é reproduzida. O reflexo pintado na
+textura de um olho de uma cor só é apagado na montagem (`withoutGlint`), porque o brilho em 0 não o tirava; ainda sobra uma marca
+leve. No focinho, a língua não tem `tongueOut` e o olho esculpido não perde a íris.
