@@ -20,7 +20,7 @@ import FaceRigPanel from '../components/FaceRigPanel'
 import ModelHeadPanel, { CreatureTint } from '../components/ModelHeadPanel'
 import { useFaceTracking } from '../hooks/useFaceTracking'
 import { subscribeJobs } from '../lib/jobs-store'
-import { DEFAULT_RECIPE, DEFAULT_VIEW, loadRecipe, obsPath, saveView, type AvatarView } from '../lib/avatar-recipe'
+import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, loadRecipe, obsPath, saveView, type AvatarLive, type AvatarView } from '../lib/avatar-recipe'
 import { upload3DModel } from '../lib/upload-service'
 import { IS_LOCAL } from '../lib/runtime'
 import type { GenerationJob } from '../lib/firestore-types'
@@ -60,6 +60,8 @@ export default function StudioPage() {
   })
   const [jobs, setJobs] = useState<GenerationJob[]>([])
   const [rigMode, setRigMode] = useState(false)
+  // Lista de avatares recolhível: aberta, ela empurra os outros controles para longe.
+  const [listOpen, setListOpen] = useState(source.kind === 'none')
   const firstSourceChange = useRef(true)
 
   useEffect(() => subscribeJobs(setJobs), [])
@@ -116,16 +118,79 @@ export default function StudioPage() {
   // Enquadramento: vale na hora no Studio e vai na receita, para o OBS mostrar igual.
   const modelUrl = source.kind === 'none' ? '' : source.url
   const [view, setView] = useState<AvatarView>(DEFAULT_VIEW)
+  const [live, setLive] = useState<AvatarLive>(DEFAULT_LIVE)
   useEffect(() => {
     let stale = false
     setView(DEFAULT_VIEW)
-    void loadRecipe(modelUrl).then((r) => { if (!stale && r?.view) setView(r.view) })
+    setLive(DEFAULT_LIVE)
+    void loadRecipe(modelUrl).then((r) => {
+      if (stale) return
+      if (r?.view) setView(r.view)
+      if (r?.live) setLive(r.live)
+    })
     return () => { stale = true }
   }, [modelUrl])
+  const keepAll = (v: AvatarView, l: AvatarLive) =>
+    void saveView(modelUrl, v, { ...DEFAULT_RECIPE, hair: modelUrl === MODEL_HEAD }, l).then(() => setEdits((n) => n + 1))
   const frame = (next: AvatarView, keep = false) => {
     setView(next)
     avatarRef.current?.setView(next)
-    if (keep) void saveView(modelUrl, next, { ...DEFAULT_RECIPE, hair: modelUrl === MODEL_HEAD }).then(() => setEdits((n) => n + 1))
+    if (keep) keepAll(next, live)
+  }
+  const tune = (next: AvatarLive, keep = false) => {
+    setLive(next)
+    avatarRef.current?.setLive(next)
+    if (keep) keepAll(view, next)
+  }
+  // Roda do mouse aproxima, arrastar move: o mesmo enquadramento dos controles, guardado ao soltar.
+  const drag = useRef<{ x: number; y: number; view: AvatarView } | null>(null)
+  const wheelSave = useRef<ReturnType<typeof setTimeout>>()
+  const stage = useRef<HTMLDivElement>(null)
+  const latest = useRef({ view, live, frame })
+  latest.current = { view, live, frame }
+  useEffect(() => {
+    const el = stage.current
+    if (!el || rigMode || !modelUrl) return
+    const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const v = latest.current.view
+      const next = { ...v, zoom: clamp(v.zoom * Math.exp(-e.deltaY * 0.001), 0.4, 2.5) }
+      latest.current.frame(next)
+      clearTimeout(wheelSave.current)
+      wheelSave.current = setTimeout(() => latest.current.frame(latest.current.view, true), 400)
+    }
+    const down = (e: PointerEvent) => { drag.current = { x: e.clientX, y: e.clientY, view: latest.current.view }; el.setPointerCapture(e.pointerId) }
+    const move = (e: PointerEvent) => {
+      const d = drag.current
+      if (!d) return
+      const half = el.clientHeight / 2
+      latest.current.frame({ ...d.view, x: clamp(d.view.x + (e.clientX - d.x) / half / (el.clientWidth / el.clientHeight), -1, 1), y: clamp(d.view.y - (e.clientY - d.y) / half, -1, 1) })
+    }
+    const up = () => { if (drag.current) latest.current.frame(latest.current.view, true); drag.current = null }
+    el.addEventListener('wheel', wheel, { passive: false })
+    el.addEventListener('pointerdown', down)
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', up)
+    el.addEventListener('pointercancel', up)
+    return () => {
+      el.removeEventListener('wheel', wheel)
+      el.removeEventListener('pointerdown', down)
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', up)
+      el.removeEventListener('pointercancel', up)
+    }
+  }, [rigMode, modelUrl])
+  const bgInput = useRef<HTMLInputElement>(null)
+  /** Imagem de fundo enviada: reduzida a 1280 px em JPEG para caber na receita (e chegar ao OBS). */
+  async function onPickBackground(file: File) {
+    const bitmap = await createImageBitmap(file)
+    const k = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(bitmap.width * k)
+    canvas.height = Math.round(bitmap.height * k)
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    tune({ ...live, bg: canvas.toDataURL('image/jpeg', 0.82) }, true)
   }
 
   return (
@@ -138,7 +203,7 @@ export default function StudioPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Avatar viewport */}
         <div className="lg:col-span-2">
-          <div className="relative h-[28rem] overflow-hidden rounded-2xl border border-white/10 bg-slate-900">
+          <div ref={stage} className={`relative h-[28rem] overflow-hidden rounded-2xl border border-white/10 bg-slate-900 ${rigMode || !modelUrl ? '' : 'cursor-grab touch-none'}`}>
             <AvatarCanvas
               ref={avatarRef}
               modelUrl={source.kind === 'none' ? undefined : source.url}
@@ -279,17 +344,80 @@ export default function StudioPage() {
                   />
                 </label>
               ))}
-              <p className="mt-1 text-[11px] text-slate-500">O OBS mostra o mesmo enquadramento.</p>
+              <p className="mt-1 text-[11px] text-slate-500">Também com o mouse sobre o personagem: a roda aproxima, arrastar move. O OBS mostra igual.</p>
+            </div>
+          )}
+
+          {modelUrl && (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Olhos, boca e fundo</p>
+                <button type="button" onClick={() => tune(DEFAULT_LIVE, true)} className="text-xs text-slate-400 hover:text-white">
+                  Padrão
+                </button>
+              </div>
+              {([['blink', 'Fechar dos olhos', 0.5, 2], ['jaw', 'Abertura da boca', 0.5, 2], ['expr', 'Força das expressões', 0.5, 2.5], ['shine', 'Brilho dos olhos', 0, 2]] as const).map(([key, label, min, max]) => (
+                <label key={key} className="mt-1 block text-xs text-slate-300">
+                  {label} <span className="text-slate-500">{Math.round(live[key] * 100)}%</span>
+                  <input
+                    type="range" min={min} max={max} step={0.05} value={live[key]} className="w-full"
+                    onChange={(e) => tune({ ...live, [key]: Number(e.target.value) })}
+                    onPointerUp={() => tune(live, true)}
+                    onKeyUp={() => tune(live, true)}
+                  />
+                </label>
+              ))}
+              <label className="mt-1 flex items-center gap-2 text-xs text-slate-300">
+                Cor do brilho
+                <input
+                  type="color" value={live.shineColor ?? '#ffffff'} className="h-6 w-10 bg-transparent"
+                  onChange={(e) => tune({ ...live, shineColor: e.target.value })}
+                  onBlur={() => tune(live, true)}
+                />
+                {live.shineColor && (
+                  <button type="button" onClick={() => tune({ ...live, shineColor: undefined }, true)} className="text-slate-400 hover:text-white">
+                    branco
+                  </button>
+                )}
+              </label>
+              <label className="mt-2 block text-xs text-slate-300">
+                Fundo
+                <select
+                  value={live.bg ? (live.bg in BACKGROUNDS ? live.bg : 'imagem') : ''}
+                  onChange={(e) => (e.target.value === 'imagem' ? bgInput.current?.click() : tune({ ...live, bg: e.target.value || undefined }, true))}
+                  className="mt-1 w-full rounded-lg border border-white/10 bg-slate-800 px-2 py-1.5 text-sm text-slate-200"
+                >
+                  <option value="">Sem fundo (transparente no OBS)</option>
+                  {Object.entries(BACKGROUNDS).map(([id, b]) => <option key={id} value={id}>{b.label}</option>)}
+                  <option value="imagem">Enviar imagem…</option>
+                </select>
+              </label>
+              <input
+                ref={bgInput} type="file" accept="image/*" className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) void onPickBackground(file).catch(() => {})
+                }}
+              />
+              <p className="mt-1 text-[11px] text-slate-500">Vale na hora e fica guardado com o personagem. O OBS mostra igual.</p>
             </div>
           )}
 
           {/* Avatar source */}
           <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-            <p className="mb-3 text-xs font-medium uppercase tracking-wider text-slate-500">
-              {t('studio.source')}
-            </p>
+            <button
+              type="button" aria-expanded={listOpen} onClick={() => setListOpen((o) => !o)}
+              className="flex w-full items-center justify-between gap-2 text-left text-xs font-medium uppercase tracking-wider text-slate-500 hover:text-slate-300"
+            >
+              <span className="truncate">
+                {t('studio.source')}
+                {!listOpen && source.kind !== 'none' && <span className="ml-2 normal-case tracking-normal text-slate-300">{source.label}</span>}
+              </span>
+              <span aria-hidden>{listOpen ? '▾' : '▸'}</span>
+            </button>
 
-            <div className="space-y-2">
+            <div className={listOpen ? 'mt-3 space-y-2' : 'hidden'}>
               <SourceButton
                 active={source.kind === 'none'}
                 label={t('studio.sourceNone')}

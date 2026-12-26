@@ -56,4 +56,26 @@ for (const c of [true, false]) {
   ok('sorriso largo não fecha o olho' + tag, seen(0.224, 0.381, c) < 0.3, seen(0.224, 0.381, c))
 }
 ok('personagem sem a forma de olhar para baixo também fecha todo', closes(0.726, 0.859, ['eyeBlinkLeft']) > 0.94)
+
+// Alcance escolhido pelo usuário (receita, `live`): a piscada fecha mais cedo e a boca abre mais.
+function driven(shapes: Record<string, number>, reach: { blink: number; jaw: number }, name: string): number {
+  const mesh = new THREE.Mesh()
+  mesh.morphTargetDictionary = { eyeBlinkLeft: 0, eyeLookDownLeft: 1, jawOpen: 2, mouthSmileLeft: 3 }
+  mesh.morphTargetInfluences = [0, 0, 0, 0]
+  for (let t = 0; t < 40; t++) applyFaceToGlbMorphs(mesh, { blendshapes: shapes, matrix: null }, 0.5, reach)
+  return mesh.morphTargetInfluences[mesh.morphTargetDictionary[name]]
+}
+// Cabeça 25° erguida, olho fechado, calibrado: a piscada sozinha chega a 75%.
+const up = { eyeBlinkLeft: cal(0.541, 0.149), eyeLookDownLeft: cal(0.779, 0.294), jawOpen: 0.6, mouthSmileLeft: 0.5 }
+const shutUp = (k: number) => Math.min(1, blinks * driven(up, { blink: k, jaw: 1 }, 'eyeBlinkLeft') + gaze * driven(up, { blink: k, jaw: 1 }, 'eyeLookDownLeft'))
+ok('alcance da piscada 1 não muda nada', shutUp(1) < 0.9, shutUp(1))
+ok('alcance da piscada 1,6 quase fecha o olho com a cabeça erguida', shutUp(1.6) > 0.95, shutUp(1.6))
+ok('alcance da piscada 2 fecha o olho com a cabeça erguida', shutUp(2) > 0.99, shutUp(2))
+ok('a piscada nunca passa de 1', driven({ ...up, eyeBlinkLeft: 1, eyeLookDownLeft: 0 }, { blink: 2, jaw: 1 }, 'eyeBlinkLeft') <= 1)
+ok('alcance da boca 1 não muda nada', Math.abs(driven(up, { blink: 1, jaw: 1 }, 'jawOpen') - 0.6) < 1e-3)
+ok('alcance da boca 1,5 abre mais', Math.abs(driven(up, { blink: 1, jaw: 1.5 }, 'jawOpen') - 0.9) < 1e-3)
+ok('boca toda aberta com alcance 2 para em 1,3', Math.abs(driven({ ...up, jawOpen: 1 }, { blink: 1, jaw: 2 }, 'jawOpen') - 1.3) < 1e-3)
+ok('piscada a 0,9 fecha tudo', driven({ ...up, eyeBlinkLeft: 0.1 + 0.56 * 0.9 * 0.95, eyeLookDownLeft: 0 }, { blink: 1, jaw: 1 }, 'eyeBlinkLeft') > 0.999)
+ok('alcance menor que 1 abre menos', Math.abs(driven({ ...up, jawOpen: 1 }, { blink: 1, jaw: 0.5 }, 'jawOpen') - 0.5) < 1e-3)
+ok('o alcance não mexe nas outras formas', Math.abs(driven(up, { blink: 2, jaw: 2 }, 'mouthSmileLeft') - 0.5) < 1e-3)
 process.exit(failed ? 1 : 0)
