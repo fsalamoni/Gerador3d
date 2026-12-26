@@ -201,7 +201,8 @@ export class FaceStabilizer {
     // Cabeça para cima dá inclinação negativa; conta a partir da pose de repouso, quando calibrada.
     this.lift = pose ? (-(pose.pitch - (this.neutralPose?.pitch ?? 0)) * 180) / Math.PI : 0
 
-    if (this.sampling) {
+    // Quadro sem rosto não conta: senão "Calibrar" diante de uma câmera vazia guardava um repouso zerado.
+    if (this.sampling && pose) {
       this.accumulate(frame.blendshapes, pose)
       // While calibrating, pass through lightly smoothed values so the avatar
       // keeps moving but no calibration is applied yet.

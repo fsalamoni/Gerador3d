@@ -144,6 +144,11 @@ no `/obs` e na mesa), e o Estúdio avisa quando passa 1,5 s sem rosto (`faceSeen
 só na transição, nada por quadro). Limites: o seletor só existe no Estúdio; a troca automática foi
 conferida só por leitura, não num PC com as duas câmeras.
 
+**Calibração sem rosto (corrigido na 0.7.48):** `FaceStabilizer` contava quadros sem pose durante a
+calibração: diante de uma câmera vazia terminava em 30 quadros com o repouso zerado. Agora só quadro
+com rosto conta (`tests/olhar.ts`), o botão fica desligado sem rosto e o Estúdio tem "Desfazer
+calibração". A mesa ainda não tem o botão de desfazer.
+
 ## Plano, em ordem
 
 **Etapa 1: o que se monta é o que se transmite (M1, M2). Feita, falta validar no PC do Flavio.**

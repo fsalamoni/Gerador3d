@@ -3,7 +3,7 @@
  * AvatarCanvas), with an avatar source selector and an OBS-capture link.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Camera,
   CameraOff,
@@ -59,6 +59,7 @@ export default function StudioPage() {
     start,
     stop,
     calibrate,
+    resetCalibration,
     calibrating,
     calibrated,
     cameras,
@@ -68,6 +69,7 @@ export default function StudioPage() {
   } = useFaceTracking((frame) => avatarRef.current?.applyFrame(frame))
 
   const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
   const [source, setSource] = useState<Source>(() => {
     const m = searchParams.get('model')
     const k = searchParams.get('kind')
@@ -467,6 +469,9 @@ export default function StudioPage() {
               modelUrl={source.kind === 'none' ? '' : source.url}
               auto={searchParams.get('rig') === '1'}
               onClose={() => setRigMode(false)}
+              // Quem veio da biblioteca ou da geração (rig=1 no endereço) volta para lá; senão, para o Estúdio.
+              onBack={() => (searchParams.get('rig') === '1' ? navigate(-1) : setRigMode(false))}
+              onCancel={() => { setRigMode(false); setReload((n) => n + 1); setEdits((n) => n + 1) }}
               onBuilt={() => {}}
             />
           ) : (
@@ -496,7 +501,7 @@ export default function StudioPage() {
               <button
                 type="button"
                 onClick={calibrate}
-                disabled={calibrating}
+                disabled={calibrating || !faceSeen}
                 className={`mt-2 flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition disabled:opacity-60 ${
                   calibrated
                     ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
@@ -519,6 +524,11 @@ export default function StudioPage() {
                     {t('studio.calibrate')}
                   </>
                 )}
+              </button>
+            )}
+            {running && calibrated && !calibrating && (
+              <button type="button" onClick={resetCalibration} className="mt-1 w-full text-center text-[11px] text-slate-400 hover:text-white">
+                Desfazer calibração
               </button>
             )}
             {cameras.length > 1 && (
