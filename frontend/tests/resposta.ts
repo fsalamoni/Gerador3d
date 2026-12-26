@@ -15,19 +15,19 @@ function noise(amp: number) {
 }
 
 /** Passa `signal(t)` pela cadeia: câmera a `camFps`, desenho a `drawFps`. Devolve [t, saída] por quadro desenhado. */
-function run(signal: (t: number) => number, seconds: number, camFps = 30, drawFps = 60, amp = 0.012): [number, number][] {
+function run(signal: (t: number) => number, seconds: number, camFps = 30, drawFps = 60, amp = 0.012, name = 'mouthPucker'): [number, number][] {
   const stab = new FaceStabilizer()
   const mesh = new THREE.Mesh()
-  mesh.morphTargetDictionary = { mouthPucker: 0 }
+  mesh.morphTargetDictionary = { [name]: 0 }
   mesh.morphTargetInfluences = [0]
   const jitter = noise(amp)
-  let frame = { blendshapes: { mouthPucker: 0 }, matrix: null as number[] | null }
+  let frame = { blendshapes: { [name]: 0 } as Record<string, number>, matrix: null as number[] | null }
   const out: [number, number][] = []
   let nextCam = 0
   for (let i = 0; i < seconds * drawFps; i++) {
     const t = i / drawFps
     while (nextCam <= t + 1e-9) {
-      frame = stab.process({ blendshapes: { mouthPucker: Math.min(1, Math.max(0, signal(nextCam) + jitter())) }, matrix: null }, nextCam * 1000)
+      frame = stab.process({ blendshapes: { [name]: Math.min(1, Math.max(0, signal(nextCam) + jitter())) }, matrix: null }, nextCam * 1000)
       nextCam += 1 / camFps
     }
     applyFaceToGlbMorphs(mesh, frame, renderLerp(1 / drawFps))
@@ -59,6 +59,14 @@ function step(): number {
   const out = run((t) => (t < 1 ? 0.1 : 0.8), 3, 30, 60, 0)
   return (out.find(([t, v]) => t >= 1 && v >= 0.1 + 0.9 * 0.7)![0] - 1) * 1000
 }
+
+/** Piscada rápida: a câmera lê olho fechado (0,7) por `ms`. Devolve o máximo que a pálpebra do personagem fecha. */
+function blink(ms: number, camFps = 30): number {
+  return Math.max(...run((t) => (t >= 1 && t < 1 + ms / 1000 ? 0.7 : 0.1), 2, camFps, 60, 0.012, 'eyeBlinkLeft').map(([, v]) => v))
+}
+const pisca = { p100: blink(100), p133: blink(133), p100a60: blink(100, 60) }
+console.log(JSON.stringify(pisca, (_, v) => (typeof v === 'number' ? +v.toFixed(3) : v)))
+ok('piscada de 100 ms fecha o olho quase todo (a 30 e a 60 quadros da câmera)', pisca.p100 > 0.85 && pisca.p100a60 > 0.85, pisca)
 
 const r = { fala3: speech(3), fala5: speech(5), fala5a30: speech(5, 30, 30), parado: rest(), salto: step() }
 console.log(JSON.stringify(r, (_, v) => (typeof v === 'number' ? +v.toFixed(3) : v)))

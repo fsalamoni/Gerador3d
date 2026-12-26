@@ -2,6 +2,21 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.52 — 2026-12-26 (boca chega mais cedo ao fim do movimento)
+
+Suavização das expressões mais solta: corte mínimo 2,5 (era 1,5), beta 10 (era 6), passo do desenho de 12 ms
+(era 20). Medido na página `/obs` no PC do dono, câmera simulada, personagem gerado de 27 mil faces, do
+instante da troca na câmera até o comando do rosto, mediana, antes e depois:
+
+- Boca a 90% do movimento: 87 ms para 52 a 55 ms a 30 quadros por segundo; 68 ms para 51 ms a 60.
+- Boca à metade do movimento: igual (52 e 51 ms a 30; 33 a 60).
+- Piscada à metade: 79 para 65 a 68 ms a 30; 68 para 50 a 53 ms a 60. A 90%: sem ganho a 30 (143 a 163 para
+  162 a 187 ms); 139 para 122 a 125 ms a 60.
+- Tremor com o rosto parado e ruído na imagem: igual (desvio 0,002 a 0,006 antes e depois).
+
+Não mede a câmera real nem o OBS. Pela mudança de pixels na tela, o fim do movimento (90%) não melhorou, e a
+60 quadros piorou (88 para 117 ms): há outra etapa lenta ainda não identificada.
+
 ## 0.7.51 — 2026-12-26 (olhos dos personagens gerados: piscada sem remendo)
 
 Achado ao gerar doze personagens do dono (humanos realistas, ilustrações, anões, orc, hobgoblin, gatos, lagarto):
