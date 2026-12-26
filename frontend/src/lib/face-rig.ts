@@ -18,7 +18,7 @@ import type { FaceTemplate, TemplatePart, V3 } from './face-template'
 import { EditMesh } from './face-mesh-cut'
 import { reduceGeometry } from './mesh-reduce'
 import { buildMuzzleRig, muzzleFrame, readTexels, skinColor, TOOTH_SIZE } from './muzzle-rig'
-import { findMouthGap, shutMouth, throatDark, throatFilm, type MouthGap } from './mouth-gap'
+import { dentLift, findMouthGap, seenGap, shutMouth, throatDark, throatFilm, type MouthGap } from './mouth-gap'
 import { gapOf, hull, buttonEye, goggleEye, lab, ownIrises, paintedEye, paleSkin, type OwnIris, type PaintedEye } from './painted-eye'
 import { computeFaceFrame, faceForward, meshCentroid, type FaceLandmarks } from './face-frame'
 
@@ -298,6 +298,9 @@ export function nameMorphs(mesh: THREE.Mesh, source: THREE.BufferGeometry): void
   }
 }
 
+/** Fundura (cm da referência) abaixo da qual a boca aberta do modelo não tem interior: nem língua nem dente cabem. */
+const DENT = 1.2
+
 /** Constrói o rosto completo. Troca `mesh.geometry` e devolve os nomes dos morphs. */
 export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTemplate, opts: FaceRigOptions): string[] {
   const source = reduceGeometry(sourceGeometry(mesh), RIG_TARGET_VERTICES)
@@ -394,7 +397,6 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       from.push(tp(L68[i]))
       to.push(here(lm.points[i]))
     }
-    openShut()
   } else {
     const pair = (a: V3, b?: V3) => { if (b) { from.push(a); to.push(here(b)) } }
     pair(tplEye[0], lm.eyeLeft)
@@ -407,6 +409,29 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     pair(tp(L68[24]), lm.browRight)
     pair(tp(L68[8]), lm.jaw)
   }
+  // Boca que o modelo já traz aberta: não se corta nem se põe dente e língua de fábrica no meio.
+  let gap = opts.mouth
+    ? findMouthGap(P, edit.tri, { left: here(lm.mouthLeft), right: here(lm.mouthRight), upper: here(lm.upperLip), lower: here(lm.lowerLip) }, mirrored)
+    : null
+  /** Vão raso que foi fechado: os lábios se encontram onde estava a beira de cima. */
+  let dent: MouthGap | null = null
+  // Vão raso é um sulco ou uma mancha afundada, sem nada dentro: fecha, e a boca segue como a de lábios encostados.
+  // Bem mais alto que fundo é o vão entre as pontas do bigode: a pele ali é parede, e fechar abriria um buraco.
+  const amid = gap ? (gap.x0 + gap.x1) / 2 : 0
+  const deep = gap ? gap.front(amid) - gap.back(amid) : 0
+  if (gap && deep < DENT && gap.upper(amid) - gap.lower(amid) < 1.7 * deep) {
+    const jaw = gap.jaw(P, edit.tri, edit.count)
+    const cell = gap.width / 120
+    const front = new DepthMap(P, edit.tri, gap.x0 - 10 * cell, gap.middle(amid, gap.front(amid)) - 100 * cell, 160, 200, cell)
+    const g = seenGap(gap, (x, y) => front.at(x, y))
+    // O corte passa um fio abaixo da beira de cima: acima dela, a sobra ficaria presa no lábio de baixo.
+    const line = (x: number) => g.upper(x) - 0.01 * g.width
+    dent = { ...g, lower: line, upper: line }
+    for (let v = 0; v < edit.count; v++) if (jaw[v] > 0) P[v * 3 + 1] += jaw[v] * dentLift(g, P[v * 3], P[v * 3 + 1])
+    for (const q of to) if (q[1] < gap.middle(q[0], q[2])) q[1] += dentLift(g, q[0], q[1])
+    gap = null
+  }
+  if (lm.points) openShut()
   // Pontos detectados têm ruído de ~1 mm: não passar exatamente por eles.
   const fit: Warp = fitWarp(from, to, lm.points ? 0.03 : 1e-3)
   const S = fit.scale
@@ -461,11 +486,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     return s
   }
   const paintOn = opts.mouth || opts.eyes ? painter() : null
-  // Boca que o modelo já traz aberta: não se corta nem se põe dente e língua de fábrica no meio.
-  const gap = opts.mouth
-    ? findMouthGap(P, edit.tri, { left: here(lm.mouthLeft), right: here(lm.mouthRight), upper: here(lm.upperLip), lower: here(lm.lowerLip) }, mirrored)
-    : null
-  if (opts.mouth) crease = gap ? gapLine(gap, placeSeam()) : findCrease(placeSeam())
+  if (opts.mouth) crease = gap ?? dent ? gapLine((gap ?? dent)!, placeSeam()) : findCrease(placeSeam())
   const seam = placeSeam()
   const [xL, xR] = [seam[0][0], seam[seam.length - 1][0]]
   const eyes: EyeFit[] = opts.eyes ? fitEyes() : []
@@ -672,6 +693,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       }
       for (const [k, l] of members) for (const v of l) for (let c = 0; c < 3; c++) P[v * 3 + c] = at.get(k)![c]
     }
+    if (dent) shutSlit(dent)
   }
 
   const lidRim: { v: number; eye: EyeFit }[] = []
@@ -1495,6 +1517,29 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const out = Math.max(0, g.x0 - x, x - g.x1)
       return [x, y, ((g.lower(x) + g.upper(x)) / 2 - y) * (1 - smooth(out / (0.2 * g.width)))]
     })
+  }
+
+  /** O corte tira a pele que ficou atrás dos lábios do sulco fechado; o de baixo sobe o que ela deixou de fresta. */
+  function shutSlit(g: MouthGap): void {
+    const N = 48
+    const cell = g.width / 120
+    const seen = new DepthMap(P, edit.tri, xL - 2 * cell, Math.min(...seam.map((p) => p[1])) - 30 * cell, Math.ceil((xR - xL) / cell) + 5, 160, cell)
+    let slit = Array.from({ length: N + 1 }, (_, k) => {
+      const [x, y] = along(seam, xL + ((xR - xL) * k) / N)
+      const skin = g.front(x) - 0.3 * (g.front(x) - g.back(x))
+      const reach = (dir: number) => { for (let d = 0; d < 24; d++) if (seen.at(x, y + dir * d * cell) > skin) return d * cell; return 0 }
+      return reach(1) + reach(-1)
+    })
+    for (let pass = 0; pass < 2; pass++) slit = slit.map((q, k) => (slit[Math.max(0, k - 1)] + 2 * q + slit[Math.min(N, k + 1)]) / 4)
+    for (let v = 0; v < edit.count; v++) {
+      const [x, y] = [P[v * 3], P[v * 3 + 1]]
+      const s = along(seam, x)
+      if ((lip.get(v) ?? (y < s[1] ? -1 : 1)) > 0) continue
+      const f = Math.max(0, Math.min(1, (x - xL) / (xR - xL))) * N
+      const k = Math.min(N - 1, Math.floor(f))
+      const beside = Math.max(0, xL - x, x - xR)
+      P[v * 3 + 1] += (slit[k] + (slit[k + 1] - slit[k]) * (f - k)) * Math.exp(-(((y - s[1]) / (0.5 * g.width)) ** 2) - (beside / (0.1 * g.width)) ** 2)
+    }
   }
 
   /**

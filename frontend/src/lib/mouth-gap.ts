@@ -246,6 +246,41 @@ export function shutMouth(g: MouthGap, p: number[] | Float32Array, lift: Float32
   return open
 }
 
+/**
+ * O mesmo vão com as beiras onde quem olha de frente as vê: num rosto inclinado o lábio de cima desce à frente do de
+ * baixo, e a altura medida por dentro passa da beira. `depth` é a superfície vista de frente.
+ */
+export function seenGap(g: MouthGap, depth: (x: number, y: number) => number): MouthGap {
+  const N = 48
+  const edge = (side: 1 | -1) => {
+    let line = Array.from({ length: N + 1 }, (_, k) => {
+      const x = g.x0 + ((g.x1 - g.x0) * k) / N
+      const lips = g.front(x) - 0.2 * (g.front(x) - g.back(x))
+      const middle = (g.lower(x) + g.upper(x)) / 2
+      const reach = (g.upper(x) - g.lower(x)) / 2 + 0.1 * g.width
+      for (let d = 0; d < reach; d += 0.005 * g.width) if (depth(x, middle + side * d) > lips) return middle + side * d
+      return side > 0 ? g.upper(x) : g.lower(x)
+    })
+    for (let pass = 0; pass < 2; pass++) line = line.map((q, k) => (line[Math.max(0, k - 1)] + 2 * q + line[Math.min(N, k + 1)]) / 4)
+    return (x: number) => {
+      const f = clamp((x - g.x0) / (g.x1 - g.x0), 0, 1) * N
+      const k = Math.min(N - 1, Math.floor(f))
+      return line[k] + (line[k + 1] - line[k]) * (f - k)
+    }
+  }
+  return { ...g, lower: edge(-1), upper: edge(1) }
+}
+
+/**
+ * O quanto um ponto do lábio de baixo sobe para encostar no de cima, numa boca que é só um sulco. Alcança o dobro
+ * da altura do vão: mais curto, a pele de baixo passaria por cima de si mesma.
+ */
+export function dentLift(g: MouthGap, x: number, y: number): number {
+  const tall = g.upper(x) - g.lower(x)
+  const beside = Math.max(0, g.x0 - x, x - g.x1)
+  return tall * Math.exp(-(((y - g.lower(x)) / Math.max(0.25 * g.width, 2 * tall)) ** 2) - (beside / (0.15 * g.width)) ** 2)
+}
+
 /** Quanto escurecer cada ponto da boca que o modelo trouxe aberta: nada nos lábios e dentes da frente, quase tudo na garganta. */
 export function throatDark(g: MouthGap, p: ArrayLike<number>, count: number): Float32Array {
   return Float32Array.from({ length: count }, (_, v) => {
