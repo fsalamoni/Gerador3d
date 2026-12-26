@@ -2,6 +2,17 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.41 — 2026-12-26 (olho de desenho fecha inteiro)
+
+- Olho de desenho bem maior que o contorno dos pontos (gnomo, palhaço, monstro, policial): sobrava íris e branco
+  abaixo da pálpebra fechada. O contorno cresce até onde a pintura do olho acaba, e a pálpebra de cima vai mais
+  longe e passa mais à frente da de baixo. Em 99 rostos, mudam 38.
+- Íris: menor raio de 0,16 para 0,14. Em 22 olhos marcados à mão, erro médio 0,285 para 0,253 raio, nenhum pior.
+- Medido: a dobra do pescoço (0.7.40) não tem custo mensurável (0,5 a 0,6 ms por quadro com e sem ela, 1920x1080).
+  Mexer em 12 controles do Estúdio depois de montado não deixa material sem a dobra.
+- Limites: a íris direita de um ruivo segue fora do centro (é quase tão clara quanto o branco); o olho que é só uma
+  mancha escura não tem teste próprio; num personagem a linha do olho fechado fica um pouco serrilhada.
+
 ## 0.7.40 — 2026-12-26 (ombros parados quando a cabeça vira, íris no lugar)
 
 - A pose girava o busto inteiro e a borda cortada de baixo aparecia. Agora os ombros ficam parados e o pescoço

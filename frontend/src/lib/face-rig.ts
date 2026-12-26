@@ -19,7 +19,7 @@ import { EditMesh } from './face-mesh-cut'
 import { reduceGeometry } from './mesh-reduce'
 import { buildMuzzleRig, muzzleFrame, readTexels, skinColor, TOOTH_SIZE } from './muzzle-rig'
 import { findMouthGap, type MouthGap } from './mouth-gap'
-import { gapOf, buttonEye, goggleEye, lab, ownIrises, paintedEye, paleSkin, type OwnIris, type PaintedEye } from './painted-eye'
+import { gapOf, hull, buttonEye, goggleEye, lab, ownIrises, paintedEye, paleSkin, type OwnIris, type PaintedEye } from './painted-eye'
 import { computeFaceFrame, faceForward, meshCentroid, type FaceLandmarks } from './face-frame'
 
 export const MOUTH_INTERIOR_NAME = 'GR3D_MouthInterior'
@@ -261,6 +261,8 @@ interface EyeFit {
   own?: { iris?: PaintedEye['iris']; look: [number, number]; paint: Paint }
   /** Olho grande pintado: íris (raio e cor) e cor da pele em volta. A pálpebra é fabricada. */
   drawn?: { iris?: PaintedEye['iris']; skin: V3; human: EyeFit; look: [number, number]; paint: Paint; lid: V3[]; around: V3[]; lash: V3 }
+  /** O contorno desceu até o fim de um olho de desenho: a pálpebra de cima vai mais longe, e passa mais à frente da de baixo. */
+  grown?: boolean
 }
 
 const originals = new WeakMap<THREE.Mesh, { source: THREE.BufferGeometry; built: THREE.BufferGeometry }>()
@@ -1087,10 +1089,72 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const see = fits.map((e, k) => { const [x, y] = mid(...e.rim); return paintOn(new DepthMap(P, edit.tri, x - 0.9 * wide[k], y - 0.9 * wide[k], 217, 217, wide[k] / 120)) })
     const found = ownIrises(see, rims)
     if (!found) return fits
-    return fits.map((e, k) => {
-      const grown = toPaintedEdge(e, see[k], found[k])
-      return { ...grown, own: { iris: found[k], look: found[k].look, paint: ownPaint(see[k], grown.rim.map(([x, y]) => [x, y]), found[k]) } }
+    const cheek = cheekTone(fits.map((e) => e.rim), see)
+    const grown = fits.map((e, k) => { const near = toPaintedEdge(e, see[k], found[k]); return cheek ? growToPaint(near, see[k], found[k], cheek) : near })
+    const flat = grown.map((e) => e.rim.map(([x, y]): [number, number] => [x, y]))
+    const tall = (l: number[][]) => Math.max(...l.map((p) => p[1])) - Math.min(...l.map((p) => p[1]))
+    // O contorno cresceu muito: a íris foi medida num pedaço do olho, e agora ele está inteiro.
+    const iris = flat.some((r, k) => tall(r) > 1.25 * tall(rims[k])) ? ownIrises(see, flat) ?? found : found
+    return grown.map((e, k) => ({ ...e, own: { iris: iris[k], look: iris[k].look, paint: ownPaint(see[k], flat[k], iris[k]) } }))
+  }
+
+  /** A pele (Lab) bem abaixo dos dois olhos: a cor mais comum, que um nariz de palhaço de um lado só não muda. */
+  function cheekTone(rims: V3[][], see: ((x: number, y: number) => V3 | null)[]): V3 | null {
+    const tones = rims.flatMap((rim, k) => {
+      const low = lidLine(rim, false)
+      const [x0, x1] = [low[0][0], low[low.length - 1][0]]
+      return Array.from({ length: 25 }, (_, i) => x0 + ((x1 - x0) * i) / 24).flatMap((x) => [0.5, 0.55, 0.6].flatMap((d) => { const q = see[k](x, along(low, x)[1] - d * (x1 - x0)); return q ? [lab(q) as V3] : [] }))
     })
+    if (tones.length < 50) return null
+    const alike = tones.map((q) => tones.filter((o) => Math.hypot(q[1] - o[1], q[2] - o[2]) < 9)).reduce((m, l) => (l.length > m.length ? l : m))
+    return [0, 1, 2].map((c) => alike.map((q) => q[c]).sort((a, b) => a - b)[alike.length >> 1]) as V3
+  }
+
+  /**
+   * Olho de desenho bem maior que o contorno dos pontos: sobrava íris e branco abaixo da pálpebra fechada. Em leque
+   * a partir do meio, o contorno vai até onde a cor do olho acaba. Só para baixo e para os lados: em cima há cílio e sobrancelha.
+   */
+  function growToPaint(e: EyeFit, see: (x: number, y: number) => V3 | null, iris: OwnIris, cheek: V3): EyeFit {
+    const wide = Math.max(...e.rim.map((p) => p[0])) - Math.min(...e.rim.map((p) => p[0]))
+    const hue = (q: number[], o: number[]) => Math.hypot(q[1] - o[1], q[2] - o[2])
+    const [white, color] = [lab(iris.white), lab(iris.color)]
+    const apart = (o: number[]) => hue(o, cheek) > Math.max(12, 0.5 * Math.hypot(cheek[1], cheek[2]))
+    // Branco mais escuro que a pele é o rosado da pálpebra.
+    const [pale, dark] = [apart(white) && white[0] > cheek[0] - 10, apart(color)]
+    // Olho que é uma mancha escura em pele clara, sem branco à vista: vale o escuro, para todos os lados, com os cílios colados nele.
+    const blot = white[0] <= cheek[0] - 10 && color[0] < cheek[0] - 45
+    // O traço da pálpebra também é escuro e sem cor: a íris só vale perto dela, o preto, só dentro dela, e o branco, onde é claro.
+    const isEye = (x: number, y: number) => {
+      const c = see(x, y)
+      if (!c) return false
+      const q = lab(c)
+      if (blot) return q[0] < (cheek[0] + color[0]) / 2
+      const skin = 0.8 * hue(q, cheek)
+      return (pale && q[0] > 40 && hue(q, white) < skin) || (dark && Math.hypot(x - iris.look[0], y - iris.look[1]) < (q[0] < 25 ? 1.1 : 1.7) * iris.radius && hue(q, color) < skin)
+    }
+    const c = mid(...e.rim)
+    const outline = e.rim.map((p): [number, number] => [p[0], p[1]])
+    const rays = Array.from({ length: 48 }, (_, i) => [Math.cos((i / 24) * Math.PI), Math.sin((i / 24) * Math.PI)])
+    const start = rays.map(([x, y]) => reachOutline(outline, [c[0], c[1]], x * wide, y * wide))
+    const spill = rays.map(([x, y], i) => {
+      let end = 0
+      if (blot || y < 0.3) for (let d = 0.005; d < 0.55 && d < end + 0.025; d += 0.005) if (isEye(c[0] + x * (start[i] + d) * wide, c[1] + y * (start[i] + d) * wide)) end = d
+      return end && end + 0.01
+    })
+    const calm = spill.map((_, i) => [-2, -1, 0, 1, 2].map((k) => spill[(i + k + 48) % 48]).sort((a, b) => a - b)[2])
+    // Cor que não acaba é pele parecida; pouca volta é mancha.
+    if (Math.max(...calm) > 0.5 || calm.filter((d) => d > 0.03).length < 6) return e
+    const [low, high] = [lidLine(e.rim, false), lidLine(e.rim, true)]
+    const rim = hull(rays.map(([x, y], i): [number, number] => {
+      const d = start[i] + (calm[(i + 47) % 48] + 2 * calm[i] + calm[(i + 1) % 48]) / 4
+      return [c[0] + x * d * wide, c[1] + y * d * wide]
+    })).map(([x, y]): V3 => [x, y, along(y > c[1] ? high : low, x)[2]])
+    const size = (l: V3[], k: number) => Math.max(...l.map((p) => p[k])) - Math.min(...l.map((p) => p[k]))
+    const upper = lidLine(rim, true)
+    const closed = lidLine(rim, false).map((p): V3 => { const t = along(upper, p[0]); return [p[0], p[1] + (t[1] - p[1]) * 0.18, p[2] + (t[2] - p[2]) * 0.18] })
+    const at = mid(...rim)
+    return { ...e, rim, closed, grown: true, radius: Math.max(e.radius, 0.62 * size(rim, 0)), center: [at[0], at[1], e.center[2]],
+      stretch: [0, 1].map((k) => (e.stretch[k] * size(rim, k)) / size(e.rim, k)) as [number, number] }
   }
 
   /**
@@ -1802,7 +1866,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       // Erro da borda em x: onde devia chegar menos onde a referência a leva.
       const miss = rim.map((v): V3 => {
         const goal = along(eye.closed, P[v * 3])
-        return [P[v * 3], goal[1] + (up ? -0.03 : 0.01) - P[v * 3 + 1] - d[v * 3 + 1], -d[v * 3]]
+        return [P[v * 3], goal[1] + (up ? -0.03 : 0.01) * (eye.grown ? 2.5 : 1) - P[v * 3 + 1] - d[v * 3 + 1], -d[v * 3]]
       })
       for (let v = 0; v < n0; v++) {
         const [x, y, z] = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]
@@ -1879,10 +1943,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     // Sorriso, bochecha e olho apertado sobem a pálpebra de baixo; fechada, a de cima passa pela frente dela.
     if (!eye.drawn) for (const v of near) {
       const [x, y] = [P[v * 3], P[v * 3 + 1]]
-      if (!isUpper(x, y)) continue
+      if (!isUpper(x, y) || (eye.grown && lining.has(v))) continue
       const above = (y + d[v * 3 + 1] - along(eye.closed, x)[1]) / eye.radius
       const [from, to] = [eye.closed[0][0], eye.closed[eye.closed.length - 1][0]]
-      d[v * 3 + 2] += LID_OVER * eye.radius * (1 - smooth(above / 0.6)) * smooth(Math.min(x - from, to - x) / (0.12 * (to - from)))
+      d[v * 3 + 2] += (eye.grown ? 2 * LID_OVER : LID_OVER) * eye.radius * (1 - smooth(above / (eye.grown ? 0.9 : 0.6))) * smooth(Math.min(x - from, to - x) / (0.12 * (to - from)))
     }
     // O alisamento ainda empurrava a folha de trás para a frente: fechada, ela fica sempre por baixo da pálpebra.
     for (const v of near) {

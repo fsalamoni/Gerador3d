@@ -889,7 +889,8 @@ vem do Worker; pior intervalo com 3 entradas de 250/167/134 para 117/117/117 ms,
 Pescoço (0.7.40): `neck-bend.ts` deixa os ombros parados e dobra o pescoço no shader de vértice (`uNeckUndo`, uma
 matriz por quadro em `scene.onBeforeRender`, sem alocar). Vale no Estúdio, no `/obs` e na mesa; não no VRM. O material
 criado depois de `settle()` não entra: quem trocar material do rosto tem de chamar `bendNeck` de novo. Custo por
-quadro não medido.
+quadro medido depois no PC do dono (RTX 5060 Ti, 1920x1080, 2 personagens): mediana 0,5 a 0,6 ms com e sem a dobra,
+p95 0,6 a 0,9 nos dois. Doze controles do Estúdio mexidos depois de montado: nenhum material ficou sem a dobra.
 Simulado com o filtro atual, desenho a 60: câmera a 15/30/60 quadros entrega 77/88/93% da fala a 3 Hz com 57/41/28 ms
 de atraso. Falta medir com câmera real.
 Sobrancelha e olhar não foram tirados dessa medida (o render não os mostra como um rosto de verdade). `tests/olhar.ts`.
