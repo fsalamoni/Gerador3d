@@ -126,6 +126,8 @@ const LID_SHUT = 0.62
  * deixava passar só 24% de uma fala a 5 por segundo; medido em `tests/resposta.ts`.)
  */
 export const renderLerp = (delta: number): number => 1 - Math.exp(-delta / 0.012)
+/** Passo da cabeça por quadro desenhado. Era 0,4 fixo: a 30 quadros a cabeça chegava na metade da velocidade de 60. Vale 0,4 a 60. */
+export const headLerp = (delta: number): number => 1 - Math.exp(-delta / 0.0326)
 
 /** Alcance escolhido pelo usuário: multiplica o quanto a pálpebra fecha e a boca abre. */
 export interface Reach { blink: number; jaw: number; expr?: number; tongue?: number }

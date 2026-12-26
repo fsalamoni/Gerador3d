@@ -77,6 +77,7 @@ export class OneEuroFilter {
  */
 // 2,5 e 10 (eram 1,5 e 6): em `tests/resposta.ts` a fala a 5 por segundo passa de 68% para 83% do movimento e o
 // tremor parado vai de 0,002 para 0,003 (ruído de leitura de ±0,012).
+const HEAD_BETA = 5
 const BS_MIN_CUTOFF = 2.5
 const BS_BETA = 10
 
@@ -178,9 +179,11 @@ export class FaceStabilizer {
 
   private bsFilters = new Map<string, OneEuroFilter>()
   private poseFilters = {
-    pitch: new OneEuroFilter(1.2, 0.2),
-    yaw: new OneEuroFilter(1.2, 0.2),
-    roll: new OneEuroFilter(1.2, 0.2),
+    // Ângulos em radianos: um giro rápido de cabeça anda 1,5 rad/s, e com beta 0,2 o corte mal saía de 1,2 Hz
+    // (90% do giro com 118 ms de atraso em `tests/resposta.ts`). Com 5 ele abre; parado, o corte é o mesmo.
+    pitch: new OneEuroFilter(1.2, HEAD_BETA),
+    yaw: new OneEuroFilter(1.2, HEAD_BETA),
+    roll: new OneEuroFilter(1.2, HEAD_BETA),
     px: new OneEuroFilter(1.0, 0.1),
     py: new OneEuroFilter(1.0, 0.1),
     pz: new OneEuroFilter(1.0, 0.1),
