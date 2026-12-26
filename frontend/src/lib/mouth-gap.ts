@@ -7,6 +7,7 @@
  * virada para cima (assoalho) tem logo acima uma face virada para baixo (céu), há ar no meio.
  * Os lábios encostados de uma boca fechada dão uma fresta fina, que não passa no tamanho mínimo.
  */
+import * as THREE from 'three'
 import type { V3 } from './face-template'
 
 export interface MouthGap {
@@ -207,4 +208,80 @@ export function findMouthGap(
     width: W, x0, x1, lower: lowerAt, upper: upperAt, front, back, middle,
     inside, jaw,
   }
+}
+
+/**
+ * Fecha uma boca que o modelo trouxe aberta: em repouso os lábios se encostam, e `jawOpen` passa a devolver a
+ * abertura original. `lift` é a mandíbula subindo inteira (por vértice); aqui cada ponto da beira de baixo recebe
+ * o que falta para chegar à de cima. Escreve em `p` e devolve o movimento de abrir, que refaz a abertura do modelo
+ * com peso `amount` (ou 1, se passar disso). `null`, sem mexer em nada: risada de canto a canto, em que a beira de
+ * baixo teria de subir muito mais num lugar que no outro e o rosto dobraria.
+ */
+export function shutMouth(g: MouthGap, p: number[] | Float32Array, lift: Float32Array, jaw: ArrayLike<number>, amount: number): Float32Array | null {
+  const N = 32
+  const n = lift.length / 3
+  const at = (k: number) => g.x0 + ((g.x1 - g.x0) * k) / N
+  let lack = Array.from({ length: N + 1 }, (_, k) => {
+    const x = at(k)
+    let [best, near] = [Infinity, -1]
+    for (let v = 0; v < n; v++) {
+      if (!(jaw[v] > 0.5)) continue
+      const d = Math.hypot(p[v * 3] - x, p[v * 3 + 1] - g.lower(x), p[v * 3 + 2] - g.front(x))
+      if (d < best) [best, near] = [d, v]
+    }
+    return near < 0 ? 0 : g.upper(x) - g.lower(x) - lift[near * 3 + 1]
+  })
+  for (let pass = 0; pass < 3; pass++) lack = lack.map((q, k) => (lack[Math.max(0, k - 1)] + 2 * q + lack[Math.min(N, k + 1)]) / 4)
+  if (lack.some((q) => Math.abs(q) > 0.3 * g.width)) return null
+  const open = new Float32Array(n * 3)
+  for (let v = 0; v < n; v++) {
+    const [x, y] = [p[v * 3], p[v * 3 + 1]]
+    const f = clamp((x - g.x0) / (g.x1 - g.x0), 0, 1) * N
+    const k = Math.min(N - 1, Math.floor(f))
+    const beside = Math.max(0, g.x0 - x, x - g.x1)
+    const near = Math.exp(-(((y - g.lower(x)) / (0.3 * g.width)) ** 2) - (beside / (0.15 * g.width)) ** 2)
+    const c = [lift[v * 3], lift[v * 3 + 1] + (lack[k] + (lack[k + 1] - lack[k]) * (f - k)) * near * jaw[v], lift[v * 3 + 2]]
+    for (let i = 0; i < 3; i++) { p[v * 3 + i] += c[i]; open[v * 3 + i] = -c[i] / Math.min(1, amount) }
+  }
+  return open
+}
+
+/** Quanto escurecer cada ponto da boca que o modelo trouxe aberta: nada nos lábios e dentes da frente, quase tudo na garganta. */
+export function throatDark(g: MouthGap, p: ArrayLike<number>, count: number): Float32Array {
+  return Float32Array.from({ length: count }, (_, v) => {
+    const [x, y, z] = [p[v * 3], p[v * 3 + 1], p[v * 3 + 2]]
+    return g.inside(x, y, z) ? 0.92 * smooth((g.front(x) - z - 0.12 * g.width) / (0.4 * g.width)) : 0
+  })
+}
+
+/** Película escura sobre o fundo da boca, que o gerador pinta com pedaços da pele de fora. Anda com os mesmos movimentos. */
+export function throatFilm(skin: THREE.BufferGeometry, tri: ArrayLike<number>, dark: Float32Array, name: string): THREE.Mesh | null {
+  const from: number[] = []
+  const at = new Map<number, number>()
+  const index: number[] = []
+  for (let t = 0; t < tri.length; t += 3) {
+    const f = [tri[t], tri[t + 1], tri[t + 2]]
+    if (!f.some((v) => dark[v] > 0.02)) continue
+    for (const v of f) {
+      if (!at.has(v)) { at.set(v, from.length); from.push(v) }
+      index.push(at.get(v)!)
+    }
+  }
+  if (!index.length) return null
+  const pick = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute) => {
+    const b = new THREE.BufferAttribute(Float32Array.from({ length: from.length * 3 }, (_, i) => a.getComponent(from[Math.floor(i / 3)], i % 3)), 3)
+    b.name = a.name
+    return b
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', pick(skin.getAttribute('position')))
+  geo.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: from.length * 4 }, (_, i) => (i % 4 === 3 ? dark[from[i >> 2]] ?? 0 : [0.02, 0.004, 0.005][i % 4])), 4))
+  geo.setIndex(index)
+  geo.morphTargetsRelative = true
+  geo.morphAttributes.position = (skin.morphAttributes.position ?? []).map(pick)
+  // Sem luz, e à frente da pele por deslocamento de profundidade: é a mesma superfície.
+  const film = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }))
+  film.name = name
+  film.updateMorphTargets()
+  return film
 }

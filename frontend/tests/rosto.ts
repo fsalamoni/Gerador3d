@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { FaceLandmarks } from '../src/lib/face-frame'
 import { buildFaceRig, EYE_ANATOMY_NAME, withoutGlint, type FaceLook } from '../src/lib/face-rig'
 import { parseFaceTemplate, type V3 } from '../src/lib/face-template'
-import { findMouthGap } from '../src/lib/mouth-gap'
+import { findMouthGap, shutMouth, throatDark } from '../src/lib/mouth-gap'
 import { buttonEye, goggleEye, ownIrises, paintedEye, paleSkin } from '../src/lib/painted-eye'
 import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
 import { computeFaceFrame, restBoxes } from '../src/lib/face-frame'
@@ -238,6 +238,17 @@ if (gap) {
   const throat = at((y, z) => Math.abs(y) < 0.02 && near(z, -1, 1e-3))
   ok('o assoalho vai com a mandíbula e o céu fica', floor.every((k) => k > 0.95) && roof.every((k) => k < 0.05))
   ok('a garganta estica entre os dois', throat.length > 0 && throat.every((k) => k > 0.2 && k < 0.8), throat.slice(0, 3))
+  // Fechar: a mandíbula sobe dois terços do vão, e a beira do lábio completa o resto.
+  const count = p.length / 3
+  const shut = Float32Array.from(p)
+  const open = shutMouth(gap, shut, Float32Array.from({ length: count * 3 }, (_, i) => (i % 3 === 1 ? 0.2 * jaw[Math.floor(i / 3)] : 0)), jaw, 0.5)!
+  const rim = Array.from({ length: count }, (_, v) => v).filter((v) => near(p[v * 3 + 1], -0.15, 1e-3) && near(p[v * 3 + 2], 0, 1e-3))
+  ok('boca aberta no modelo: em repouso os lábios se encostam', rim.length > 0 && rim.every((v) => near(shut[v * 3 + 1], 0.15, 0.03)), rim.map((v) => shut[v * 3 + 1]).slice(0, 4))
+  ok('boca aberta no modelo: abrir devolve a abertura original', shut.every((q, i) => near(q + 0.5 * open[i], p[i], 1e-5)))
+  const same = Float32Array.from(p)
+  ok('risada de canto a canto fica como veio, em vez de dobrar o rosto', shutMouth(gap, same, new Float32Array(count * 3).map((_, i) => (i % 3 === 1 ? -0.2 : 0)), jaw, 0.5) === null && same.every((q, i) => q === p[i]))
+  const dark = throatDark(gap, p, count)
+  ok('fundo da boca escurece e os lábios não', Math.max(...rim.map((v) => dark[v])) === 0 && Math.max(...dark) > 0.85)
 }
 
 // ── Olhão de desenho, íris de rosto realista e bicho de frente ─────────────
@@ -624,13 +635,15 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   const lm = { eyeLeft: [-0.5, 0.8, 0], eyeRight: [0.5, 0.8, 0], mouthLeft: [-0.5, 0, 0], mouthRight: [0.5, 0, 0], upperLip: [0, 0.2, 1.2], lowerLip: [0, -0.2, 1] } as FaceLandmarks
   const { geometry } = buildMuzzleRig(geo, muzzleFrame(lm)!, { gain: 1, mouth: true, eyes: false, mouthOptions: { beak: true } }, [lm.eyeLeft as V3, lm.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
   const [q, d] = [geometry.getAttribute('position'), geometry.morphAttributes.position.find((a) => a.name === 'jawOpen')!]
-  let [bill, chest, throat] = [0, 0, 0]
-  for (let v = 0; v < q.count; v++) {
+  const was = geo.getAttribute('position') // o repouso fecha o bico: cada parte se acha onde o modelo a trouxe
+  let [bill, chest, throat, shut] = [0, 0, 0, -Infinity]
+  for (let v = 0; v < was.count; v++) {
     const go = Math.hypot(d.getX(v), d.getY(v), d.getZ(v))
-    if (q.getZ(v) > 0.9 && near(q.getY(v), -0.2, 0.05)) bill = Math.max(bill, go)
-    if (q.getZ(v) > 0.6 && q.getY(v) < -0.75) chest = Math.max(chest, go)
-    if (q.getZ(v) >= 0 && q.getY(v) < -0.5) throat = Math.max(throat, go)
+    if (was.getZ(v) > 0.9 && near(was.getY(v), -0.2, 0.05)) { bill = Math.max(bill, go); shut = Math.max(shut, q.getY(v)) }
+    if (was.getZ(v) > 0.6 && was.getY(v) < -0.75) chest = Math.max(chest, go)
+    if (was.getZ(v) >= 0 && was.getY(v) < -0.5) throat = Math.max(throat, go)
   }
+  ok('ave: em repouso o bico de baixo encosta no de cima', near(shut, 0.18, 0.05), shut)
   ok('ave: o bico de baixo abre e o peito fica', bill > 0.3 && chest < 0.1 * bill, { bill, chest })
   ok('ave: a garganta quase não anda', throat < 0.1 * bill, { bill, throat })
 }

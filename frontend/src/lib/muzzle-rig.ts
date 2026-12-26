@@ -15,7 +15,7 @@ import * as THREE from 'three'
 import { EditMesh } from './face-mesh-cut'
 import type { FaceLandmarks, V3 } from './face-frame'
 import type { FaceLook, MouthOptions } from './face-rig'
-import { findMouthGap } from './mouth-gap'
+import { findMouthGap, shutMouth, throatDark, throatFilm } from './mouth-gap'
 import { lab } from './painted-eye'
 
 export interface Muzzle {
@@ -745,8 +745,25 @@ export function buildMuzzleRig(
     return lidMesh
   }
 
+  /** O abrir da boca que já veio aberta, depois de fechada em repouso. */
+  let reopen: Float32Array | null = null
+  const shade = gap && throatDark(gap, P, n)
+  if (gap) {
+    const angle = (y: number) => Math.atan2(y, gap.front(0) + HINGE_BACK)
+    const shut = angle(gap.upper(0)) - angle(gap.lower(0))
+    const lift = new Float32Array(n * 3)
+    for (let i = 0; i < n; i++) {
+      const d = lower[i] > 0 ? open(-shut)(P[i * 3], P[i * 3 + 1], P[i * 3 + 2], true) : null
+      if (d) lift.set(d.map((q) => q * lower[i]), i * 3)
+    }
+    reopen = shutMouth(gap, P, lift, lower, shut / (GAPE * g))
+  }
   const morphs = moves.map(([name, move]) => {
     const position = new Float32Array(n * 3)
+    if (name === 'jawOpen' && reopen) {
+      for (let i = 0; i < n; i++) position.set(turn(reopen[i * 3], reopen[i * 3 + 1], reopen[i * 3 + 2]), i * 3)
+      return { name, position }
+    }
     for (let i = 0; i < n; i++) {
       const at: V3 = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]
       const k = lower[i]
@@ -764,7 +781,7 @@ export function buildMuzzleRig(
   if (!source.getAttribute('normal')) geometry.computeVertexNormals()
 
   // ── Interior da boca ──────────────────────────────────────────────────────
-  if (!opts.mouth || twin.size < 8) return { geometry, mouth: null, lids, names, eyes: eyes.length }
+  if (!opts.mouth || twin.size < 8) return { geometry, mouth: shade && throatFilm(geometry, edit.tri, shade, `${groupName}_throat`), lids, names, eyes: eyes.length }
   const o2 = opts.mouthOptions ?? {}
   const wish = opts.look?.teeth ?? {}
   const pos: number[] = []
