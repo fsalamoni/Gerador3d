@@ -11,9 +11,9 @@ import { buttonEye, goggleEye, ownIrises, paintedEye, paleSkin } from '../src/li
 import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
 import { computeFaceFrame, restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
-import { crooked, facing, missesMouth, sameFace, sunk, tooLow } from '../src/lib/face-landmark-detect'
+import { crooked, facing, missesMouth, sameFace, samePlace, sunk, tooLow } from '../src/lib/face-landmark-detect'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
-import { beastFace, behindBeak, mouthEnd, openBeak, paintedFace, underMoustache } from '../src/lib/painted-face'
+import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, openBeak, paintedFace, seamMouth, underMoustache } from '../src/lib/painted-face'
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
 
 let failed = 0
@@ -313,6 +313,23 @@ if (gap) {
     return { eyeLeft: at(-0.5, 0.5), eyeRight: at(0.5, 0.5), mouthLeft: at(-0.3, low), mouthRight: at(0.3, low), upperLip: at(0, low + 0.05), lowerLip: at(0, low - 0.05) }
   }
   ok('duas leituras do mesmo rosto; boca no peito é outro', sameFace(turned(40), turned(35)) && !sameFace(turned(40), turned(40, -0.5)) && !sameFace(turned(40), turned(0)))
+  ok('a cara do bicho no mesmo lugar, mesmo de outro jeito; na orelha, não', samePlace(turned(40), turned(10)) && !samePlace(turned(40), turned(-60)))
+  // Gato preto: olho amarelo de pupila escura, e a boca é uma sombra fraca no degrau do beiço sobre o queixo; embaixo, o lenço.
+  const cat = (x: number, y: number): Rgb | null => {
+    if (Math.abs(x - 256) > 150 || y < 60) return null
+    for (const cx of [206, 306]) if (Math.hypot((x - cx) / 17, (y - 200) / 10) < 1) return Math.hypot(x - cx, y - 200) < 5 ? [14, 12, 10] : [190, 170, 40]
+    if (y > 345) return Math.abs(y - 380) < 3 ? [10, 14, 8] : [70, 90, 50]
+    return Math.abs(y - 296) < 3 ? [22, 22, 26] : [52, 53, 60]
+  }
+  const flatFace = (_: number, y: number) => (y > 340 ? -70 : y > 296 ? 22 : y > 240 ? 34 : 0)
+  const line = seamMouth(cat, flatFace, [[206, 200], [306, 200]])
+  ok('boca do gato preto no degrau do beiço, e não no lenço', !!line && near((line.upper[1] + line.lower[1]) / 2, 296, 5) && line.left[0] < line.right[0], line)
+  ok('focinho liso, sem linha: nada de boca inventada', seamMouth((x, y) => (cat(x, y) ? [52, 53, 60] : null), (_, y) => (y > 340 ? -70 : 20), [[206, 200], [306, 200]]) === null)
+  const rims = [206, 306].map((x) => eyeRim(cat, [x, 200], 100))
+  ok('contorno do olho amarelo no pelo preto', rims.every((r, k) => !!r && near(r[0][0], 189 + 100 * k, 3) && near(r[3][0], 223 + 100 * k, 3) && near(r[1][1], 191, 3) && near(r[5][1], 209, 3)), rims)
+  ok('olho da cor do pelo não tem contorno', eyeRim(() => [52, 53, 60], [206, 200], 100) === null)
+  const all = beastPoints(rims as [[number, number][], [number, number][]], line!)
+  ok('os 68 pontos do gato: olhos do contorno, nariz acima da boca, queixo abaixo', all.length === 68 && all[36] === rims[0]![0] && all[45] === rims[1]![3] && all[30][1] < line!.upper[1] && all[8][1] > line!.lower[1] && near(all[30][0], 256, 4), all[30])
   ok('para onde a linha dos olhos olha', near(facing(turned(40).eyeLeft, turned(40).eyeRight, new THREE.Matrix4()), 40, 0.1))
   ok('boca lida no peito não vale; um pouco recuada, sim', sunk(chest(-0.4), new THREE.Matrix4()) && !sunk(chest(-0.1), new THREE.Matrix4()))
   ok('o mesmo desenho numa parede chata não é bicho', beastFace(beast, () => 0, S, [60, 460]) === null)

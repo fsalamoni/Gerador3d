@@ -566,6 +566,72 @@ def _gama_da_foto(foto):
         return 1.
 
 
+def _encher(volume, nivel=0.0, faltam=2, aberto=.33):
+    """A rede entrega muita cabeça oca: uma casca de 2 ou 3 voxels, que onde afina vira furo e mostra o avesso
+    e a gengiva (7 de 8 bustos no PC do dono), e metade das faces da pintura ia para o lado de dentro. Aqui o oco
+    vira maciço: é dentro o ponto que encontra casca em quase todas as 17 direções que não descem (o busto é
+    aberto embaixo). O que se vê por fora fica como a rede fez."""
+    import numpy as np
+    from scipy import ndimage
+    casca = volume > nivel  # nan, longe da superfície, dá falso
+    quantas = np.zeros(casca.shape, "int8")
+    for passo in np.ndindex(3, 2, 3):
+        passo = (passo[0] - 1, passo[1], passo[2] - 1)
+        if not any(passo):
+            continue
+        eixo = next(i for i in range(3) if passo[i])  # anda fatia a fatia neste eixo, levando o que já viu
+        fatias, soma = np.moveaxis(casca, eixo, 0), np.moveaxis(quantas, eixo, 0)
+        lado = [p for i, p in enumerate(passo) if i != eixo]
+        para = tuple(slice(max(0, -d), n - max(0, d)) for d, n in zip(lado, fatias.shape[1:]))
+        de = tuple(slice(max(0, d), n - max(0, -d)) for d, n in zip(lado, fatias.shape[1:]))
+        viu = np.zeros(fatias.shape[1:], bool)
+        for i in range(len(fatias))[::-passo[eixo]]:
+            antes, viu = viu, fatias[i].copy()
+            viu[para] |= antes[de]
+            soma[i] += viu
+    dentro = quantas >= 17 - faltam
+    # Pelo furo passa uma linha fina que não acha casca: a vizinhança decide por ela.
+    cheio = ndimage.uniform_filter((dentro | casca).astype("float32"), 9)
+    dentro |= (cheio > .5) & (quantas >= 15 - faltam)
+    dentro &= ~casca
+    # Copo, gaiola ou cesto também cercam quase tudo, mas de algum lado se vê o oco: ficam como estão.
+    rotulo, n = ndimage.label(dentro)
+    if not n:
+        return volume
+    exposto = np.zeros(n + 1)
+    for eixo, volta in ((0, 1), (0, -1), (1, -1), (2, 1), (2, -1)):
+        r, c = (np.moveaxis(v, eixo, 0)[::volta] for v in (rotulo, casca))
+        primeiro = r.astype(bool).argmax(0)[None]
+        qual = np.take_along_axis(r, primeiro, 0)[0]
+        livre = ~np.take_along_axis(np.logical_or.accumulate(c, 0), primeiro, 0)[0]
+        todos = np.maximum(np.bincount(qual.ravel(), minlength=n + 1), 1)
+        exposto = np.maximum(exposto, np.bincount(qual[livre], minlength=n + 1) / todos)
+    dentro &= (exposto <= aberto)[rotulo]
+    maior = int(np.bincount(rotulo[rotulo > 0]).argmax())
+    print(f"[backends] interior preenchido: {int(dentro.sum())} voxels (exposto {exposto[maior]:.2f}).", flush=True)
+    solido = ndimage.binary_fill_holes(dentro | casca)
+    novo = np.where(np.isnan(volume), np.float32(-1), volume)
+    # A borda de um furo tapado sai lisa, e não em degraus.
+    liso = 2 * ndimage.gaussian_filter(solido.astype("float32"), 1) - 1
+    return np.where(solido & ~casca, np.maximum(liso, .02), novo)
+
+
+def _macico(pipe):
+    """Faz o gerador de forma passar o volume por _encher antes de virar malha."""
+    extrator = getattr(getattr(pipe, "vae", None), "surface_extractor", None)
+    if extrator is None or not hasattr(extrator, "run"):
+        return
+    original = extrator.run
+
+    def run(volume, *, mc_level, **kwargs):
+        try:
+            volume = get_torch().from_numpy(_encher(volume.float().cpu().numpy(), mc_level))
+        except Exception as exc:  # noqa: BLE001
+            print(f"[backends] interior não preenchido ({exc}).", flush=True)
+        return original(volume, mc_level=mc_level, **kwargs)
+    extrator.run = run
+
+
 def _load_hunyuan_pipeline(model_id, subfolder):
     """Carrega o pipeline de FORMA (shape) do Hunyuan3D.
 
@@ -595,6 +661,7 @@ def _load_hunyuan_pipeline(model_id, subfolder):
             pipe.enable_flashvdm()  # reduz VRAM (caminho mini)
         except Exception:
             pass
+    _macico(pipe)
     return pipe
 
 

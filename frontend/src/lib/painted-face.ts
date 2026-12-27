@@ -265,6 +265,145 @@ function beastMouth(at: (p: P2) => number, depth: (x: number, y: number) => numb
   return { left: on(u0, v), right: on(u1, v), upper: on(u, m.v[0] - 1), lower: on(u, m.v[1] + 1) }
 }
 
+/** Nota mínima da linha da boca (0 a 2). Medido em 12 bichos: as certas dão de 1,65 para cima; focinho sem linha, até 1,17. */
+const SEAM = 1.5
+
+/**
+ * Boca de bicho de cara chata (gato, lagarto, macaco) com os olhos já achados: a linha, de um lado ao outro, em que a
+ * sombra coincide com o degrau do beiço de cima sobre o queixo. Em pelo preto a sombra sozinha não basta. Acaba no
+ * queixo, onde o rosto cai para trás dos olhos, e assim não desce para o lenço ou a armadura.
+ */
+export function seamMouth(view: View, depth: (x: number, y: number) => number, [a, b]: [P2, P2]): PaintedFace['mouth'] {
+  const K = 40 // células por distância entre os olhos
+  const R = Math.round(0.4 * K)
+  const N = 2 * R + 1
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+  const apart = Math.hypot(dx, dy)
+  const on = (i: number, j: number): P2 => [(a[0] + b[0]) / 2 + (i * dx - j * dy) / K, (a[1] + b[1]) / 2 + (i * dy + j * dx) / K]
+  const median = (q: number[]) => q.sort((x, y) => x - y)[q.length >> 1]
+  // Fora do modelo não há relevo: conta como muito atrás.
+  const deep = (i: number, j: number) => { const z = depth(...on(i, j)) / apart; return Number.isFinite(z) ? z : -9 }
+  const row = (i: number, j: number) => median([-1, 0, 1].map((k) => deep(i + k, j)))
+  const light = (i: number, j: number) => {
+    const c = view(...(on(i, j).map(Math.round) as P2))
+    return c ? 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2] : NaN
+  }
+  const eye = Math.min(...[-K / 2, K / 2].map((i) => median([-2, -1, 0, 1, 2].map((j) => row(i, j)))))
+  const middle = Array.from({ length: Math.round(1.6 * K) }, (_, j) => median([-3, -2, -1, 0, 1, 2, 3].map((i) => deep(i, j))))
+  let chin = Math.round(0.45 * K)
+  for (; chin < 1.4 * K; chin++) {
+    const low = Math.min(...middle.slice(chin + 1, chin + 6))
+    if (middle[chin] - low > 0.22 && low < eye) break
+  }
+  const top = Math.round(0.4 * K)
+  const H = chin - 1 - top
+  if (H < 2) return null
+  const mean = (q: number[]) => q.reduce((s, x) => s + x, 0) / q.length
+  const score = (i: number, j: number) => {
+    const tone = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => mean([-1, 0, 1].map((n) => light(i + n, j + from + k))))
+    const shade = Math.min(Math.max(...tone(-5, -1)), Math.max(...tone(2, 6))) - tone(0, 1)[0]
+    const step = mean([-4, -3, -2].map((k) => row(i, j + k))) - mean([2, 3, 4].map((k) => row(i, j + k)))
+    return Number.isNaN(shade) ? -1e3 : Math.min(Math.max(shade, 0) / 25, 1) + Math.min(Math.max(step, 0) / 0.08, 1)
+  }
+  // O melhor caminho da esquerda para a direita, que sobe ou desce no máximo uma célula por coluna.
+  let sum = Array.from({ length: H }, (_, j) => score(-R, top + j))
+  const from: number[][] = []
+  for (let i = -R + 1; i <= R; i++) {
+    const back = sum.map((_, j) => [j, j - 1, j + 1].reduce((m, k) => (k >= 0 && k < H && sum[k] - 0.15 * Math.abs(k - j) > sum[m] - 0.15 * Math.abs(m - j) ? k : m), j))
+    from.push(back)
+    sum = back.map((k, j) => sum[k] - 0.15 * Math.abs(k - j) + score(i, top + j))
+  }
+  let j = sum.indexOf(Math.max(...sum))
+  if (!(sum[j] / N > SEAM)) return null
+  const path = [j]
+  for (const back of from.reverse()) path.push((j = back[j]))
+  const [left, mid, right] = [path[N - 1], path[R], path[0]].map((k) => top + k)
+  return { left: on(-R, left), right: on(R, right), upper: on(0, mid - 1), lower: on(0, mid + 1) }
+}
+
+/** Os 68 pontos iBUG de um gato lido certo, em distâncias entre os olhos a partir do meio deles (v para baixo), com os dois lados iguais. */
+const CAT: P2[] = [
+  [-1.05, -0.26], [-1.04, -0.08], [-1.04, 0.12], [-1.02, 0.35], [-0.98, 0.61], [-0.78, 1.03], [-0.63, 1.16],
+  [-0.34, 1.34], [0, 1.42], [0.34, 1.34], [0.63, 1.16], [0.78, 1.03], [0.98, 0.61], [1.02, 0.35], [1.04, 0.12],
+  [1.04, -0.08], [1.05, -0.26], [-0.92, -0.26], [-0.83, -0.3], [-0.69, -0.29], [-0.49, -0.24], [-0.26, -0.18],
+  [0.26, -0.18], [0.49, -0.24], [0.69, -0.29], [0.83, -0.3], [0.92, -0.26], [0, 0.1], [0, 0.35], [0, 0.55], [0,
+  0.65], [-0.2, 0.66], [-0.13, 0.72], [0, 0.73], [0.13, 0.72], [0.2, 0.66], [-0.72, -0.04], [-0.62, -0.11],
+  [-0.43, -0.1], [-0.26, 0.07], [-0.4, 0.09], [-0.58, 0.08], [0.26, 0.07], [0.43, -0.1], [0.62, -0.11], [0.72,
+  -0.04], [0.58, 0.08], [0.4, 0.09], [-0.34, 0.94], [-0.19, 0.88], [-0.1, 0.87], [0, 0.89], [0.1, 0.87], [0.19,
+  0.88], [0.34, 0.94], [0.18, 1.04], [0.1, 1.07], [0, 1.07], [-0.1, 1.07], [-0.18, 1.04], [-0.3, 0.95], [-0.08,
+  0.93], [0, 0.93], [0.08, 0.93], [0.3, 0.95], [0.08, 0.99], [0, 0.99], [-0.08, 0.99],
+]
+
+/**
+ * Contorno do olho de um bicho pela cor: a mancha que destoa do pelo em volta, junto do ponto `c` já achado. Seis pontos na
+ * ordem iBUG (canto, dois de cima, canto, dois de baixo) ou `null` quando ela não se separa. `apart` = distância entre os olhos.
+ */
+export function eyeRim(view: View, c: P2, apart: number): P2[] | null {
+  const n = 32 // células do centro à beira da janela, de um terço da distância entre os olhos
+  const N = 2 * n + 1
+  const cell = (0.34 * apart) / n
+  const far = (k: number) => (Math.hypot((k % N) - n, Math.floor(k / N) - n) * cell) / apart
+  const tone = Array.from({ length: N * N }, (_, k) => {
+    const q = view(Math.round(c[0] + ((k % N) - n) * cell), Math.round(c[1] + (Math.floor(k / N) - n) * cell))
+    return q && lab(q)
+  })
+  const at = (q: number[], part: number) => q.sort((x, y) => x - y)[Math.floor(part * (q.length - 1))]
+  const ring = tone.filter((q, k): q is Rgb => !!q && far(k) > 0.24 && far(k) < 0.33)
+  if (ring.length < 100) return null
+  const fur = [1, 2].map((i) => at(ring.map((q) => q[i]), 0.5))
+  // Só a cor, sem o claro-escuro: sombra e brilho do pelo não contam.
+  const gap = tone.map((q) => (q ? Math.hypot(q[1] - fur[0], q[2] - fur[1]) : 0))
+  const high = at(gap.filter((_, k) => far(k) < 0.12), 0.8)
+  if (high < Math.max(14, 2 * at(gap.filter((_, k) => tone[k] && far(k) > 0.24 && far(k) < 0.33), 0.75))) return null
+  /** Engorda (ou, com `on` falso, emagrece) a mancha em `r` células. */
+  const grow = (m: boolean[], r: number, on: boolean) => m.map((x, k) => {
+    if (x === on) return x
+    const [i, j] = [k % N, Math.floor(k / N)]
+    for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) if (u * u + v * v <= r * r && i + u >= 0 && i + u < N && j + v >= 0 && j + v < N && m[k + v * N + u] === on) return on
+    return x
+  })
+  // Fecha a pupila e o brilho; solta fio de pelo encostado.
+  let mark = gap.map((g) => g > 0.45 * high)
+  for (const [r, on] of [[3, true], [3, false], [2, false], [2, true]] as const) mark = grow(mark, r, on)
+  let eye: number[] = []
+  for (let s = 0; s < N * N; s++) {
+    if (!mark[s]) continue
+    mark[s] = false
+    const list = [s]
+    for (let q = 0; q < list.length; q++) {
+      const [i, j] = [list[q] % N, Math.floor(list[q] / N)]
+      for (const [k, inside] of [[list[q] - 1, i > 0], [list[q] + 1, i < N - 1], [list[q] - N, j > 0], [list[q] + N, j < N - 1]] as const) if (inside && mark[k]) { mark[k] = false; list.push(k) }
+    }
+    if (list.length > eye.length && list.some((k) => far(k) < 0.05)) eye = list
+  }
+  const [xs, ys] = [eye.map((k) => k % N), eye.map((k) => Math.floor(k / N))]
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+  // Encostou na beira da janela: emendou no pelo claro em volta do olho.
+  if (eye.length < 60 || !x0 || !y0 || x1 === N - 1 || y1 === N - 1) return null
+  const put = (x: number, y: number): P2 => [c[0] + (x - n) * cell, c[1] + (y - n) * cell]
+  const column = (x: number) => ys.filter((_, k) => xs[k] === x)
+  const tip = (x: number) => put(x, at(ys.filter((_, k) => Math.abs(xs[k] - x) < 2), 0.5))
+  const [a, b] = [1, 2].map((t) => Math.round(x0 + (t * (x1 - x0)) / 3))
+  return [tip(x0), put(a, Math.min(...column(a))), put(b, Math.min(...column(b))), tip(x1), put(b, Math.max(...column(b))), put(a, Math.max(...column(a)))]
+}
+
+/** Os 68 pontos de um bicho a partir do contorno dos dois olhos e da boca: os do molde, levados pelo melhor encaixe linear. */
+export function beastPoints(rims: [P2[], P2[]], mouth: NonNullable<PaintedFace['mouth']>): P2[] {
+  const mid = (l: P2[]): P2 => [0, 1].map((k) => l.reduce((s, p) => s + p[k], 0) / l.length) as P2
+  const marks = [[36, 37, 38, 39, 40, 41], [42, 43, 44, 45, 46, 47], [48], [54], [51, 62], [57, 66]].map((ids) => mid(ids.map((i) => CAT[i])))
+  const seen = [mid(rims[0]), mid(rims[1]), mouth.left, mouth.right, mouth.upper, mouth.lower]
+  const [m, s] = [mid(marks), mid(seen)]
+  const sum = (f: (k: number) => number) => marks.reduce((t, _, k) => t + f(k), 0)
+  const d = (k: number, c: number) => marks[k][c] - m[c]
+  const [uu, uv, vv] = [sum((k) => d(k, 0) ** 2), sum((k) => d(k, 0) * d(k, 1)), sum((k) => d(k, 1) ** 2)]
+  const slope = [0, 1].map((c) => {
+    const [u, v] = [0, 1].map((e) => sum((k) => d(k, e) * (seen[k][c] - s[c])))
+    return [(u * vv - v * uv) / (uu * vv - uv * uv), (v * uu - u * uv) / (uu * vv - uv * uv)]
+  })
+  const out = CAT.map((p) => slope.map(([a, b], c) => s[c] + a * (p[0] - m[0]) + b * (p[1] - m[1])) as P2)
+  return [...out.slice(0, 36), ...rims[0], ...rims[1], ...out.slice(48)]
+}
+
 /** Correlação do claro-escuro de um olho com o outro espelhado, no melhor encaixe. */
 function mirrored(view: View, a: PaintedEye, b: PaintedEye): number {
   const cell = (0.35 * (a.width + b.width)) / 12

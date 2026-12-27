@@ -9,7 +9,7 @@ import * as THREE from 'three'
 import { createImageLandmarker } from './face-tracking'
 import { IS_LOCAL } from './runtime'
 import type { FaceLandmarks, LandmarkKey, V3 } from './face-frame'
-import { beastFace, behindBeak, mouthEnd, openBeak, paintedFace, SURE, underMoustache } from './painted-face'
+import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, openBeak, paintedFace, seamMouth, SURE, underMoustache } from './painted-face'
 import { DepthMap } from './face-rig'
 import { lab } from './painted-eye'
 import { closedLash, readEyes, type EyeCorners } from './eye-color'
@@ -156,8 +156,8 @@ export async function detectFaceLandmarks(
         return x < 0 || y < 0 || x >= SIZE || y >= SIZE || px[i + 3] < 255 ? null : [px[i], px[i + 1], px[i + 2]]
       }
     }
-    /** Personagem de desenho: olhos e boca pela pintura, vista de frente. */
-    const drawn = (beast: boolean, upright = given): FaceLandmarks | null => {
+    /** Personagem de desenho: olhos e boca pela pintura, vista de frente. Com `eyes`, já achados, só a boca. */
+    const drawn = (beast: boolean, upright = given, eyes?: [V3, V3]): FaceLandmarks | null => {
       const bb = new THREE.Box3().setFromBufferAttribute(source.getAttribute('position') as THREE.BufferAttribute).applyMatrix4(upright)
       const [size, mid] = [bb.getSize(new THREE.Vector3()), bb.getCenter(new THREE.Vector3())]
       copy.matrix.copy(upright)
@@ -190,8 +190,14 @@ export async function detectFaceLandmarks(
         if (!mouth || face.eyes.some((e) => -e.look[1] > row(bb.min.y + 0.33 * size.y))) return null
         return { eyes: face.eyes.map((e): [number, number] => [e.look[0], -e.look[1]]), mouth }
       }
-      const toon = cartoon()
-      const animal = !toon && beast ? beastFace(view, depth, SIZE, [row(bb.max.y), row(bb.min.y)]) : null
+      const seat = (e: V3): [number, number] => {
+        const q = new THREE.Vector3(...e).applyMatrix4(upright)
+        return [(0.5 + (q.x - mid.x) / (2 * half)) * SIZE, row(q.y)]
+      }
+      const placed = eyes?.map(seat) as [[number, number], [number, number]] | undefined
+      const seam = placed && seamMouth(view, depth, placed)
+      const toon = placed ? seam && { eyes: placed, mouth: seam } : cartoon()
+      const animal = !toon && !placed && beast ? beastFace(view, depth, SIZE, [row(bb.max.y), row(bb.min.y)]) : null
       const face = toon ?? animal
       if (!face) return null
       const { left, right, upper, lower } = face.mouth
@@ -199,6 +205,25 @@ export async function detectFaceLandmarks(
       const lips = [left, right, upper, lower].map(on)
       if (!a || !b || lips.some((p) => !p)) return null
       sure = !!animal && animal.alike > SURE
+      if (placed) {
+        // De perto o contorno do olho aparece: com ele o rig guarda a íris pintada em vez de pôr um olho de gente.
+        const apart = Math.hypot(placed[1][0] - placed[0][0], placed[1][1] - placed[0][1])
+        const zoom = SIZE / (1.8 * apart)
+        const [ox, oy] = [0, 1].map((k) => (placed[0][k] + placed[1][k]) / 2 - SIZE / 2 / zoom)
+        const near = front.clone()
+        near.setViewOffset(SIZE, SIZE, ox, oy, SIZE / zoom, SIZE / zoom)
+        const close = painting(near)
+        const rims = placed.map(([x, y]) => eyeRim(close, [(x - ox) * zoom, (y - oy) * zoom], apart * zoom)?.map(([u, v]): [number, number] => [ox + u / zoom, oy + v / zoom]))
+        const points = rims[0] && rims[1] ? beastPoints([rims[0], rims[1]], face.mouth).map(on) : []
+        if (points.length && points.every((p, i) => p || i < 17)) {
+          const avg = (...ids: number[]): V3 => [0, 1, 2].map((k) => ids.reduce((s, i) => s + points[i]![k], 0) / ids.length) as V3
+          const pts = points.map((p) => p ?? lips[3]!)
+          return {
+            eyeLeft: avg(36, 37, 38, 39, 40, 41), eyeRight: avg(42, 43, 44, 45, 46, 47), mouthLeft: pts[48], mouthRight: pts[54],
+            upperLip: avg(51, 62), lowerLip: avg(57, 66), browLeft: pts[19], browRight: pts[24], jaw: pts[8], points: pts,
+          }
+        }
+      }
       return { eyeLeft: a, eyeRight: b, mouthLeft: lips[0]!, mouthRight: lips[1]!, upperLip: lips[2]!, lowerLip: lips[3]! }
     }
     const attempt = (upright: THREE.Matrix4, parts: number[], strict = false): FaceLandmarks | null => {
@@ -308,34 +333,40 @@ export async function detectFaceLandmarks(
     const wavers = !!first && !firm
     const paint = painted || !first ? drawn(!first || lost || wavers || crooked(first)) : null
     const cartoon = paint && !tooLow(paint) ? paint : null
-    if (first && !lost && !(cartoon && ((wavers && sure) || missesMouth(first, cartoon)))) return first
-    if (cartoon) return cartoon
+    if (first && !lost && firm && !(cartoon && ((wavers && sure) || missesMouth(first, cartoon)))) return first
+    if (cartoon && (!first || lost || (wavers && sure) || missesMouth(first, cartoon))) return cartoon
+    // Criatura: só o motor do app reconhece (réptil, felino, ave…). Demora, então só roda se alguém perguntar.
+    const guess: { likeness?: number; yaw?: number; face?: FaceLandmarks } = {}
+    let enough = Infinity
+    let asked: Promise<FaceLandmarks | null> | null = null
+    const animal = () => (asked ??= IS_LOCAL ? import('./creature-face').then((m) => { enough = m.LEAST; return m.creatureFace(source, mesh.material, given, guess) }).catch((e) => {
+      console.warn('Reconhecimento de criatura indisponível.', e)
+      return null
+    }) : Promise.resolve(null))
+    /** Rosto de gente achado só na segunda chance, longe de onde está a cara do bicho (visto: na orelha de um gato preto). */
+    const astray = async (found: FaceLandmarks) => { await animal(); return !!guess.face && guess.likeness! >= enough && !samePlace(found, guess.face) }
+    // Nem todas as vistas viram o mesmo rosto: antes de aceitar, pergunta-se onde está a cara do bicho.
+    if (first && !lost && !(await astray(first))) return first
     // Pele verde ou olho fundo na sombra (orc): sem luz, só com a pintura, o detector ainda vê gente.
     if (!first && painted) {
       copy.material = shown = flat
       const found = [0.65, 1, 0.4].reduce<FaceLandmarks | null>((got, part) => got ?? attempt(given, [part]), null)
       copy.material = shown = mesh.material
-      if (found && !sunk(found, given) && (firm || !crooked(found))) return found
+      if (found && !sunk(found, given) && (firm || !crooked(found)) && !(await astray(found))) return found
     }
     const tips = [[0, 0, 0], [0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [2, 0, 0]]
-    for (const [x, , z] of tips) {
+    // Se já viu gente nesta posição, o arquivo está de pé.
+    if (!first) for (const [x, , z] of tips) {
       for (let yaw = 0; yaw < 4; yaw++) {
         if (!x && !z && !yaw) continue
         const turn = new THREE.Matrix4().makeRotationY((yaw * Math.PI) / 2)
           .multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler((x * Math.PI) / 2, 0, (z * Math.PI) / 2)))
         const found = attempt(turn.multiply(given), [1, 0.5, 0.25], true)
-        if (found) return found
+        if (found && !(await astray(found))) return found
       }
     }
-    // Criatura: só o motor do app reconhece (réptil, felino, ave…). Sem ele, segue sem rosto como antes.
-    if (!IS_LOCAL) return null
-    const { creatureFace, LEAST } = await import('./creature-face')
-    const guess: { likeness?: number; yaw?: number; face?: FaceLandmarks } = {}
-    const creature = await creatureFace(source, mesh.material, given, guess).catch((e) => {
-      console.warn('Reconhecimento de criatura indisponível.', e)
-      return null
-    })
-    if (creature || !painted || !guess.face || !(guess.likeness! >= LEAST)) return creature
+    const creature = await animal()
+    if (creature || !painted || !guess.face || !(guess.likeness! >= enough)) return creature
     // Bicho de cara chata com a cabeça virada: a rede diz para onde ele olha e mais ou menos onde ficam olhos e
     // boca; a pintura, vista de frente para o rosto, acha o lugar exato. Só vale se as duas concordam.
     // Um pouco de lado, a boca sai estreita e torta: vale a leitura em que ela olha para onde os olhos olham.
@@ -351,7 +382,8 @@ export async function detectFaceLandmarks(
       if (skew < least) [best, least] = [found, skew]
       if (least < 6) break
     }
-    return best
+    // Pupila que a pintura não separa (gato, lagarto): ficam os olhos que a rede viu, e só a boca vem da pintura.
+    return best ?? drawn(true, new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(guess.yaw!)).multiply(given), [guess.face.eyeLeft as V3, guess.face.eyeRight as V3])
   } finally {
     detector.close()
     renderer.dispose()
@@ -394,6 +426,13 @@ export function sameFace(a: FaceLandmarks, b: FaceLandmarks): boolean {
   const spots = (f: FaceLandmarks) => [v(f.eyeLeft as V3), v(f.eyeRight as V3), v(f.upperLip as V3).add(v(f.lowerLip as V3)).multiplyScalar(0.5)]
   const [p, q] = [spots(a), spots(b)]
   return p.every((x, i) => x.distanceTo(q[i]) < 0.35 * p[0].distanceTo(p[1]))
+}
+
+/** O meio dos olhos de um cai a menos de uma distância entre os olhos do meio dos olhos do outro. */
+export function samePlace(a: FaceLandmarks, b: FaceLandmarks): boolean {
+  const v = (p: number[]) => new THREE.Vector3(p[0], p[1], p[2])
+  const [p, q] = [a, b].map((f) => v(f.eyeLeft as V3).add(v(f.eyeRight as V3)).multiplyScalar(0.5))
+  return p.distanceTo(q) < v(b.eyeLeft as V3).distanceTo(v(b.eyeRight as V3))
 }
 
 /** Para onde olha a linha de `a` a `b`, em graus em volta do eixo vertical. */
