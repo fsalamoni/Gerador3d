@@ -2,6 +2,16 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.60 — 2026-12-27 (olho semicerrado em rosto inclinado; águia reconhecida)
+
+- Olho semicerrado (`face-rig.ts`, `lidGape`): com presas, a boca lida fica à frente e o rosto é montado
+  inclinado; a altura da fresta entre as pálpebras encolhia e o olho era tratado como fechado. Um olho ficava
+  maior que o outro e a pintura dele se perdia (meio-orc novo de D&D). Agora vale a distância entre as pálpebras
+  no espaço. Dos modelos de teste, só 3 antigos passam do limite: 1 fotografado, sem piora; 2 não fotografados.
+- Bico curto para baixo (`creature-face.ts`): o canto da boca vai para o lado do bico e a águia passa a ser
+  reconhecida. Sem teste automático (depende da rede local); em 17 bichos relidos só mudam a águia e o lagarto.
+  Os olhos da águia ainda não fecham.
+
 ## 0.7.59 — 2026-12-27 (sobras dos doze personagens: olho fechado, sorriso, branco do olho, boca do lagarto)
 
 - Olho fechado (`face-rig.ts`, `toToneEdge`): a borda de baixo do olho vai até o fim do branco pintado. Some o fio
