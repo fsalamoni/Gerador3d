@@ -282,7 +282,9 @@ export async function creatureFace(source: THREE.BufferGeometry, material: THREE
     // Com a bocarra aberta os dois lábios caem no beiço de cima, e a fala esticaria uma cortina de pele.
     const tip = at!.upperLip!.clone().add(at!.lowerLip!).multiplyScalar(0.5)
     const eyes = at!.eyeLeft!.clone().add(at!.eyeRight!).multiplyScalar(0.5)
-    return likeness < LEAST || !muzzleFrame(face) || stage.gaping(yaw, tip, eyes) ? null : face
+    // Canto da boca lá embaixo, no peito (visto num lagarto de armadura): a distância dos olhos à boca é o limite.
+    const fallen = Math.max(tip.y - at!.mouthLeft!.y, tip.y - at!.mouthRight!.y) > tip.distanceTo(eyes)
+    return likeness < LEAST || fallen || !muzzleFrame(face) || stage.gaping(yaw, tip, eyes) ? null : face
   } finally {
     stage.close()
   }

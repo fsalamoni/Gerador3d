@@ -172,7 +172,9 @@ da sobrancelha (o painel monta com o que recebe; falta saber se o detector falha
 139 s cada na placa dele. Oito montaram bem na 0.7.50; quatro piscavam com remendo de pele (corrigido na
 0.7.51, medido em 20 personagens e 160 fotos: muda só dentro do olho, no máximo 0,44% da imagem). **Em
 aberto:** (a 0.7.54 clareia a imagem escura, segura o ombro escuro no recorte e acerta a câmera da foto pelo
-desenho, o que tirou o rosto duplicado do nobre) gato preto e lagarto de três quartos não são achados pelo detector (pontos à mão); o detector falhou
+desenho, o que tirou o rosto duplicado do nobre; a 0.7.55 gera a cabeça maciça, sem furo nem gengiva à mostra, e
+lê o gato preto sozinho) o lagarto de três quartos é lido errado (olho de gente, boca no pescoço; pontos à mão); mancha escura na pálpebra
+de baixo ao rir; hobgoblin gerado de novo ganha globo branco; tabaxi preto gerado de novo nasce com bigode em placa; o detector falhou
 1 vez em 4 no hobgoblin com duas detecções ao mesmo tempo; um olho do meio-orc fecha menos que o outro; olhos
 do hobgoblin saem escuros em vez de laranja. Nada disso foi visto ainda com a câmera real.
 

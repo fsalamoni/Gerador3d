@@ -60,5 +60,27 @@ try:
 except ValueError:
     check("unknown backend raises", True)
 
+# A cabeça oca e furada sai maciça, com a pele no mesmo lugar; copo e gaiola, que são ocos mesmo, não mudam.
+try:
+    import numpy as np
+    import scipy.ndimage  # noqa: F401
+except ImportError:
+    np = None
+if np is not None:
+    X, Y, Z = np.meshgrid(*[np.arange(100.) - 50] * 3, indexing="ij")
+    raio = np.sqrt(X ** 2 + Y ** 2 + Z ** 2)
+    volume = lambda onde: np.where(onde, 1, -1).astype("float32")  # noqa: E731
+    furo = (np.hypot(X - 8, Y + 4) < 4) & (Z > 0)
+    busto = volume((abs(raio - 38) < 1.5) & (Y > -25) & ~furo)
+    busto[raio > 44] = np.nan
+    cheio = main.backends._encher(busto)
+    check("cabeça oca vira maciça", (cheio[(raio < 34) & (Y > -10) & ~furo] > 0).all())
+    check("o furo da pele fica tapado", (cheio[(np.hypot(X - 8, Y + 4) < 4) & (Z > 0) & (raio < 30)] > 0).all())
+    check("por fora nada muda", (cheio[raio > 40] < 0).all() and ((busto > 0) <= (cheio > 0)).all())
+    copo = volume(((abs(np.hypot(X, Z) - 25) < 2) & (abs(Y) < 35)) | ((np.hypot(X, Z) < 25) & (abs(Y + 35) < 2)))
+    check("copo continua oco", np.array_equal(main.backends._encher(copo) > 0, copo > 0))
+    gaiola = volume((abs(raio - 38) < 1.5) & ((X % 16 < 4) | (Y % 16 < 4)))
+    check("gaiola continua vazada", main.backends._encher(gaiola)[50, 50, 50] < 0)
+
 print("\nRESULT:", "ALL PASS" if all(OK) else "SOME FAILED", f"({sum(OK)}/{len(OK)})")
 sys.exit(0 if all(OK) else 1)

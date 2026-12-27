@@ -2,6 +2,19 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.55 — 2026-12-27 (cabeça maciça na geração; gato preto reconhecido)
+
+- Geração (`worker-3dgen/backends.py`, `_encher`): a rede de forma entregava a cabeça oca em 7 de 8 bustos, uma
+  casca de 2 ou 3 voxels que furava onde afinava e deixava o avesso e a gengiva à mostra. O volume agora é
+  preenchido antes de virar malha. Nenhum voxel da casca original muda; copo e gaiola continuam ocos (teste).
+  Os 8 bustos refeitos saíram sem furo no rosto. Custa uns 7 s por geração.
+- Rosto de bicho de cara chata (`painted-face.ts`: `seamMouth`, `eyeRim`, `beastPoints`): a boca é achada onde a
+  sombra coincide com o degrau do beiço, e o contorno do olho pela cor que destoa do pelo. O gato preto monta
+  sozinho com a íris dele. Um rosto de gente achado longe da cara que a rede de criaturas vê é recusado
+  (`samePlace`). Em 62 modelos, nenhum perdeu o rosto nem mudou de pontos; 4 que davam "sem rosto" passam a ser lidos.
+- Limites: só o gato preto foi visto montado e certo; o lagarto é lido mas errado (olho de gente, boca no
+  pescoço). A montagem demora de 5 a 8 s a mais em modelos cujas vistas não concordam.
+
 ## 0.7.54 — 2026-12-26 (geração: rosto no lugar, imagem escura, ombro escuro)
 
 Três defeitos da geração do busto a partir da imagem (`worker-3dgen/backends.py`), achados nos doze personagens do dono:
