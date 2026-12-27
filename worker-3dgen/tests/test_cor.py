@@ -83,3 +83,19 @@ backends._tirar_soltos(tudo)
 usados = tudo.vertices[tudo.faces].reshape(-1, 3)
 assert usados[:, 0].max() < 1.1 and usados[:, 0].min() < -1.6, "folha fora, chifre dentro"
 print("ok: folha solta")
+
+# A foto acaba numa faixa de sombra: na beira a claridade vai à da pintura, com o detalhe da foto; o miolo não muda.
+y, x = np.mgrid[-.4:.4:500j, -.4:.4:500j]
+raio = np.hypot(x, y).ravel()
+pontos = np.stack([x.ravel(), np.zeros(raio.size), y.ravel()], 1)
+pele = np.full((raio.size, 3), .6, "float32")
+detalhe = .03 * np.sign(np.sin(x.ravel() * 400))
+sombra = -.2 * np.exp(-((raio - .27) / .03) ** 2)
+da_foto = (pele + (detalhe + sombra)[:, None]).astype("float32")
+cobre = np.clip((.3 - raio) / .02, 0, 1).astype("float32")
+certa = backends._sombra_da_beira(pele, da_foto, cobre, pontos)
+beira, miolo = (raio > .26) & (raio < .28), raio < .15
+assert (.6 - certa[beira].mean()) < .5 * (.6 - da_foto[beira].mean()), certa[beira].mean()
+assert certa[beira].std() > .8 * np.abs(detalhe[beira]).mean(), certa[beira].std()
+assert np.abs(certa[miolo] - da_foto[miolo]).max() < .005
+print("ok: sombra da beira")

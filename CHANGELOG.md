@@ -2,6 +2,16 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.65 — 2026-12-27 (sombra cortada na beira da foto não vira mancha)
+
+- Pintura (`worker-3dgen/backends.py`, `_sombra_da_beira`): a foto projetada termina perto do contorno do rosto, em
+  cima da sombra que há ali, e a sombra cortada virava mancha escura na testa e na bochecha (anão, gnomo, carecas).
+  Perto dessa beira a claridade geral vai à da pintura; o detalhe e o miolo do rosto continuam os da foto.
+  Medido em 7 personagens com os mesmos dados: degrau de claridade na beira 5 a 12% menor nos 7; mudança média no
+  miolo de 0,2 a 0,7 (escala de 0 a 100). Em 10 gerados de verdade, 3 melhoram à vista e, nos 8 com par de antes,
+  nenhum piorou. Tempo por geração igual (85 a 101 s). Só vale para personagem gerado daqui para a frente.
+- Limite: a nuca continua mais avermelhada que o rosto (vem da pintura).
+
 ## 0.7.64 — 2026-12-27 (ave nasce com bico; coruja; aviso do Estúdio só quando vale)
 
 - Cabeça de ave reconhecida (`worker-3dgen/face_points.py`, `creature-face.ts`): a rede de criaturas diz quanto a
