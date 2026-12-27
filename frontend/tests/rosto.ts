@@ -896,10 +896,12 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
 {
   const [c, r] = [[0.42, 0.34, 0.2], 0.13]
   const m = { eyeLeft: [-0.51, 0.43, 0.2], eyeRight: [0.51, 0.43, 0.2], mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
-  const covers = (skin: (x: number, y: number, z: number) => Rgb) => {
+  const covers = (skin: (x: number, y: number, z: number) => Rgb, socket = false) => {
     const tint = (g: THREE.BufferGeometry) => { const q = g.getAttribute('position'); return g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => skin(q.getX(i), q.getY(i), q.getZ(i))).flat(), 3)) }
     const ball = (s: number) => new THREE.SphereGeometry(r, 40, 30).translate(c[0] * s, c[1], c[2])
-    const geo = mergeGeometries([new THREE.SphereGeometry(1, 240, 180).scale(0.6, 0.5, 1.5), ball(-1), ball(1)].map(tint))!
+    // A pele que sobe em volta do olho, como numa órbita.
+    const ridge = (s: number) => new THREE.TorusGeometry(0.2, 0.06, 24, 60).applyMatrix4(new THREE.Matrix4().lookAt(new THREE.Vector3(c[0] * s, c[1], 0), new THREE.Vector3(), new THREE.Vector3(0, 1, 0))).translate(c[0] * s, c[1], c[2])
+    const geo = mergeGeometries([new THREE.SphereGeometry(1, 240, 180).scale(0.6, 0.5, 1.5), ball(-1), ball(1), ...(socket ? [ridge(-1), ridge(1)] : [])].map(tint))!
     const { lids } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ vertexColors: true }), 'm', 'l')
     const tone = lids!.geometry.getAttribute('color')
     return tone ? Array.from({ length: tone.count }, (_, i) => [tone.getX(i), tone.getY(i), tone.getZ(i)]) : []
@@ -908,6 +910,10 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   ok('bicho: a pálpebra tem o desenho da pele, e não uma cor só', scales.filter((q) => q > 0.25).length > 50 && scales.filter((q) => q < 0.15).length > 50, scales.length)
   const mask = covers((x, y) => (Math.abs(x) - y < 0.24 ? [0.6, 0.3, 0.01] : [0.8, 0.8, 0.8]))
   ok('bicho: a pena branca além da pele amarela não entra na pálpebra', mask.length > 0 && mask.every((q) => q[2] < 0.35), [mask.length, mask.filter((q) => q[2] >= 0.35).length])
+  // Ave e kobold: a beira do olho é um aro sem cor, ou o próprio globo. Só com ela o olho fechado parecia um buraco.
+  const bird = covers((x, y, z) => (Math.hypot(Math.abs(x) - c[0], y - c[1], z - c[2]) < 0.135 ? [0.2, 0.2, 0.18] : [0.2, 0.11, 0.055]), true)
+  const plume = bird.filter((q) => q[0] > 0.05 && q[0] > 2 * q[2]).length
+  ok('ave: a pálpebra tem a cor da pena, e não a da beira do olho', plume > 0.4 * bird.length, [bird.length, plume])
 }
 
 // ── Pintura que parece olho grande e não é, e o olho da foto limpo da pele ──

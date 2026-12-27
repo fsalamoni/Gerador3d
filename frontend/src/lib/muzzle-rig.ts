@@ -753,16 +753,44 @@ export function buildMuzzleRig(
     }
   }
 
+  const toLab = (q: THREE.Color): V3 => { const h = q.clone().convertLinearToSRGB(); return lab([h.r * 255, h.g * 255, h.b * 255]) }
+  const off = (x: V3, y: V3) => Math.hypot(x[1] - y[1], x[2] - y[2])
+  /** A cor mais perto de todas as outras. */
+  const midmost = (tones: V3[]) => tones.map((q, k) => [tones.reduce((sum, t) => sum + Math.hypot(q[0] - t[0], off(q, t)), 0), k]).reduce((x, y) => (y[0] < x[0] ? y : x))[1]
+  const rimOf = (hide: NonNullable<ReturnType<typeof skinAround>>, eye: Eye) => Array.from({ length: 27 }, (_, k) =>
+    hide(eye, eye.az[0] + ((eye.az[1] - eye.az[0]) * (k % 9)) / 8, eye.bottom - 0.05 - 0.05 * Math.floor(k / 9))).filter((q): q is THREE.Color => !!q)
+
+  /** A pele além da beira, quando a beira é de outra cor nos olhos (média deles): aro escuro (ave) ou o próprio globo (kobold).
+   *  A pálpebra só com a cor da beira parecia um buraco, ou um olho sem íris. Só claridade diferente é sombra: `null`. */
+  function skinBeyond(hide: NonNullable<ReturnType<typeof skinAround>>): THREE.Color | null {
+    const reads = eyes.filter((eye) => !eye.paint).map((eye) => {
+      const rim = rimOf(hide, eye)
+      const out = [0.3, 0.45, 0.6, 0.75, 0.9].flatMap((away) => Array.from({ length: 9 }, (_, k) => [eye.bottom - away, eye.top + away]
+        .map((el) => hide(eye, eye.az[0] + ((eye.az[1] - eye.az[0]) * k) / 8, el))).flat()).filter((q): q is THREE.Color => !!q)
+      if (!rim.length || out.length < 12) return null
+      const [a, b] = [rim, out].map((list) => list[midmost(list.map(toLab))])
+      // Beira mais viva que a pele em volta é pele nua de verdade (o amarelo da águia): fica.
+      const [rimTone, skinTone] = [toLab(a), toLab(b)]
+      return { skin: b, gap: off(skinTone, [0, 0, 0]) > off(rimTone, [0, 0, 0]) ? off(rimTone, skinTone) : 0 }
+    }).filter((q) => !!q)
+    if (!reads.length) return null
+    if (reads.reduce((sum, q) => sum + q.gap, 0) / reads.length < 12) return null
+    return reads.reduce((sum, q) => sum.add(q.skin), new THREE.Color(0, 0, 0)).multiplyScalar(1 / reads.length)
+  }
+
   /** A pele a `away` da beira de baixo do olho. Onde ela já é outra coisa (pena branca além da pele amarela da águia), vale a cor da beira;
    *  se nem a beira parece a pele em volta (`flat`), é o próprio globo, saltado: `null`. */
-  function rimSkin(hide: NonNullable<ReturnType<typeof skinAround>>, eye: Eye, flat: THREE.Color): (az: number, away: number) => THREE.Color | null {
-    const toLab = (q: THREE.Color): V3 => { const h = q.clone().convertLinearToSRGB(); return lab([h.r * 255, h.g * 255, h.b * 255]) }
-    const edge = Array.from({ length: 27 }, (_, k) => hide(eye, eye.az[0] + ((eye.az[1] - eye.az[0]) * (k % 9)) / 8, eye.bottom - 0.05 - 0.05 * Math.floor(k / 9))).filter((q): q is THREE.Color => !!q)
+  function rimSkin(hide: NonNullable<ReturnType<typeof skinAround>>, eye: Eye, flat: THREE.Color, skin: THREE.Color | null): (az: number, away: number, inner: number) => THREE.Color | null {
+    const edge = rimOf(hide, eye)
     if (!edge.length) return () => null
     const tones = edge.map(toLab)
-    const off = (x: V3, y: V3) => Math.hypot(x[1] - y[1], x[2] - y[2])
-    const typical = tones.map((q, k) => [tones.reduce((sum, t) => sum + Math.hypot(q[0] - t[0], off(q, t)), 0), k]).reduce((x, y) => (y[0] < x[0] ? y : x))[1]
+    const typical = midmost(tones)
     if (off(tones[typical], toLab(flat)) > 35) return () => null
+    if (skin) return (az, away, inner) => {
+      const q = hide(eye, az, eye.top + 0.25 + 2 * away)
+      const own = q && Math.hypot(toLab(q)[0] - toLab(skin)[0], off(toLab(q), toLab(skin))) < 20 ? q.lerp(skin, 0.4) : skin
+      return own.clone().multiplyScalar(0.25 + 0.75 * inner)
+    }
     return (az, away) => {
       const q = hide(eye, az, eye.bottom - away)
       if (!q || off(toLab(q), tones[typical]) >= 18) return edge[typical]
@@ -777,6 +805,7 @@ export function buildMuzzleRig(
     const [ROWS, COLS] = eyes.some((eye) => eye.paint) ? [10, 24] : [16, 32]
     const hide = eyes.some((eye) => !eye.paint) ? skinAround() : null
     const flat = eyes.find((eye) => eye.paint)?.paint!.color ?? skinColor(material as THREE.MeshStandardMaterial, source, around)
+    const beyond = hide && skinBeyond(hide)
     /** Cor de cada vértice: a pele rente ao olho, dobrada para dentro como uma pálpebra de verdade. */
     const tint: (THREE.Color | null)[] = []
     const at: number[] = []
@@ -823,7 +852,7 @@ export function buildMuzzleRig(
         }
         from.forEach((q, i) => { at.push(...q); tint.push(paint.color); const end = i <= COLS ? q : to[i]; move.push(end[0] - q[0], end[1] - q[1], end[2] - q[2]) })
       }
-      const strip = hide && !eye.paint ? rimSkin(hide, eye, flat) : null
+      const strip = hide && !eye.paint ? rimSkin(hide, eye, flat, beyond) : null
       // [margem de onde sai, fração do caminho que percorre (negativa: sobe)]
       for (const [edge, share] of [[eye.top + 0.06, 0.72], [eye.bottom - 0.06, -0.33]]) {
       const base = at.length / 3
@@ -840,7 +869,9 @@ export function buildMuzzleRig(
           move.push(closed[0] - open[0], closed[1] - open[1], closed[2] - open[2])
           // As duas usam a pele de baixo (acima é sobrancelha ou crista, de outra cor), indo e voltando na faixa rente ao olho.
           const deep = (Math.abs(share) * travel * j) / ROWS
-          tint.push(strip && strip(az, 0.05 + 0.3 - Math.abs((deep % 0.6) - 0.3)))
+          // Miolo da folha: longe dos cantos, da margem e da linha do encontro (a folha de baixo fica por cima).
+          const inner = smooth((1 - Math.abs(2 * f - 1)) / 0.45) * smooth(deep / 0.25) * (share < 0 ? smooth((ROWS - j) / 2.5) : 1)
+          tint.push(strip && strip(az, 0.05 + 0.3 - Math.abs((deep % 0.6) - 0.3), inner))
         }
       }
       for (let j = 0; j < ROWS; j++) for (let k = 0; k < COLS; k++) {

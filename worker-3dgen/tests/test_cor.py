@@ -69,3 +69,17 @@ assert not np.isnan(saida).any()
 assert saida[100, 64].mean() > 12, saida[100, 64]          # roupa não foi a preto
 assert saida[20, 64].mean() < 100, saida[20, 64]           # pele puxada de volta (sem correção: 130)
 print("RESULT: ALL PASS")
+
+# Peça solta: a folha ao lado da orelha sai, a ponta de chifre fica.
+corpo = trimesh.creation.icosphere(subdivisions=6)
+folha = trimesh.creation.icosphere(subdivisions=3)
+folha.apply_scale([.02, .3, .3])
+folha.apply_translation([1.5, 0, 0])
+chifre = trimesh.creation.icosphere(subdivisions=3)
+chifre.apply_scale(.2)
+chifre.apply_translation([-1.5, 0, 0])
+tudo = trimesh.util.concatenate([corpo, folha, chifre])
+backends._tirar_soltos(tudo)
+usados = tudo.vertices[tudo.faces].reshape(-1, 3)
+assert usados[:, 0].max() < 1.1 and usados[:, 0].min() < -1.6, "folha fora, chifre dentro"
+print("ok: folha solta")
