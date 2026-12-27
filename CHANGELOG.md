@@ -2,6 +2,23 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.64 — 2026-12-27 (ave nasce com bico; coruja; aviso do Estúdio só quando vale)
+
+- Cabeça de ave reconhecida (`worker-3dgen/face_points.py`, `creature-face.ts`): a rede de criaturas diz quanto a
+  cabeça parece de ave (pesos aprendidos em 10 aves e 10 outros bichos); acima de 0,6 a detecção devolve `beak`.
+  Na biblioteca do dono, só águia e aarakocra em 68 (0,79 e 0,83; o resto até 0,38). De 6 bichos novos, coruja,
+  papagaio, corvo e tucano reconhecidos; raposa e tartaruga não.
+- Ave reconhecida nasce com o tipo "Ave (bico)", sem dentes, na montagem de um clique e na mesa
+  (`FaceRigPanel.tsx`, `MesaPlayerPage.tsx`); quem já escolheu outro tipo fica com o seu.
+- Ave de cara chata (coruja): caía no rosto de gente e ganhava globo humano por cima do olho; agora o app acha a
+  crista do bico (`beakTip`), usa os olhos dela, pisca e abre o bico. No papagaio o vão embaixo do bico não conta
+  mais como bocarra aberta.
+- Pálpebra: beira clara num olho e escura no outro faz valer a pele em volta (na coruja saía uma de cada cor).
+- Estúdio: o aviso amarelo "O rosto deste modelo não se mexe?" aparecia para todo personagem; agora só para o
+  que ainda não tem rosto montado.
+- Limites: filete dourado no olho direito da coruja ao piscar; papagaio abre pouco o bico; tartaruga continua
+  com olho de gente abaixo do dela.
+
 ## 0.7.63 — 2026-12-27 (recorte da foto conferido pela rede de visão; pálpebra de ave)
 
 - Recorte da foto (`worker-3dgen/backends.py`, `_conferir_corte`): a rede de visão que o gerador de forma já traz
