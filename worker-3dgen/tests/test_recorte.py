@@ -56,3 +56,33 @@ assert backends._recortar(cheia).getpixel((250, 400))[3] == 255 and len(vistas) 
 vistas, ombro = [], 0  # recorte decidido: uma olhada só, nada muda
 assert backends._recortar(cheia).getpixel((250, 400))[3] == 0 and len(vistas) == 1
 print("ok")
+
+# O recorte perdeu um ombro inteiro e a rede de visão o devolve; onde ela erra e a cor é a do fundo, nada entra.
+sorte = np.random.default_rng(0)
+foto = np.full((512, 512, 3), (90, 110, 80), "int16")
+foto[80:300, 180:330] = (180, 140, 120)                  # cabeça
+foto[260:, 60:450] = (90, 40, 30)                        # peito e ombros
+foto = Image.fromarray((foto + sorte.integers(-9, 9, foto.shape)).clip(0, 255).astype("uint8"))
+certo = np.zeros((512, 512), "uint8"); certo[80:300, 180:330] = certo[260:, 60:450] = 255
+falho = certo.copy(); falho[260:, :200] = 0              # sem o ombro esquerdo
+corte = foto.copy(); corte.putalpha(Image.fromarray(falho))
+grade = np.asarray(Image.fromarray(certo).resize((74, 74), Image.BOX)).astype("float32") / 255
+grade[20:34, 50:64] = 1                                  # palpite errado da rede, no fundo
+backends._parece_figura = lambda *a: grade
+novo = np.asarray(backends._conferir_corte(corte, foto, None))
+print("ombro de volta:", novo[400, 100, 3], "cor da foto:", novo[400, 100, :3], "palpite no fundo:", novo[190, 400, 3])
+assert novo[300:500, 80:190, 3].mean() > 250 and abs(int(novo[400, 100, 0]) - 90) < 12
+assert novo[160:220, 360:430, 3].max() == 0 and novo[20, 20, 3] == 0 and novo[170, 255, 3] == 255
+inteiro = foto.copy(); inteiro.putalpha(Image.fromarray(certo))
+grade[20:34, 50:64] = 0
+assert (np.asarray(backends._conferir_corte(inteiro, foto, None)) == np.asarray(inteiro)).all()
+
+# Fundo liso que escurece no pé da foto: a sobra presa ao ombro sai; a roupa cinza, com contorno, fica.
+x = np.full((512, 512, 3), 205, "float32")
+x[300:, :120] -= np.linspace(0, 45, 212)[:, None, None]
+x[260:, 120:400] = 150
+figura = np.zeros((512, 512), bool); figura[260:, 120:400] = figura[400:, :120] = True
+sobra = backends._fundo_liso(x.astype("uint8"), figura)
+print("sobra tirada:", sobra[410:500, 5:100].mean(), "roupa mantida:", 1 - sobra[280:500, 130:390].mean())
+assert sobra[410:500, 5:100].mean() > .95 and not sobra[280:500, 130:390].any()
+print("ok 2")

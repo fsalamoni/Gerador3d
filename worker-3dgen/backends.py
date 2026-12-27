@@ -428,16 +428,161 @@ def _trellis(task, prompt, image_path, out_path, progress, params=None):
 # https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1
 # ──────────────────────────────────────────────────────────────────────────────
 
-def _cutout(image_path, gama=None):
+def _cutout(image_path, gama=None, olho=None):
     """Imagem recortada do fundo (RGBA) para o Hunyuan, que não remove o fundo sozinho: com
     fundo liso ele esculpia uma parede em volta da cabeça. Se o recorte falhar, segue o caminho
     do arquivo e avisa no registro."""
     try:
         from PIL import Image
-        return _clarear(_recortar(Image.open(image_path)), gama)
+        imagem = Image.open(image_path)
+        corte = _recortar(imagem)
     except Exception as exc:  # noqa: BLE001
         print(f"[backends] fundo nao removido ({exc}); usando a imagem como veio.", flush=True)
         return image_path
+    try:
+        if olho is not None and corte is not imagem:
+            corte = _conferir_corte(corte, imagem, olho)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[backends] recorte nao conferido ({exc}).", flush=True)
+    return _clarear(corte, gama)
+
+
+def _fundo_liso(x, figura):
+    """Sobra de fundo liso presa à figura: a sombra do pé da foto escurece o fundo além do limite de cor e virava
+    bloco ou placa no 3D. Cresce do fundo certo para dentro só por passo pequeno de cor, sem mudar de tom."""
+    import cv2
+    import numpy as np
+    lab = cv2.cvtColor(cv2.GaussianBlur(x, (0, 0), 2), cv2.COLOR_RGB2LAB).astype("float32")
+    meio = np.median(lab[~figura], 0)
+    passo = np.max([np.abs(cv2.Sobel(lab, cv2.CV_32F, *d, ksize=3)).max(2) / 8 for d in ((1, 0), (0, 1))], 0)
+    liso = (passo < 2) & (np.abs(lab[..., 1:] - meio[1:]).max(2) < 5) & (np.abs(lab[..., 0] - meio[0]) < 90)
+    _, lb = cv2.connectedComponents(liso.astype("uint8"), connectivity=4)
+    certo = cv2.erode((~figura).astype("uint8"), np.ones((9, 9), "uint8")) > 0
+    vivos = np.unique(lb[certo & liso])
+    sobra = np.isin(lb, vivos[vivos > 0]) & figura
+    return cv2.dilate(cv2.morphologyEx(sobra.astype("uint8"), cv2.MORPH_OPEN, np.ones((5, 5), "uint8")),
+                      np.ones((3, 3), "uint8")) > 0
+
+
+def _olho_do_gerador(pipe):
+    """A rede de visão (DINOv2) que o gerador de forma já traz na placa, ou None."""
+    rede = getattr(getattr(getattr(pipe, "conditioner", None), "main_image_encoder", None), "model", None)
+    return rede if hasattr(rede, "encoder") else None
+
+
+def _parece_figura(olho, rgb, alfa, vistas=2, camada=23):
+    """De 0 a 1, em grade: quanto cada pedaço da foto parece a figura e não o fundo, pela rede de visão. Os exemplos
+    vêm do próprio recorte. Num busto ele costuma perder um ombro inteiro, que viraria exemplo de fundo: ali
+    só a metade de cima da figura ensina o que é fundo."""
+    import numpy as np
+    import torch
+    import torch.nn.functional as F
+    lado, p = 518, next(olho.parameters())
+    foto = torch.from_numpy(np.asarray(rgb.resize((lado * vistas, lado * vistas), 3)).copy()).to(p.device).permute(2, 0, 1) / 255
+    media, desvio = (torch.tensor(v, device=p.device).view(3, 1, 1) for v in ([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]))
+    foto = (foto - media) / desvio
+    with torch.inference_mode():
+        partes = [olho(foto[None, :, y * lado:(y + 1) * lado, x * lado:(x + 1) * lado].to(p.dtype),
+                       output_hidden_states=True).hidden_states[camada][0, 1:].float()
+                  for y in range(vistas) for x in range(vistas)]
+        g = lado // 14
+        t = torch.cat([torch.cat([partes[y * vistas + x].view(g, g, -1) for x in range(vistas)], 1) for y in range(vistas)])
+        t = F.normalize(F.avg_pool2d(F.normalize(t, dim=-1).permute(2, 0, 1)[None], 3, 1, 1)[0].permute(1, 2, 0), dim=-1)
+        n = g * vistas
+        a = F.adaptive_avg_pool2d(torch.from_numpy(alfa.copy())[None, None].float().to(p.device), n)[0, 0]
+        linhas = (a > .5).any(1).nonzero().flatten()
+        if not len(linhas):
+            return None
+        topo, pe = int(linhas.min()), int(linhas.max())
+        limite = (topo + pe) / 2 if pe >= n - 3 else n
+        longe = F.max_pool2d((a > .05).float()[None, None], 5, 1, 2)[0, 0] < .5
+        longe &= torch.arange(n, device=p.device)[:, None] < limite
+        v, figura = t.reshape(n * n, -1), a.flatten() > .95
+        if int(figura.sum()) < 50 or int(longe.sum()) < 50:
+            return None
+        nota = [(v @ v[q].T).topk(8, 1).values.mean(1) for q in (figura, longe.flatten())]
+        return torch.sigmoid((nota[0] - nota[1]) / .04).view(n, n).cpu().numpy()
+
+
+def _conferir_corte(corte, foto, olho):
+    """O recorte apagava ombro, peito e cabelo escuro e deixava pedaço de fundo (bloco ao lado do ombro, placa no pé).
+    Onde a rede de visão discorda dele com folga, o contorno é refeito pela cor; no resto o recorte fica como veio."""
+    import cv2
+    import numpy as np
+    from PIL import Image
+    from scipy.spatial import cKDTree
+    # A cor vem da foto: no recorte ela já está preta onde foi apagada.
+    foto = foto.convert("RGB")
+    rgb = foto.copy()
+    rgb.thumbnail((1024, 1024))
+    alfa = np.asarray(corte.getchannel("A").resize(rgb.size, Image.BILINEAR)).astype("float32") / 255
+    h, w = alfa.shape
+    nota = _parece_figura(olho, rgb, alfa)
+    if nota is None:
+        return corte
+    casa = max(h, w) / nota.shape[0]
+    disco = lambda r: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * round(r) + 1,) * 2)
+    nota = cv2.resize(nota, (w, h), interpolation=cv2.INTER_LINEAR)
+    # Figura é uma peça só: tira ilha e tapa furo cercado por ela (ou por ela e a borda de baixo).
+    sim = (nota > .5).astype("uint8")
+    n, lb, st, _ = cv2.connectedComponentsWithStats(sim)
+    if n < 2:
+        return corte
+    sim = (lb == 1 + st[1:, cv2.CC_STAT_AREA].argmax()).astype("uint8")
+    n, lb = cv2.connectedComponents(1 - sim, connectivity=4)
+    aberto = set(lb[0]) | set(lb[:, 0]) | set(lb[:, -1])
+    miudo = np.bincount(lb.ravel()) < .02 * h * w
+    sim[(sim == 0) & miudo[lb] & ~np.isin(lb, list(aberto))] = 1
+    velho = alfa > .5
+    if (velho & (sim > 0)).sum() < .6 * velho.sum():
+        return corte  # as duas leituras não falam da mesma figura
+    dentro = cv2.erode(sim, disco(1.5 * casa), borderValue=1) > 0
+    fora = cv2.dilate(sim, disco(1.5 * casa), borderValue=0) == 0
+    erro = (dentro & (alfa < .9)) | (fora & (alfa > .1))
+    erro = cv2.morphologyEx(erro.astype("uint8"), cv2.MORPH_OPEN, disco(.4 * casa))
+    zona = cv2.dilate(erro, disco(4 * casa)) > 0
+    mk = np.where(sim > 0, cv2.GC_PR_FGD, cv2.GC_PR_BGD).astype("uint8")
+    mk[~zona] = np.where(alfa[~zona] > .5, cv2.GC_FGD, cv2.GC_BGD)
+    mk[dentro], mk[fora] = cv2.GC_FGD, cv2.GC_BGD
+    cv2.grabCut(cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2BGR), mk, None, np.zeros((1, 65)), np.zeros((1, 65)), 5,
+                cv2.GC_INIT_WITH_MASK)
+    cor = ((mk == cv2.GC_FGD) | (mk == cv2.GC_PR_FGD)).astype("uint8")
+    cor = cv2.morphologyEx(cor, cv2.MORPH_OPEN, disco(1))
+    # Só vale a troca que a cor confirma: mancha grande que lembra mais a figura do que o fundo (ou o contrário, para
+    # a sobra de fundo). Sem isso entrava mato, parede e fumaça junto do ombro.
+    lab = cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2LAB).astype("float32")
+    certo = [lab[m][::max(1, int(m.sum()) // 6000)] for m in ((alfa > .95) & dentro, (alfa < .05) & fora)]
+    if min(map(len, certo)) < 50:
+        return corte
+    # Cada ponto tem mais a cor da figura ou a do fundo? `voto` é a média da vizinhança dele, de 0 a 1.
+    pouco = cv2.resize(lab, None, fx=.25, fy=.25, interpolation=cv2.INTER_AREA)
+    longe = [cKDTree(r).query(pouco.reshape(-1, 3), k=5, workers=-1)[0].mean(1) for r in certo]
+    ponto = (longe[0] < longe[1]).astype("float32").reshape(pouco.shape[:2])
+    ponto, voto = (cv2.resize(x, (w, h), interpolation=cv2.INTER_LINEAR)
+                   for x in (ponto, cv2.GaussianBlur(ponto, (0, 0), casa / 4)))
+    troca = np.zeros((h, w), "uint8")
+    sobra = cv2.morphologyEx(((sim == 0) & velho).astype("uint8"), cv2.MORPH_OPEN, disco(2))
+    for entra, mancha in ((True, zona & (cor > 0) & (alfa < .9)), (False, sobra)):
+        n, lb, st, _ = cv2.connectedComponentsWithStats(np.asarray(mancha, "uint8"))
+        for k in range(1, n):
+            parte = st[k, cv2.CC_STAT_AREA] / velho.sum()
+            if parte < .0015:
+                continue
+            m = lb == k
+            figura = float(ponto[m].mean())
+            duvida = float(alfa[m].mean()) > .2  # o primeiro recorte já hesitava ali
+            if (parte >= .02 and figura > .6 or duvida and parte >= .003 and figura > .4) if entra else figura < .4:
+                # Fundo certo que veio junto com a mancha (o vão entre o braço e o corpo) continua fora.
+                troca[m & ((voto > .4) | (alfa > .2)) if entra else m] = 1
+    if not troca.any():
+        return corte
+    novo = np.where(troca > 0, 1 - sobra.astype("float32"), alfa)
+    beira = cv2.dilate(troca, disco(3)) > 0
+    novo = np.where(beira, cv2.GaussianBlur(novo, (3, 3), 0), novo)
+    print(f"[backends] recorte: {100 * float(np.abs(novo - alfa).sum()) / float(velho.sum()):.1f}% refeito.", flush=True)
+    saida = foto.copy()
+    saida.putalpha(Image.fromarray((novo * 255).round().astype("uint8")).resize(corte.size, Image.BILINEAR))
+    return saida
 
 
 def _firmar(rgb, puro):
@@ -517,6 +662,7 @@ def _recortar(imagem):
                   np.ones((3, 3), "uint8"), iterations=max(1, round(min(h, w) / 350)))[k:-k, k:-k]
     if (a[alfa > 240] > 0).mean() < .9:
         return puro  # perdeu parte do que o rembg tinha certeza
+    a[_fundo_liso(x, a > 0)] = 0
     rgb.putalpha(Image.fromarray(cv2.GaussianBlur(a * 255, (3, 3), 0)).resize(rgb.size, Image.BILINEAR))
     return rgb
 
@@ -678,7 +824,8 @@ def _tirar_hastes(mesh):
 
 def _tirar_soltos(mesh, minimo=.01):
     """Tira os pedaços soltos com menos de 1% das faces (15 de 16 formas no PC do dono tinham de
-    1 a 8, flutuando). Peça solta de verdade e muito pequena, como um brinco, também sai."""
+    1 a 8, flutuando). Peça solta de verdade e muito pequena, como um brinco, também sai. Até 5% sai se for uma
+    folha: uma lasca ao lado da orelha tinha 4% da espessura do corpo, e as pontas soltas de um chifre, 15% ou mais."""
     import numpy as np
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
@@ -686,7 +833,13 @@ def _tirar_soltos(mesh, minimo=.01):
     _, rotulo = connected_components(
         coo_matrix((np.ones(len(e), "int8"), (e[:, 0], e[:, 1])), (n, n)), directed=False)
     da_face = rotulo[mesh.faces[:, 0]]
-    mesh.update_faces((np.bincount(da_face) >= minimo * len(da_face))[da_face])
+    parte = np.bincount(da_face) / len(da_face)
+    a, b, c = np.asarray(mesh.vertices, "float64")[mesh.faces].transpose(1, 0, 2)
+    normal = np.cross(b - a, c - a)
+    area = np.bincount(da_face, np.linalg.norm(normal, axis=1)) / 2
+    volume = np.abs(np.bincount(da_face, (a * normal).sum(1))) / 6
+    folha = (parte < .05) & (volume * area.sum() < .1 * area * volume.sum())
+    mesh.update_faces(((parte >= minimo) & ~folha)[da_face])
 
 
 def _tapar_furos(mesh):
@@ -798,17 +951,18 @@ def _run_hunyuan(cache_key, default_model, default_subfolder, task, prompt,
     # Multi-view: o modelo Hunyuan3D-2mv aceita um dict de vistas. As imagens
     # extras chegam em params["imagePaths"] na ordem [frontal, traseira, esq, dir].
     views = params.get("imagePaths") or []
+    olho = _olho_do_gerador(pipe)
     if cache_key.endswith("-mv"):
         # O modelo multi-view exige um DICT de vistas. Com 1 só imagem, embrulha
         # como {"front": ...} (passar string crua quebra o MVImageProcessor).
         names = ["front", "back", "left", "right"]
         if len(views) > 1:
             gama = _gama_da_foto(views[0])
-            image_arg = {names[i]: _cutout(views[i], gama) for i in range(min(len(views), 4))}
+            image_arg = {names[i]: _cutout(views[i], gama, olho) for i in range(min(len(views), 4))}
         else:
-            image_arg = {"front": _cutout(image_path)} if image_path else image_path
+            image_arg = {"front": _cutout(image_path, olho=olho)} if image_path else image_path
     else:
-        image_arg = _cutout(image_path) if image_path else image_path
+        image_arg = _cutout(image_path, olho=olho) if image_path else image_path
     call_kwargs = dict(image=image_arg, num_inference_steps=steps,
                        octree_resolution=octree, output_type="trimesh")
     seed = params.get("seed")
