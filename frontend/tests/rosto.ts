@@ -1057,7 +1057,7 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
 // ── Lobo: focinho médio com o olho só pintado virava rosto de gente, e a pálpebra lida na beira da íris fechava dourada ──
 // Hiena: um caroço da sobrancelha passava por globo, e a íris marrom, preta na metade de cima, fechava só embaixo.
 // Coruja: com a pupila enorme, a procura da íris parava antes do dourado.
-for (const what of ['lobo', 'hiena', 'coruja']) {
+for (const what of ['lobo', 'lobo de contorno largo', 'hiena', 'coruja']) {
   const hyena = what === 'hiena'
   const side = (s: number): V3 => [0.3 * s, 0.25, 0.75 * Math.SQRT1_2]
   const lump = (s: number) => new THREE.SphereGeometry(0.04, 60, 40).translate(0.27 * s, 0.33, 0.47)
@@ -1071,7 +1071,7 @@ for (const what of ['lobo', 'hiena', 'coruja']) {
     // Pupila, íris, o dourado dela na sombra, contorno preto e pelo cinza.
     if (what === 'coruja' && far < 0.11) return far < 0.08 ? [0.01, 0.01, 0.01] : [0.6, 0.3, 0.02]
     if (hyena && far < 0.05) return q.getY(i) > 0.255 ? [0.01, 0.01, 0.01] : [0.09, 0.03, 0.006]
-    return far < 0.018 ? [0.01, 0.01, 0.01] : far < 0.05 ? [0.6, 0.3, 0.02] : far < 0.06 ? [0.2, 0.1, 0.007] : far < 0.075 ? [0.01, 0.01, 0.01] : [0.2, 0.19, 0.18]
+    return far < 0.018 ? [0.01, 0.01, 0.01] : far < 0.05 ? [0.6, 0.3, 0.02] : far < 0.06 ? [0.2, 0.1, 0.007] : far < (what === 'lobo de contorno largo' ? 0.1 : 0.075) ? [0.01, 0.01, 0.01] : [0.2, 0.19, 0.18]
   }).flat(), 3))
   const m = { eyeLeft: side(-1), eyeRight: side(1), mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 0.75], lowerLip: [0, -0.03, 0.75] } as unknown as FaceLandmarks
   const { lids, eyes } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ vertexColors: true }), 'm', 'l')
@@ -1087,6 +1087,11 @@ for (const what of ['lobo', 'hiena', 'coruja']) {
     const dots = Array.from({ length: (px?.length ?? 0) / 4 }, (_, i) => [px![i * 4], px![i * 4 + 2]])
     const [warm, light] = [Math.max(...dots.map(([a, b]) => a / (b + 1))), dots.reduce((sum, [a]) => sum + a, 0) / dots.length]
     ok(`${what}, focinho médio de olho pintado: a pálpebra leva a textura da pele logo abaixo do olho`, dots.length > 0 && warm < 1.5 && light > 40, [dots.length, warm, light])
+    // Olho de contorno preto em pelo claro: sem o escuro do contorno, a pálpebra fechada parecia um olho branco.
+    if (what === 'lobo de contorno largo') {
+      const shade = Array.from({ length: tone.count }, (_, i) => tone.getX(i)).sort((x, y) => x - y)[tone.count >> 1]
+      ok('lobo: o escuro do contorno do olho continua na pálpebra fechada', shade > 0.1 && shade < 0.7, shade)
+    }
   }
 }
 
