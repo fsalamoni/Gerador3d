@@ -1024,17 +1024,23 @@ export function buildMuzzleRig(
   }
   // Dentes: cones ao longo do contorno, os de baixo entre os de cima.
   const TEETH = 30
-  const cone = (base: V3, height: number, rad: number, isLower: boolean, tone: number) => {
+  // `blunt`: dente chato de herbívoro, com a ponta cortada num tampo dessa fração do raio.
+  const cone = (base: V3, height: number, rad: number, isLower: boolean, tone: number, blunt = 0) => {
     const tooth = enamel.clone().multiplyScalar(Math.min(1, tone))
     const tip = add(base[0], base[1] + (isLower ? height : -height), base[2], tooth, isLower)
-    const ring = Array.from({ length: 6 }, (_, k) => {
+    const loop = (y: number, r: number) => Array.from({ length: 6 }, (_, k) => {
       const t = (k / 6) * 2 * Math.PI
-      return add(base[0] + rad * Math.cos(t), base[1], base[2] + rad * Math.sin(t), tooth, isLower)
+      return add(base[0] + r * Math.cos(t), y, base[2] + r * Math.sin(t), tooth, isLower)
     })
+    const ring = loop(base[1], rad)
+    const top = blunt ? loop(base[1] + (isLower ? height : -height), blunt * rad) : null
     for (let k = 0; k < 6; k++) {
-      const [p, q] = [ring[k], ring[(k + 1) % 6]]
-      if (isLower !== m.mirrored) tri.push(tip, q, p)
-      else tri.push(tip, p, q)
+      const [j, flip] = [(k + 1) % 6, isLower === m.mirrored]
+      const face = (a: number, b: number, c: number) => (flip ? tri.push(a, c, b) : tri.push(a, b, c))
+      if (!top) { face(tip, ring[j], ring[k]); continue }
+      face(top[k], ring[j], ring[k])
+      face(top[k], top[j], ring[j])
+      face(tip, top[j], top[k])
     }
   }
   for (const isLower of [false, true]) {
@@ -1048,7 +1054,8 @@ export function buildMuzzleRig(
       const base = shell(a, rho, isLower)
       // A base fica na altura da linha da boca: mais alta, furaria a pele inclinada do focinho.
       base[1] = seamAt(Math.cos(a), Math.sin(a)) * rho * rho + (isLower ? -0.004 : 0.004)
-      cone(base, size, size * (wish.kind === 'serrated' ? 0.42 : 0.22), isLower, 1 - 0.9 * Math.max(0, 2 * (wish.shade ?? 0.5) - 1) * (1 - Math.sin(a)))
+      const wide = wish.kind === 'serrated' || wish.kind === 'flat'
+      cone(base, size, size * (wide ? 0.42 : 0.22), isLower, 1 - 0.9 * Math.max(0, 2 * (wish.shade ?? 0.5) - 1) * (1 - Math.sin(a)), wish.kind === 'flat' ? 0.8 : 0)
     }
   }
   // Língua: uma folha grossa sobre o assoalho, mais fina na ponta.

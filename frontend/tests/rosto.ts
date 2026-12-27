@@ -817,6 +817,10 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
     if (q.getZ(v) > 0.7 && q.getY(v) < -0.45 && Math.abs(q.getX(v)) < 0.3) chest = Math.max(chest, go)
   }
   ok('focinho sobre o peito: o queixo desce e o peito fica', chin > 0.3 && chest < 0.25 * chin, { chin, chest })
+  // Dente de herbívoro: o mesmo dente com um tampo (6 vértices a mais em cada um dos 60), sem número quebrado.
+  const teeth = (kind: 'normal' | 'flat') => buildMuzzleRig(geo, muzzleFrame(lm)!, { gain: 1, mouth: true, eyes: false, look: { teeth: { kind } } }, [lm.eyeLeft as V3, lm.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l').mouth!.geometry.getAttribute('position')
+  const [sharp, blunt] = [teeth('normal'), teeth('flat')]
+  ok('focinho: dente de herbívoro tem tampo', blunt.count === sharp.count + 360 && [...blunt.array].every(Number.isFinite), [sharp.count, blunt.count])
 }
 
 // ── Focinho com olhos: sem buraco no fundo da garganta, e a marca na borda do olho ainda acha o globo ──
