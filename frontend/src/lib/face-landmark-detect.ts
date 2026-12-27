@@ -340,7 +340,7 @@ export async function detectFaceLandmarks(
     const wavers = !!first && !firm
     const paint = painted || !first ? drawn(!first || lost || wavers || crooked(first)) : null
     const cartoon = paint && !tooLow(paint) ? paint : null
-    if (first && !lost && firm && !(cartoon && ((wavers && sure) || missesMouth(first, cartoon)))) return first
+    if (first && !lost && firm && !snouted(first, given) && !(cartoon && ((wavers && sure) || missesMouth(first, cartoon)))) return first
     // Criatura: só o motor do app reconhece (réptil, felino, ave…). Demora, então só roda se alguém perguntar.
     const guess: { likeness?: number; yaw?: number; face?: FaceLandmarks; beak?: boolean } = {}
     let enough = Infinity
@@ -349,6 +349,11 @@ export async function detectFaceLandmarks(
       console.warn('Reconhecimento de criatura indisponível.', e)
       return null
     }) : Promise.resolve(null))
+    // Focinho lido como rosto de gente (hiena): a boca ia parar no nariz.
+    if (first && snouted(first, given)) {
+      const creature = await animal()
+      if (creature) return creature
+    }
     if (cartoon && (!first || lost || (wavers && sure) || missesMouth(first, cartoon))) {
       const creature = await animal()
       // Ave: a pintura só vale se viu o bico inteiro (águia de bico aberto); lida como cara chata ou com um canto mais alto
@@ -367,7 +372,7 @@ export async function detectFaceLandmarks(
       copy.material = shown = flat
       const found = [0.65, 1, 0.4].reduce<FaceLandmarks | null>((got, part) => got ?? attempt(given, [part]), null)
       copy.material = shown = mesh.material
-      if (found && !sunk(found, given) && (firm || !crooked(found)) && !(await astray(found))) return found
+      if (found && !sunk(found, given) && !snouted(found, given) && (firm || !crooked(found)) && !(await astray(found))) return found
     }
     const tips = [[0, 0, 0], [0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [2, 0, 0]]
     // Se já viu gente nesta posição, o arquivo está de pé.
@@ -377,7 +382,7 @@ export async function detectFaceLandmarks(
         const turn = new THREE.Matrix4().makeRotationY((yaw * Math.PI) / 2)
           .multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler((x * Math.PI) / 2, 0, (z * Math.PI) / 2)))
         const found = attempt(turn.multiply(given), [1, 0.5, 0.25], true)
-        if (found && !(await astray(found))) return found
+        if (found && !snouted(found, turn) && !(await astray(found))) return found
       }
     }
     const creature = await animal()
@@ -442,6 +447,17 @@ export function crooked(face: FaceLandmarks): boolean {
   const [middle, span] = [a.clone().add(b).multiplyScalar(0.5), b.clone().sub(a)]
   const sides = [-v(face.mouthLeft as V3).sub(middle).dot(span), v(face.mouthRight as V3).sub(middle).dot(span)]
   return Math.min(...sides) < 0.3 * Math.max(...sides)
+}
+
+/**
+ * A boca muito à frente dos olhos é focinho, não rosto de gente. Em distâncias entre os olhos, a hiena deu 1,25;
+ * os 59 rostos de gente e de humanoide medidos, até 0,42.
+ */
+export function snouted(face: FaceLandmarks, given: THREE.Matrix4): boolean {
+  const v = (p: number[]) => new THREE.Vector3(p[0], p[1], p[2]).applyMatrix4(given)
+  const [a, b] = [v(face.eyeLeft as V3), v(face.eyeRight as V3)]
+  const ahead = new THREE.Vector3(a.z - b.z, 0, b.x - a.x).normalize()
+  return v(face.mouthLeft as V3).add(v(face.mouthRight as V3)).sub(a).sub(b).dot(ahead) / 2 > 0.8 * a.distanceTo(b)
 }
 
 /** Duas leituras do mesmo rosto: cada olho e o meio da boca a menos de 0,35 da distância entre os olhos. */

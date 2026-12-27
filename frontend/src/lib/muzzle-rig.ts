@@ -452,7 +452,9 @@ export function buildMuzzleRig(
     let R = Math.max(...found.tried.filter((q) => q[1] >= score - 0.03).map((q) => q[0]))
     // Num globo a nota sobe até o raio dele e cai. Se ainda sobe no fim da faixa, a esfera assentou na bochecha: o olho é só uma
     // fenda (minotauro), e a pálpebra saía três vezes maior que ele. Vale um olho comum, no ponto marcado.
-    const slit = pair || (!like && R === found.tried[found.tried.length - 1][0])
+    // Bolinha longe do ponto marcado é outra coisa: na hiena, um caroço da sobrancelha a dois raios do olho.
+    const lump = !like && Math.hypot(...toFace(...eyePoints[e]).map((x, k) => x - E[k])) > 1.5 * R
+    const slit = pair || lump || (!like && R === found.tried[found.tried.length - 1][0])
     if (slit) {
       E = toFace(...eyePoints[e])
       ;[R, score] = [SLIT * eyeSpan, 0]
@@ -560,7 +562,7 @@ export function buildMuzzleRig(
       // `vivid`: a cor do meio engana (pupila, contorno preto); a da íris é a mais viva dali.
       const lively = tone.filter((q, k) => vivid && q && Math.hypot((k % SIDE) - HALF, Math.floor(k / SIDE) - HALF) < 0.6 / STEP).sort((x, y) => chroma(y!) - chroma(x!)) as V3[]
       const eyeTone = vivid ? lively[Math.floor(0.1 * lively.length)] ?? [0, 0, 0] : [0, 1, 2].map((k) => heart.map((q) => q[k]).sort((x, y) => x - y)[heart.length >> 1]) as V3
-      if (vivid && chroma(eyeTone) < 25) return undefined
+      if (vivid && chroma(eyeTone) < 15) return undefined
       const dark = tone.map((q) => !!q && (vivid
         ? chroma(q) > 0.4 * chroma(eyeTone) && q[1] * eyeTone[1] + q[2] * eyeTone[2] > 0.95 * chroma(q) * chroma(eyeTone)
         : gapOf(q, eyeTone) < 30))
@@ -584,7 +586,7 @@ export function buildMuzzleRig(
         break
       }
       const whole = new Set([...region].flatMap(round))
-      return { whole, far, tone, hue, slope, dirs, round, eyeTone }
+      return { whole, far, tone, hue, slope, dirs, round, eyeTone, dark }
     }
     // O globo estimado pode ser pequeno ou estar de lado: olha-se de novo, já de frente para a pintura.
     let eye: Pick<Eye, 'c' | 'R' | 'n' | 'a' | 'b'> = ball
@@ -613,7 +615,14 @@ export function buildMuzzleRig(
     // A íris achada pela cor vira um oval com folga: fecha também o contorno escuro, sem copiar os recortes da mancha.
     if (vivid) {
       const [xs, ys] = [[...whole].map((k) => k % SIDE), [...whole].map((k) => Math.floor(k / SIDE))]
-      const [x, y, rx, ry] = [xs, ys].flatMap((q) => [(Math.min(...q) + Math.max(...q)) / 2]).concat([xs, ys].map((q) => 1.25 * (Math.max(...q) - Math.min(...q) + 1) / 2))
+      const [x, low, rx, flat] = [xs, ys].flatMap((q) => [(Math.min(...q) + Math.max(...q)) / 2]).concat([xs, ys].map((q) => 1.25 * (Math.max(...q) - Math.min(...q) + 1) / 2))
+      // Olho castanho em pelo castanho (minotauro): a cor da íris continua em volta, e o oval pegava a testa. Fora dela, até 0,27
+      // da pele tem essa cor nos olhos certos; 0,41 no erro.
+      const ring = tone.flatMap((q, k) => { const d = Math.hypot(((k % SIDE) - x) / rx, (Math.floor(k / SIDE) - low) / flat); return q && d > 1.3 && d < 2.2 ? [view!.dark[k]] : [] })
+      if (ring.filter(Boolean).length > ring.length / 3) return undefined
+      // A íris é redonda: mancha mais larga que alta é a metade de baixo dela, com a pupila e o brilho em cima (hiena).
+      const up = low - flat + 2 * rx < SIDE - 4 ? Math.max(0, rx - flat) : 0
+      const [y, ry] = [low + up, flat + up]
       whole.clear()
       for (let k = 0; k < SIDE * SIDE; k++) if (far[k] && Math.hypot(((k % SIDE) - x) / rx, (Math.floor(k / SIDE) - y) / ry) < 1) whole.add(k)
     }
@@ -720,13 +729,13 @@ export function buildMuzzleRig(
   if (opts.eyes) for (const eye of eyes) eye.paint = paintOf(eye)
   // Pupila em fenda corta a mancha, e a pálpebra cobria só a metade de fora (kobold). Do ponto do olho ao meio da mancha, em
   // raios dela: até 0,59 nos olhos certos; em todo par errado, um deles a 0,83 ou mais. Errou um, a casca redonda serve aos dois.
-  const astray = ({ paint: q, name }: Eye) => !!q && Math.hypot(...toFace(...eyePoints[name === 'Left' ? 0 : 1]).map((x, k) => x - q.c[k] - q.R * q.n[k])) > (0.7 * q.R) / 1.5
-  if (eyes.some(astray)) for (const eye of eyes) eye.paint = undefined
+  const astray = ({ paint: q, name }: Eye, limit = 0.7) => !!q && Math.hypot(...toFace(...eyePoints[name === 'Left' ? 0 : 1]).map((x, k) => x - q.c[k] - q.R * q.n[k])) > (limit * q.R) / 1.5
+  if (eyes.every((eye) => eye.score) && eyes.some((eye) => astray(eye))) for (const eye of eyes) eye.paint = undefined
   // Olho só pintado (lobo) ou pupila em fenda que corta a mancha (draconato: a pálpebra fechava dourada e em metade do olho):
   // procura-se a íris pela cor viva. Vale nos dois olhos ou em nenhum.
   else if (opts.eyes && eyes.some((eye) => !eye.score || eye.paint?.gilt)) {
     for (const eye of eyes) eye.paint = paintOf(eye, true)
-    if (eyes.some((eye) => !eye.paint || eye.paint.gilt || astray(eye))) for (const eye of eyes) eye.paint = undefined
+    if (eyes.some((eye) => !eye.paint || eye.paint.gilt || astray(eye, 1.1))) for (const eye of eyes) eye.paint = undefined
   }
   // Sobrancelha: a pele acima do olho sobe ou desce (deformação, complemento das pálpebras).
   const brow = (eye: Eye, amount: number, where: -1 | 0 | 1): Delta => (x, y, z) => {

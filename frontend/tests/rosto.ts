@@ -11,11 +11,11 @@ import { buttonEye, goggleEye, ownIrises, paintedEye, paleSkin } from '../src/li
 import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
 import { computeFaceFrame, restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
-import { crooked, facing, missesMouth, onBrows, sameFace, samePlace, sunk, tooLow } from '../src/lib/face-landmark-detect'
+import { crooked, facing, missesMouth, onBrows, sameFace, samePlace, snouted, sunk, tooLow } from '../src/lib/face-landmark-detect'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
 import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, paintedFace, seamMouth, underMoustache } from '../src/lib/painted-face'
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
-import { beakTip } from '../src/lib/creature-face'
+import { beakTip, lipLine } from '../src/lib/creature-face'
 
 let failed = 0
 const ok = (name: string, good: boolean, seen?: unknown) => { console.log(good ? 'PASS' : 'FAIL', name, good ? '' : seen); if (!good) failed++ }
@@ -134,6 +134,19 @@ const crest = (x: number, y: number) => 0.3 + (y > -0.62 && Math.abs(x + 0.1) < 
 const nib = beakTip(crest)
 ok('coruja: a ponta do bico é o fim da crista', !!nib && Math.abs(nib[0] + 0.1) < 0.06 && Math.abs(nib[1] + 0.6) < 0.03 && nib[2] === 0.5, nib)
 ok('coruja: cara lisa não tem bico', beakTip((x) => 0.3 - x * x) === null)
+
+// ── Boca do focinho: claridade medida a cada 0,02 distância entre os olhos, de 0,16 acima do ponto lido para baixo ──
+const skinRow = (list: number[]) => (v: number) => list[Math.round((v + 0.16) / 0.02)] ?? null
+const low = [
+  lipLine(skinRow([48, 51, 47, 46, 41, 37, 36, 40, 47, 47, 35, 41, 33, 31, 30, 21, 24, 18, 14, 0, 12, 24, 23, 23])),
+  lipLine(skinRow([45, 27, 31, 31, 29, 18, 27, 45, 37, 31, 25, 19, 13, 9, 1, 6, 19, 15, 9, 8, 6, 5, 6, 8])),
+]
+ok('dragão: a boca lida no beiço desce até a linha dela', near(low[0], 0.22, 0.03) && near(low[1], 0.12, 0.03), low)
+ok('draconato azul, lobo e kobold: a boca que já está certa não desce', [
+  [29, 32, 21, 21, 24, 19, 20, 23, 22, 10, 12, 15, 14, 12, 8, 8, 5, 7, 16, 18, 17, 7, 7, 11],
+  [0, 0, 0, 6, 10, 6, 5, 8, 13, 13, 11, 4, 0, 0, 12, 17, 36, 16, 17, 22, 26, 22, 28, 27],
+  [54, 48, 51, 46, 62, 57, 49, 49, 49, 46, 35, 32, 33, 31, 20, 14, 13, 12, 11, 10, 10, 11, 11, 10],
+].every((q) => lipLine(skinRow(q)) === 0))
 ok('bigode saliente não é bico', openBeak(relief('bigode'), toon!.eyes) === null)
 ok('narigão sobre o bigode não é bico', openBeak(relief('nariz'), toon!.eyes) === null)
 ok('bico fechado não vira boca aberta', openBeak(relief('fechado'), toon!.eyes) === null)
@@ -297,6 +310,8 @@ if (gap) {
   ok('um olho só não basta', ownIrises([alive, () => SKIN], [almond, almond]) === null)
 
   const faceWith = (mouth: [number, number]) => ({ eyeLeft: [-1, 0, 0], eyeRight: [1, 0, 0], mouthLeft: [mouth[0], -2, 0], mouthRight: [mouth[1], -2, 0], upperLip: [0, -1.9, 0], lowerLip: [0, -2.1, 0] }) as FaceLandmarks
+  const reach = (z: number) => ({ eyeLeft: [-0.5, 0, 0], eyeRight: [0.5, 0, 0], mouthLeft: [-0.3, -0.6, z], mouthRight: [0.3, -0.6, z] }) as unknown as FaceLandmarks
+  ok('hiena lida como gente é focinho; anão narigudo, não', snouted(reach(1.25), new THREE.Matrix4()) && !snouted(reach(0.42), new THREE.Matrix4()))
   ok('boca numa narina é torta; boca pequena no meio, não', crooked(faceWith([-1.2, 0.2])) && !crooked(faceWith([-0.3, 0.25])) && !crooked(faceWith([-1, 0.6])))
 
   // Focinho de frente: duas pupilas miúdas em volta clara, focinho saltado no meio e a boca escura embaixo.
@@ -1011,9 +1026,12 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
 }
 
 // ── Lobo: focinho médio com o olho só pintado virava rosto de gente, e a pálpebra lida na beira da íris fechava dourada ──
-{
-  const geo = new THREE.SphereGeometry(1, 360, 270).scale(0.6, 0.5, 0.75)
+// Hiena: um caroço da sobrancelha passava por globo, e a íris marrom, preta na metade de cima, fechava só embaixo.
+for (const what of ['lobo', 'hiena']) {
+  const hyena = what === 'hiena'
   const side = (s: number): V3 => [0.3 * s, 0.25, 0.75 * Math.SQRT1_2]
+  const lump = (s: number) => new THREE.SphereGeometry(0.04, 60, 40).translate(0.27 * s, 0.33, 0.47)
+  const geo = mergeGeometries([new THREE.SphereGeometry(1, 360, 270).scale(0.6, 0.5, 0.75), ...(hyena ? [lump(-1), lump(1)] : [])])!
   const q = geo.getAttribute('position')
   const iris: number[] = []
   geo.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => {
@@ -1021,17 +1039,18 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
     const far = Math.hypot(q.getX(i) - at[0], q.getY(i) - at[1], q.getZ(i) - at[2])
     if (far < 0.06 && q.getX(i) > 0) iris.push(i)
     // Pupila, íris, o dourado dela na sombra, contorno preto e pelo cinza.
+    if (hyena && far < 0.05) return q.getY(i) > 0.255 ? [0.01, 0.01, 0.01] : [0.09, 0.03, 0.006]
     return far < 0.018 ? [0.01, 0.01, 0.01] : far < 0.05 ? [0.6, 0.3, 0.02] : far < 0.06 ? [0.2, 0.1, 0.007] : far < 0.075 ? [0.01, 0.01, 0.01] : [0.2, 0.19, 0.18]
   }).flat(), 3))
   const m = { eyeLeft: side(-1), eyeRight: side(1), mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 0.75], lowerLip: [0, -0.03, 0.75] } as unknown as FaceLandmarks
   const { lids, eyes } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ vertexColors: true }), 'm', 'l')
-  ok('focinho médio de olho pintado: fica focinho e pisca dos dois lados', eyes === 2 && !!lids, eyes)
+  ok(`${what}, focinho médio de olho pintado: fica focinho e pisca dos dois lados`, eyes === 2 && !!lids, eyes)
   if (lids) {
     const [at, d, tone] = [lids.geometry.getAttribute('position'), lids.geometry.morphAttributes.position[lids.morphTargetDictionary!.eyeBlinkRight], lids.geometry.getAttribute('color')]
     const shut = Array.from({ length: at.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(at, i).add(new THREE.Vector3().fromBufferAttribute(d, i)))
     const bare = Math.max(...iris.map((i) => Math.min(...shut.map((p) => p.distanceTo(new THREE.Vector3().fromBufferAttribute(q, i))))))
     const gold = Math.max(...Array.from({ length: at.count }, (_, i) => tone.getX(i) / (tone.getZ(i) + 1e-3)))
-    ok('focinho médio de olho pintado: a pálpebra cobre a íris toda, na cor do pelo', bare < 0.03 && gold < 2, [bare, gold])
+    ok(`${what}, focinho médio de olho pintado: a pálpebra cobre a íris toda, na cor do pelo`, bare < 0.03 && gold < 2, [bare, gold])
   }
 }
 

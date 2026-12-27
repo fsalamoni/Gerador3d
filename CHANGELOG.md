@@ -2,6 +2,21 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.68 — 2026-12-27 (boca do dragão na linha dela; hiena é focinho; pálpebras de olho pintado)
+
+- Boca do focinho (`creature-face.ts`, `lipLine` e `light`): no dragão e no draconato de bronze a boca lida no beiço
+  ficava um dedo acima dos dentes. Ela desce até a linha escura da boca quando essa linha é 15 pontos de claridade mais
+  escura que a pele de cima e de baixo (18 e 23 nos errados, até 11 nos certos). Vale no próximo "Riggar tudo".
+- Focinho lido como gente (`face-landmark-detect.ts`, `snouted`): um gnoll (hiena) era montado como rosto humano. Boca a
+  mais de 0,8 distância entre os olhos à frente deles é focinho (hiena 1,25; 59 rostos de gente até 0,42). Vale no
+  próximo "Riggar tudo".
+- Pálpebras de olho pintado (`muzzle-rig.ts`): na hiena um caroço da sobrancelha passava por globo e a íris marrom fechava
+  só embaixo; um draconato vermelho não fechava os olhos. Vale para quem já está montado.
+- Medido: fotos da 0.7.66 contra este código em 6 focinhos e bicos da biblioteca, 6 poses cada: só muda a pálpebra do
+  draconato de bronze (era listrada, ficou lisa; sobra um filete dourado no olho direito). O teste novo da hiena falha
+  no código anterior (0,113 contra limite 0,03).
+- Limites: só fotos, sem câmera; o homem-rato ainda abre a boca acima da pintada; pálpebras lisas, sem pelo nem escama.
+
 ## 0.7.67 — 2026-12-27 (lobisomem fica com focinho; pálpebra do draconato fecha na cor da pele)
 
 - Focinho médio (`muzzle-rig.ts` `BLIND_LENGTH = 0.55`, `face-rig.ts`): um lobisomem gerado de imagem realista, de olho
