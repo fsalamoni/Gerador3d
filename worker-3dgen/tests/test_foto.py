@@ -244,6 +244,11 @@ errada = ruido.copy()
 errada[226:286, 226:286] = ruido[226:286, 216:276]
 desvio = backends._fluxo_foto(ruido, errada, np.ones((512, 512), bool))
 assert np.linalg.norm(desvio, axis=2).max() < 2, np.linalg.norm(desvio, axis=2).max()
+# Focinho a 4% do lugar (a hiena de nariz dobrado): só o encaixe final alcança; a escolha da câmera, não.
+nariz = ruido.copy()
+nariz[190:320, 190:320] = np.roll(ruido, 20, 0)[190:320, 190:320]
+perto, longe = (backends._fluxo_foto(ruido, nariz, np.ones((512, 512), bool), longe=k)[255, 255, 1] for k in (1, 2))
+assert perto < 2 and abs(longe - 20) < 2, (perto, longe)
 
 # Encaixado no pipeline: liga por padrão, HUNYUAN_PAINT_PHOTO=0 desliga, falha não derruba a pintura.
 pipe = types.SimpleNamespace(recenter_image=lambda im, b: im, models={"delight_model": None}, render=r)

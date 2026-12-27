@@ -11,11 +11,11 @@ import { buttonEye, goggleEye, ownIrises, paintedEye, paleSkin } from '../src/li
 import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
 import { computeFaceFrame, restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
-import { crooked, facing, missesMouth, onBrows, sameFace, samePlace, snouted, sunk, tooLow } from '../src/lib/face-landmark-detect'
+import { blunted, crease, crooked, facing, missesMouth, onBrows, sameFace, samePlace, snouted, sunk, tooLow } from '../src/lib/face-landmark-detect'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
 import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, paintedFace, seamMouth, underMoustache } from '../src/lib/painted-face'
-import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
-import { beakTip, lipLine, longBeak } from '../src/lib/creature-face'
+import { buildMuzzleRig, muzzleFrame, seated } from '../src/lib/muzzle-rig'
+import { beakTip, better, lipLine, longBeak, startsOf, type Start } from '../src/lib/creature-face'
 
 let failed = 0
 const ok = (name: string, good: boolean, seen?: unknown) => { console.log(good ? 'PASS' : 'FAIL', name, good ? '' : seen); if (!good) failed++ }
@@ -315,7 +315,17 @@ if (gap) {
 
   const faceWith = (mouth: [number, number]) => ({ eyeLeft: [-1, 0, 0], eyeRight: [1, 0, 0], mouthLeft: [mouth[0], -2, 0], mouthRight: [mouth[1], -2, 0], upperLip: [0, -1.9, 0], lowerLip: [0, -2.1, 0] }) as FaceLandmarks
   const reach = (z: number) => ({ eyeLeft: [-0.5, 0, 0], eyeRight: [0.5, 0, 0], mouthLeft: [-0.3, -0.6, z], mouthRight: [0.3, -0.6, z] }) as unknown as FaceLandmarks
-  ok('hiena lida como gente é focinho; anão narigudo, não', snouted(reach(1.25), new THREE.Matrix4()) && !snouted(reach(0.42), new THREE.Matrix4()))
+  ok('hiena lida como gente é focinho; anão narigudo, não', snouted(reach(1.25), new THREE.Matrix4()) && snouted(reach(0.74), new THREE.Matrix4()) && !snouted(reach(0.42), new THREE.Matrix4()))
+  // Números da tartaruga: a dobra do papo passava por boca, e a leitura da rede não valia por ter o focinho curto.
+  const turtle = (upper: number, lower: number) => ({ eyeLeft: [-0.2, 0.62, 0.77], eyeRight: [0.19, 0.63, 0.76], mouthLeft: [-0.17, 0.43, 0.79], mouthRight: [0.17, 0.43, 0.79], upperLip: [0, upper, 0.93], lowerLip: [0, lower, 0.9] }) as FaceLandmarks
+  const net = turtle(0.5, 0.41)
+  ok('boca pintada sem altura é dobra da pele: vale a da rede, com o focinho medido até os cantos', crease({ ...turtle(0.26, 0.24), lowerLip: [0, 0.24, 0.92] }) && !crease(net) && !muzzleFrame(net) && Math.abs(muzzleFrame(blunted(net))!.length - 0.5) < 0.02)
+  const views = [[0, 0.9], [330, 0.89], [345, 0.88], [15, 0.87], [180, 0.7], [90, 0.6]].map(([turn, s]) => ({ turn, s }) as Start)
+  ok('busca do bicho: três começos, cada um para um lado, do mais parecido para o menos', startsOf(views).map((v) => v.turn).join() === '0,330,180', startsOf(views).map((v) => v.turn))
+  ok('outro começo: a tartaruga ganha o seu, caminhão e baú não viram bicho', better(0.451, 0.426) && !better(0.376, 0.354) && !better(0.38, 0.361) && !better(0.431, 0.426) && !better())
+  const ball = (score: number) => ({ c: [0, 0, 0] as V3, R: 0.19, n: [0, 0, 1] as V3, score })
+  const iris = (x: number) => ({ c: [x, 0, 0.06] as V3, R: 0.13, n: [0, 0, 1] as V3 })
+  ok('íris no meio do globo esculpido vale mesmo com o ponto do olho fora; na beira dele ou sem globo, não', seated(ball(0.88), iris(0.02)) && !seated(ball(0.88), iris(0.08)) && !seated(ball(0), iris(0.02)))
   ok('boca numa narina é torta; boca pequena no meio, não', crooked(faceWith([-1.2, 0.2])) && !crooked(faceWith([-0.3, 0.25])) && !crooked(faceWith([-1, 0.6])))
 
   // Focinho de frente: duas pupilas miúdas em volta clara, focinho saltado no meio e a boca escura embaixo.
@@ -1032,8 +1042,10 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
 // ── Lobo: focinho médio com o olho só pintado virava rosto de gente, e a pálpebra lida na beira da íris fechava dourada ──
 // Hiena: um caroço da sobrancelha passava por globo, e a íris marrom, preta na metade de cima, fechava só embaixo.
 // Coruja: com a pupila enorme, a procura da íris parava antes do dourado.
-for (const what of ['lobo', 'hiena', 'coruja']) {
-  const hyena = what === 'hiena'
+// Hiena com brilho: só o terço de baixo da íris tem cor; a pálpebra que passaria da área lida nem crescia, e o brilho ficava de fora.
+// Gnoll: num olho só, o reflexo azul do céu, mais vivo que o castanho, passava por íris.
+for (const what of ['lobo', 'hiena', 'hiena com brilho', 'hiena com céu num olho', 'coruja']) {
+  const hyena = what.startsWith('hiena')
   const side = (s: number): V3 => [0.3 * s, 0.25, 0.75 * Math.SQRT1_2]
   const lump = (s: number) => new THREE.SphereGeometry(0.04, 60, 40).translate(0.27 * s, 0.33, 0.47)
   const geo = mergeGeometries([new THREE.SphereGeometry(1, 360, 270).scale(0.6, 0.5, 0.75), ...(hyena ? [lump(-1), lump(1)] : [])])!
@@ -1045,6 +1057,8 @@ for (const what of ['lobo', 'hiena', 'coruja']) {
     if (far < (what === 'coruja' ? 0.11 : 0.06) && q.getX(i) > 0) iris.push(i)
     // Pupila, íris, o dourado dela na sombra, contorno preto e pelo cinza.
     if (what === 'coruja' && far < 0.11) return far < 0.08 ? [0.01, 0.01, 0.01] : [0.6, 0.3, 0.02]
+    if (what === 'hiena com brilho' && far < 0.05) return q.getY(i) > 0.235 ? [0.25, 0.25, 0.25] : [0.09, 0.03, 0.006]
+    if (what === 'hiena com céu num olho' && q.getX(i) > 0 && far < 0.05 && q.getY(i) > 0.268) return [0.02, 0.06, 0.25]
     if (hyena && far < 0.05) return q.getY(i) > 0.255 ? [0.01, 0.01, 0.01] : [0.09, 0.03, 0.006]
     return far < 0.018 ? [0.01, 0.01, 0.01] : far < 0.05 ? [0.6, 0.3, 0.02] : far < 0.06 ? [0.2, 0.1, 0.007] : far < 0.075 ? [0.01, 0.01, 0.01] : [0.2, 0.19, 0.18]
   }).flat(), 3))

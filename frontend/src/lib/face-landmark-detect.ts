@@ -353,6 +353,8 @@ export async function detectFaceLandmarks(
     if (first && snouted(first, given)) {
       const creature = await animal()
       if (creature) return creature
+      // Os dois leitores veem um focinho, só que curto para a rede (0,43 da largura da boca).
+      if (guess.face && guess.likeness! >= enough) return blunted({ ...guess.face, eyeLeft: first.eyeLeft, eyeRight: first.eyeRight })
     }
     if (cartoon && (!first || lost || (wavers && sure) || missesMouth(first, cartoon))) {
       const creature = await animal()
@@ -410,14 +412,30 @@ export async function detectFaceLandmarks(
     // os olhos da boca que a rede vê (nos rostos certos, até 0,52). Aí ela é procurada de novo só ali perto.
     const far = (f: FaceLandmarks) => [0, 1, 2].reduce((s, k) => s + ((f.upperLip[k] + f.lowerLip[k]) / 2 - lips[k]) ** 2, 0) > (0.8 * span(eyeLeft, eyeRight)) ** 2
     const found = best ?? loose()
-    if (!found || !far(found)) return found
-    const near = loose(lips)
+    if (found && !far(found)) return best || !crease(found) ? found : blunted(guess.face)
+    const near = found && loose(lips)
     return near && { ...near, eyeLeft, eyeRight }
   } finally {
     detector.close()
     renderer.dispose()
     renderer.forceContextLoss()
   }
+}
+
+/** Boca pintada sem altura é dobra da pele: a do papo da tartaruga deu 0,06 da distância entre os olhos nas três medidas; a boca do tabaxi, 0,15 e 0,16. */
+export function crease(face: FaceLandmarks): boolean {
+  const span = (a: ArrayLike<number>, b: ArrayLike<number>) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+  return span(face.upperLip, face.lowerLip) < 0.1 * span(face.eyeLeft, face.eyeRight)
+}
+
+/** Focinho curto (tartaruga, hiena): a rede põe os cantos perto da ponta. Recuados até meia largura de boca, vale o rig de focinho. */
+export function blunted(face: FaceLandmarks): FaceLandmarks {
+  const v = (p: ArrayLike<number>) => new THREE.Vector3(p[0], p[1], p[2])
+  const [a, b] = [v(face.mouthLeft), v(face.mouthRight)]
+  const across = b.clone().sub(a)
+  const out = v(face.upperLip).add(v(face.lowerLip)).sub(a).sub(b).multiplyScalar(0.5).projectOnPlane(across.clone().normalize())
+  const back = out.clone().normalize().multiplyScalar(Math.min(0, out.length() - 0.5 * across.length()))
+  return { ...face, mouthLeft: a.add(back).toArray() as V3, mouthRight: b.add(back).toArray() as V3 }
 }
 
 /**
@@ -450,14 +468,14 @@ export function crooked(face: FaceLandmarks): boolean {
 }
 
 /**
- * A boca muito à frente dos olhos é focinho, não rosto de gente. Em distâncias entre os olhos, a hiena deu 1,25;
+ * A boca muito à frente dos olhos é focinho, não rosto de gente. Em distâncias entre os olhos, as hienas deram 0,74 e 1,25;
  * os 59 rostos de gente e de humanoide medidos, até 0,42.
  */
 export function snouted(face: FaceLandmarks, given: THREE.Matrix4): boolean {
   const v = (p: number[]) => new THREE.Vector3(p[0], p[1], p[2]).applyMatrix4(given)
   const [a, b] = [v(face.eyeLeft as V3), v(face.eyeRight as V3)]
   const ahead = new THREE.Vector3(a.z - b.z, 0, b.x - a.x).normalize()
-  return v(face.mouthLeft as V3).add(v(face.mouthRight as V3)).sub(a).sub(b).dot(ahead) / 2 > 0.8 * a.distanceTo(b)
+  return v(face.mouthLeft as V3).add(v(face.mouthRight as V3)).sub(a).sub(b).dot(ahead) / 2 > 0.6 * a.distanceTo(b)
 }
 
 /** Duas leituras do mesmo rosto: cada olho e o meio da boca a menos de 0,35 da distância entre os olhos. */

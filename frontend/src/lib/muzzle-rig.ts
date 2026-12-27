@@ -77,6 +77,11 @@ export function muzzleFrame(lm: FaceLandmarks): Muzzle | null {
   return { origin, right, up, fwd, width, length, mirrored, lips: [lm.upperLip, lm.lowerLip] }
 }
 
+type Ball = { c: V3; R: number; n: V3 }
+/** O ponto do olho pode estar fora (hiena); a íris pintada no meio de um globo bem achado confere sem ele. */
+export const seated = (ball: Ball & { score: number }, paint: Ball) =>
+  ball.score > 0.5 && Math.hypot(...ball.c.map((x, k) => x + ball.R * ball.n[k] - paint.c[k] - paint.R * paint.n[k])) < paint.R / 3
+
 export interface MuzzleRig {
   geometry: THREE.BufferGeometry
   /** Interior da boca, para pendurar na malha do rosto. */
@@ -374,7 +379,7 @@ export function buildMuzzleRig(
   // ── Olhos: o globo já está esculpido; acha-se a esfera dele e a abertura das pálpebras ──
   interface Eye { name: 'Left' | 'Right'; score: number; c: V3; R: number; n: V3; a: V3; b: V3; top: number; bottom: number; az: [number, number]; paint?: Paint }
   /** Olho pintado que sai da esfera: contorno da pintura e altura da pele, em ângulos vistos do centro do globo. `gilt`: a "pele" da beira ainda é íris. */
-  interface Paint { c: V3; R: number; n: V3; a: V3; b: V3; color: THREE.Color; gilt: boolean; fold?: (az: number, el: number) => THREE.Color; az: [number, number]; edge: (az: number) => [number, number]; skin: (az: number, el: number) => number }
+  interface Paint { c: V3; R: number; n: V3; a: V3; b: V3; color: THREE.Color; tone: V3; gilt: boolean; fold?: (az: number, el: number) => THREE.Color; az: [number, number]; edge: (az: number) => [number, number]; skin: (az: number, el: number) => number }
   const eyes: Eye[] = []
   const around: number[] = []
   const eyeSpan = Math.hypot(...eyePoints[0].map((q, k) => q - eyePoints[1][k])) / W
@@ -503,7 +508,9 @@ export function buildMuzzleRig(
    * Olho pintado numa pele que não é esfera (águia): a casca redonda afundava na pele e deixava um canto do olho
    * aberto. Aqui a abertura é a própria pintura. Só vale se a casca redonda deixaria pintura à mostra.
    */
-  const paintOf = (ball: Eye, vivid = false): Paint | undefined => {
+  /** Olhos recusados porque a cor da íris continua na pele em volta. */
+  const blended = new Set<Eye>()
+  const paintOf = (ball: Eye, vivid = false, known?: V3): Paint | undefined => {
     const [STEP, HALF] = [0.05, 26]
     const SIDE = 2 * HALF + 1
     const uv = source.getAttribute('uv')
@@ -565,7 +572,7 @@ export function buildMuzzleRig(
       const lively = (wide: number) => { const q = tone.filter((q, k) => q && Math.hypot((k % SIDE) - HALF, Math.floor(k / SIDE) - HALF) < wide / STEP).sort((x, y) => chroma(y!) - chroma(x!)) as V3[]; return q[Math.floor(0.1 * q.length)] ?? [0, 0, 0] }
       const wide = vivid && chroma(lively(0.6)) < 12
       owl ||= wide
-      const eyeTone = vivid ? lively(wide ? 1 : 0.6) : [0, 1, 2].map((k) => heart.map((q) => q[k]).sort((x, y) => x - y)[heart.length >> 1]) as V3
+      const eyeTone = known ?? (vivid ? lively(wide ? 1 : 0.6) : [0, 1, 2].map((k) => heart.map((q) => q[k]).sort((x, y) => x - y)[heart.length >> 1]) as V3)
       if (vivid && chroma(eyeTone) < (wide ? 15 : 12)) return undefined
       const dark = tone.map((q) => !!q && (vivid
         ? chroma(q) > 0.4 * chroma(eyeTone) && q[1] * eyeTone[1] + q[2] * eyeTone[2] > 0.95 * chroma(q) * chroma(eyeTone)
@@ -632,9 +639,9 @@ export function buildMuzzleRig(
       // Olho castanho em pelo castanho (minotauro): a cor da íris continua em volta, e o oval pegava a testa. Fora dela, até 0,27
       // da pele tem essa cor nos olhos certos; 0,41 no erro.
       const ring = tone.flatMap((q, k) => { const d = Math.hypot(((k % SIDE) - x) / rx, (Math.floor(k / SIDE) - low) / flat); return q && d > 1.3 && d < 2.2 ? [view!.dark[k]] : [] })
-      if (ring.filter(Boolean).length > ring.length / 3) return undefined
+      if (ring.filter(Boolean).length > ring.length / 3) { blended.add(ball); return undefined }
       // A íris é redonda: mancha mais larga que alta é a metade de baixo dela, com a pupila e o brilho em cima (hiena).
-      const up = low - flat + 2 * rx < SIDE - 4 ? Math.max(0, rx - flat) : 0
+      const up = Math.max(0, Math.min(rx - flat, (SIDE - 4 - low - flat) / 2))
       const [y, ry] = [low + up, flat + up]
       whole.clear()
       for (let k = 0; k < SIDE * SIDE; k++) if (far[k] && Math.hypot(((k % SIDE) - x) / rx, (Math.floor(k / SIDE) - y) / ry) < 1) whole.add(k)
@@ -707,7 +714,7 @@ export function buildMuzzleRig(
     for (let pass = 0; pass < 4; pass++) skinFar = blurred(skinFar, (q) => (q.length ? q.reduce((x, y) => x + y, 0) / q.length : 0))
     const ends: [number, number] = [(x0 - HALF - 0.5) * STEP, (x1 - HALF + 0.5) * STEP]
     return {
-      ...eye, color, gilt, fold, az: ends,
+      ...eye, color, gilt, fold, tone: view.eyeTone, az: ends,
       edge: (az) => {
         const f = clamp01((az - ends[0]) / (ends[1] - ends[0])) * (line.length - 1)
         const k = Math.min(line.length - 2, Math.floor(f))
@@ -750,10 +757,16 @@ export function buildMuzzleRig(
   else if (opts.eyes && eyes.some((eye) => !eye.score || !eye.paint || eye.paint.gilt)) {
     const plain = eyes.map((eye) => eye.paint)
     for (const eye of eyes) eye.paint = paintOf(eye, true)
-    const bad = () => eyes.some((eye) => !eye.paint || eye.paint.gilt || astray(eye, 1.1))
+    // Num olho só, o reflexo azul do céu passava por íris (gnoll): procura-se nele a cor do outro, a menos azul das duas. Íris
+    // da cor da pele em volta não recebe a emprestada, que pegaria a pele também (minotauro).
+    const good = eyes.flatMap((eye) => (eye.paint ? [eye.paint.tone] : [])).sort((x, y) => y[2] - x[2])[0]
+    if (good) for (const eye of eyes) if (eye.paint ? eye.paint.tone[2] < 0 && good[2] > 0 : !blended.has(eye)) eye.paint = paintOf(eye, true, good) ?? eye.paint
+    const bad = () => eyes.some((eye) => !eye.paint || eye.paint.gilt || (astray(eye, 1.1) && !seated(eye, eye.paint)))
     if (bad()) eyes.forEach((eye, i) => { eye.paint = plain[i] })
     // A leitura simples de um olho só continua valendo, se ela é do tamanho do globo (1,02 no certo; 1,49 no papagaio, que pegava a cara).
     if (eyes.some((eye) => !eye.score || eye.paint?.gilt || (eye.paint && eye.paint.R / 1.5 > 1.25 * eye.R)) && bad()) for (const eye of eyes) eye.paint = undefined
+    // Íris da cor do pelo (raposa) só foi lida num olho, e pela metade: com os dois globos bem achados, a casca redonda serve aos dois.
+    if (eyes.every((eye) => eye.score > 0.95) && eyes.some((eye) => !eye.paint)) for (const eye of eyes) eye.paint = undefined
   }
   // Sobrancelha: a pele acima do olho sobe ou desce (deformação, complemento das pálpebras).
   const brow = (eye: Eye, amount: number, where: -1 | 0 | 1): Delta => (x, y, z) => {

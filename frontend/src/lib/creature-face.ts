@@ -244,7 +244,35 @@ export const LEAST = 0.37
 /** Média das cinco vistas acima disto é cabeça de ave. Medido na biblioteca do dono: as duas aves, 0,79 e 0,83; o resto, até 0,38. */
 const BIRD = 0.6
 
-export async function creatureFace(source: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], given: THREE.Matrix4, seen: { likeness?: number; yaw?: number; accord?: number; face?: FaceLandmarks; beak?: boolean } = {}): Promise<FaceLandmarks | null> {
+interface Seen { likeness?: number; yaw?: number; accord?: number; face?: FaceLandmarks; beak?: boolean }
+/** Uma vista da volta inteira de onde a busca de perto pode partir. */
+export interface Start { s: number; turn: number; at: Record<Name, THREE.Vector3> }
+
+/** O melhor começo e mais dois, cada um olhando para outro lado: o desenho muda um pouco de uma placa de vídeo para outra, e
+ *  por isso o lagarto começava pela nuca e o draconato por um lugar sem boca. */
+export function startsOf(all: Start[]): Start[] {
+  const kept: Start[] = []
+  for (const a of [...all].sort((p, q) => q.s - p.s)) if (kept.length < 3 && kept.every((k) => Math.abs((((a.turn - k.turn) % 360) + 540) % 360 - 180) >= 30)) kept.push(a)
+  return kept
+}
+
+/** Outro começo só vale se convence mais: cada tentativa é mais uma chance de acaso. Em todas elas, seis objetos (barco,
+ *  caminhão, baú) deram até 0,38; os bichos, de 0,41 para cima. */
+export const better = (likeness = 0, before = 0) => likeness >= Math.max(0.4, before + 0.02)
+
+export async function creatureFace(source: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], given: THREE.Matrix4, seen: Seen = {}): Promise<FaceLandmarks | null> {
+  const starts: Start[] = []
+  for (let k = 0; k === 0 || k < starts.length; k++) {
+    const now: Seen = {}
+    const face = await search(source, material, given, now, starts, k)
+    if (k && !better(now.likeness, seen.likeness)) continue
+    if (!k || now.face) Object.assign(seen, now)
+    if (face) return face
+  }
+  return null
+}
+
+async function search(source: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], given: THREE.Matrix4, seen: Seen, starts: Start[], first: number): Promise<FaceLandmarks | null> {
   const stage = new Stage()
   try {
     stage.show(source, material, given)
@@ -252,21 +280,22 @@ export async function creatureFace(source: THREE.BufferGeometry, material: THREE
     const round = Array.from({ length: 12 }, (_, k) => k * 30)
     const FACE = ['eyeLeft', 'eyeRight', 'mouthLeft', 'mouthRight'] as const
     const straight = (p: Partial<Record<Name, Peak>>) => p.eyeLeft![0] < p.eyeRight![0] && Math.max(p.eyeLeft![1], p.eyeRight![1]) < Math.max(p.upperLip![1], p.lowerLip![1])
-    let [most, yaw] = [-Infinity, 0]
-    let at: Record<Name, THREE.Vector3 | null> | null = null
-    for (const frame of [{ center: new THREE.Vector3(), half: 0.85 }, stage.top()]) {
+    const all: Start[] = []
+    if (!starts.length) for (const frame of [{ center: new THREE.Vector3(), half: 0.85 }, stage.top()]) {
       const far = await peaks(round.map((y) => stage.photo(y, frame)))
       if (!far) return null
       round.forEach((turn, k) => {
         const front = far[k]['0']
         let s = FACE.reduce((a, n) => a + front[n]![2], 0) / 4 - (straight(front) ? 0 : 0.3)
         for (const w of [30, -30]) { const p = far[(k + w / 30 + 12) % 12][String(w)]; s += seenAt(w).slice(0, 2).reduce((a, n) => a + (p[n]?.[2] ?? 0), 0) / 4 }
-        if (s <= most) return
         const spots = Object.fromEntries(NAMES.map((n) => [n, stage.touch(turn, frame, front[n]!)])) as Record<Name, THREE.Vector3 | null>
-        if (Object.values(spots).every(Boolean)) [most, yaw, at] = [s, turn, spots]
+        if (Object.values(spots).every(Boolean)) all.push({ s, turn, at: spots as Start['at'] })
       })
     }
-    if (!at) return null
+    if (!starts.length) starts.push(...startsOf(all))
+    if (!starts[first]) return null
+    let yaw = starts[first].turn
+    let at: Record<Name, THREE.Vector3 | null> | null = starts[first].at
     let [likeness, accord] = [0, 0]
     let hearts: THREE.Vector3[] = []
     let blunt = false
@@ -335,19 +364,20 @@ export async function creatureFace(source: THREE.BufferGeometry, material: THREE
       // Canto lá embaixo, no peito (visto num lagarto de armadura), não conta: o limite é a distância dos olhos à boca.
       const deep = tip.distanceTo(eyes)
       const turned = THREE.MathUtils.radToDeg(Math.atan2(across.z, across.x))
-      const corners = (far: boolean) => {
+      const corners = (far: number) => {
         const corner = vote([...heard.get('mouthLeft')!, ...heard.get('mouthRight')!.map((h) => ({ p: mirror(h.p), s: h.s }))]
-          .filter((h) => tip.y - h.p.y < deep && h.p.clone().sub(eyes).dot(across) < 0 && !(far && h.p.distanceTo(tip) < 0.6 * eye)))
+          .filter((h) => tip.y - h.p.y < deep && h.p.clone().sub(eyes).dot(across) < 0 && h.p.distanceTo(tip) >= far * eye))
         const [left, right] = corner ? [stage.onto(turned + 60, corner.p), stage.onto(turned - 60, mirror(corner.p))] : []
         return corner && left && right ? { corner, left, right } : null
       }
       const snoutLike = (c: ReturnType<typeof corners>) => !!c && !!muzzleFrame(Object.fromEntries(
         [['eyeLeft', eyeL.p], ['eyeRight', eyeR.p], ['mouthLeft', c.left], ['mouthRight', c.right], ['upperLip', upper.p], ['lowerLip', lower.p]]
           .map(([n, p]) => [n, stage.toMesh(p as THREE.Vector3)])) as unknown as FaceLandmarks)
-      let sides = corners(snout)
+      // Focinho estreito (draconato): os cantos certos estavam a 0,54 da ponta, e a busca desistia.
+      let sides = corners(snout ? 0.6 : 0) ?? (snout ? corners(0.45) : null)
       let beak: typeof sides = null
       // Bico curto para baixo (águia): a boca vai até o lado da cabeça, e o palpite colado na ponta esconde o canto de verdade.
-      if (!snout && ahead.length() > 0.4 * eye && !snoutLike(sides)) { const wide = corners(true); if (snoutLike(wide)) sides = beak = wide }
+      if (!snout && ahead.length() > 0.4 * eye && !snoutLike(sides)) { const wide = corners(0.6); if (snoutLike(wide)) sides = beak = wide }
       // Ave de cara chata: os palpites do canto podem cair todos na pena. Não faz falta, o bico é achado no fim.
       blunt = !sides && !!seen.beak
       if (blunt) sides = { corner: upper, left: tip.clone().addScaledVector(across, -0.2 * eye), right: tip.clone().addScaledVector(across, 0.2 * eye) }
