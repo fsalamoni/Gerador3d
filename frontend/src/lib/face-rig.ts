@@ -3002,6 +3002,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     // Na íris a pintura fica dividida pela cor do material: o seletor de cor do painel continua valendo.
     const tone = iris.color.toArray().map((c) => Math.max(c, 0.02)) as V3
     if (keepsPaint && eyes.some((e) => e.drawn ?? e.own)) iris.color.setRGB(...tone)
+    // Íris que quase enche o olho de um lado ao outro não tem para onde ir: o giro trazia por cima dela o que há em volta do olho.
+    // Vale o mais cheio do par, para os dois girarem igual.
+    const filled = Math.max(...eyes.map((e) => (2 * (e.drawn?.iris?.radius ?? 0)) / (Math.max(...e.rim.map((q) => q[0])) - Math.min(...e.rim.map((q) => q[0])) || 1)))
+    const room = 1 - 0.65 * smooth((filled - 0.76) / 0.03)
     for (const eye of eyes) {
       const R = eye.radius
       const inward = eye.side === 'Left' ? 1 : -1 // direção do nariz
@@ -3049,7 +3053,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         const deltas = new Map<string, Float32Array>()
         const v = new THREE.Vector3()
         if (seen) for (let k = 0; k < pos.length; k += 3) v.fromArray(pos, k).applyQuaternion(aim).toArray(pos, k)
-        for (const [dir, yaw, pitch] of [['In', 30 * inward, 0], ['Out', -30 * inward, 0], ['Up', 0, -24], ['Down', 0, 26]] as const) {
+        for (const [dir, yaw, pitch] of [['In', 30 * inward * room, 0], ['Out', -30 * inward * room, 0], ['Up', 0, -24], ['Down', 0, 26]] as const) {
           // Íris grande anda menos para o mesmo olhar; o giro inteiro a esconderia atrás da pálpebra.
           // Boca aberta logo abaixo: o globo é aparado ali, e olhar todo para cima mostraria o corte.
           const turnBy = !eye.drawn ? (seen ? 0.8 : 1) * deg : gap && dir === 'Up' ? 0.3 * deg : 0.65 * deg

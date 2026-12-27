@@ -187,7 +187,8 @@ que a sombra cortada na beira da foto deixava na testa; a 0.7.66 faz a ave de ca
 (coruja) sair com bico também no app instalado; a 0.7.67 mantém o focinho médio de olho pintado
 (lobisomem) no rig de focinho e fecha a pálpebra do draconato na cor da pele; a 0.7.68 desce a boca do dragão
 até a linha dela e reconhece como focinho a hiena lida como gente; a 0.7.69 fecha o olho da coruja
-inteiro e abre o bico comprido (tucano, corvo) por inteiro; tabaxi preto gerado de novo nasce com bigode em placa; o detector falhou
+inteiro e abre o bico comprido (tucano, corvo) por inteiro; a 0.7.70 dá à pálpebra do bicho o couro dele (textura que
+atravessa o Worker e chega ao OBS), mostra os dentes no sorriso do focinho de boca aberta e monta a tartaruga como focinho; tabaxi preto gerado de novo nasce com bigode em placa; o detector falhou
 1 vez em 4 no hobgoblin com duas detecções ao mesmo tempo; um olho do meio-orc fecha menos que o outro; olhos
 do hobgoblin saem escuros em vez de laranja. Nada disso foi visto ainda com a câmera real.
 

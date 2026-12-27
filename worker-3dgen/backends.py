@@ -1271,7 +1271,7 @@ def _projetar_uma(render, textura, foto, minimo, coberto=None, lado_foto=None):
     # A pintura segue a malha; a foto, nem sempre: leva olhos e boca da foto até os da pintura.
     uv = tr.interpolate(render.vtx_uv[None].contiguous(), faces, bari, render.uv_idx)[0].cpu().numpy() * (lado - 1)
     frente = cv2.remap(tex, uv[..., 0].astype("float32"), uv[..., 1].astype("float32"), cv2.INTER_LINEAR)
-    fluxo = _fluxo_foto(frente, cor, malha & (alfa > .5))
+    fluxo = _fluxo_foto(frente, cor, malha & (alfa > .5), longe=2 if coberto is None else 1)
     if coberto is not None and abs(camera[0]) > 150:
         fluxo[:] = 0  # nas costas a pintura é inventada: não há traço dela a seguir
     u0, v0 = u, v
@@ -1708,9 +1708,11 @@ def _amostrar(imagem, u, v):
     return cv2.remap(imagem, m[0], m[1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).reshape(len(u) + sobra, -1)[:len(u)]
 
 
-def _fluxo_foto(pintura, foto, dentro, m=512):
+def _fluxo_foto(pintura, foto, dentro, m=512, longe=1):
     """Deslocamento suave (em pixels de m x m) da pintura para a foto. Só vale onde ida e volta
-    concordam; o borrão largo impede que o fluxo entorte linhas (a boca do personagem azul)."""
+    concordam; o borrão largo impede que o fluxo entorte linhas (a boca do personagem azul).
+    `longe` 2 alcança um focinho fora do lugar: o nariz da hiena estava a 4% e saía dobrado. Para escolher
+    a câmera, não: um ângulo errado também passava a combinar."""
     import cv2
     import numpy as np
 
@@ -1727,14 +1729,14 @@ def _fluxo_foto(pintura, foto, dentro, m=512):
     y, x = np.mgrid[:m, :m].astype("float32")
     erro = np.linalg.norm(ida + cv2.remap(volta, x + ida[..., 0], y + ida[..., 1], cv2.INTER_LINEAR), axis=2)
     mm = cv2.resize(dentro.astype("float32"), (m, m), interpolation=cv2.INTER_AREA) > .5
-    fe = (mm & (erro < 1.5) & (np.linalg.norm(ida, axis=2) < m * .03)).astype("float32")
+    fe = (mm & (erro < 1.5) & (np.linalg.norm(ida, axis=2) < m * .03 * longe)).astype("float32")
 
     def borrar(sigma):
         area = cv2.GaussianBlur(fe, (0, 0), sigma) + .05
         return np.dstack([cv2.GaussianBlur(ida[..., i] * fe, (0, 0), sigma) / area for i in (0, 1)])
 
     # Par falso em parede lisa destoa da vizinhança e entortava a foto ali (a coluna da casa).
-    fe *= np.linalg.norm(ida - borrar(48), axis=2) < 4
+    fe *= np.linalg.norm(ida - borrar(48), axis=2) < 4 * (3 if longe > 1 else 1)
     return borrar(16).astype("float32")
 
 

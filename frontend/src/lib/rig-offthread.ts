@@ -155,6 +155,35 @@ function ask(job: RigJob): Promise<RigReply | null> {
   })
 }
 
+interface Shot { uuid: string; url: { data: number[]; width: number; height: number } }
+interface Tex { uuid: string; image: string; colorSpace: string; magFilter: number; minFilter: number; wrap: number[]; generateMipmaps: boolean; flipY: boolean }
+
+/** Os materiais do Worker. Textura feita de números (o couro da pálpebra) é refeita aqui: o `MaterialLoader`
+ * sozinho a deixava de fora, e a pálpebra chegava lisa ao Studio e ao OBS. */
+export function openMats(list: Mat[]): THREE.MeshStandardMaterial[] {
+  return list.map(({ json, color }) => {
+    const { images = [], textures = [] } = json as { images?: Shot[]; textures?: Tex[] }
+    const made: Record<string, THREE.Texture> = {}
+    for (const t of textures) {
+      const shot = images.find((i) => i.uuid === t.image)?.url
+      if (!shot?.data) continue
+      const map = new THREE.DataTexture(new Uint8Array(shot.data), shot.width, shot.height)
+      map.colorSpace = t.colorSpace
+      map.magFilter = t.magFilter as THREE.MagnificationTextureFilter
+      map.minFilter = t.minFilter as THREE.MinificationTextureFilter
+      map.wrapS = t.wrap[0] as THREE.Wrapping
+      map.wrapT = t.wrap[1] as THREE.Wrapping
+      map.generateMipmaps = t.generateMipmaps
+      map.flipY = t.flipY
+      map.needsUpdate = true
+      made[t.uuid] = map
+    }
+    const m = new THREE.MaterialLoader().setTextures(made).parse(json as never) as THREE.MeshStandardMaterial
+    if (color) m.color.fromArray(color)
+    return m
+  })
+}
+
 /** O mesmo resultado de `applyRecipe`. Se o Worker não funcionar, monta aqui mesmo. */
 export async function applyRecipeOffthread(mesh: THREE.Mesh, r: AvatarRecipe): Promise<void> {
   // Sempre a malha como veio do arquivo: remontar em cima da já montada cortaria a boca duas vezes.
@@ -166,11 +195,7 @@ export async function applyRecipeOffthread(mesh: THREE.Mesh, r: AvatarRecipe): P
     return
   }
   if ('error' in reply) throw new Error(reply.error)
-  const mats = reply.mats.map(({ json, color }) => {
-    const m = new THREE.MaterialLoader().parse(json as never) as THREE.MeshStandardMaterial
-    if (color) m.color.fromArray(color)
-    return m
-  })
+  const mats = openMats(reply.mats)
   const open = (n: Node): THREE.Object3D => {
     const o = n.geometry
       ? new THREE.Mesh(openGeo(n.geometry), n.material === -1 ? mesh.material : mats[n.material!])

@@ -11,11 +11,11 @@ import { buttonEye, goggleEye, ownIrises, paintedEye, paleSkin } from '../src/li
 import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
 import { computeFaceFrame, restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
-import { crooked, facing, missesMouth, onBrows, sameFace, samePlace, snouted, sunk, tooLow } from '../src/lib/face-landmark-detect'
+import { blunted, crease, crooked, facing, missesMouth, onBrows, sameFace, samePlace, snouted, sunk, tooLow } from '../src/lib/face-landmark-detect'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
 import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, paintedFace, seamMouth, underMoustache } from '../src/lib/painted-face'
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
-import { beakTip, lipLine, longBeak } from '../src/lib/creature-face'
+import { beakTip, better, lipLine, longBeak, startsOf, type Start } from '../src/lib/creature-face'
 
 let failed = 0
 const ok = (name: string, good: boolean, seen?: unknown) => { console.log(good ? 'PASS' : 'FAIL', name, good ? '' : seen); if (!good) failed++ }
@@ -315,7 +315,14 @@ if (gap) {
 
   const faceWith = (mouth: [number, number]) => ({ eyeLeft: [-1, 0, 0], eyeRight: [1, 0, 0], mouthLeft: [mouth[0], -2, 0], mouthRight: [mouth[1], -2, 0], upperLip: [0, -1.9, 0], lowerLip: [0, -2.1, 0] }) as FaceLandmarks
   const reach = (z: number) => ({ eyeLeft: [-0.5, 0, 0], eyeRight: [0.5, 0, 0], mouthLeft: [-0.3, -0.6, z], mouthRight: [0.3, -0.6, z] }) as unknown as FaceLandmarks
-  ok('hiena lida como gente é focinho; anão narigudo, não', snouted(reach(1.25), new THREE.Matrix4()) && !snouted(reach(0.42), new THREE.Matrix4()))
+  ok('hiena lida como gente é focinho; anão narigudo, não', snouted(reach(1.25), new THREE.Matrix4()) && snouted(reach(0.74), new THREE.Matrix4()) && !snouted(reach(0.42), new THREE.Matrix4()))
+  // Números da tartaruga: a dobra do papo passava por boca, e a leitura da rede não valia por ter o focinho curto.
+  const turtle = (upper: number, lower: number) => ({ eyeLeft: [-0.2, 0.62, 0.77], eyeRight: [0.19, 0.63, 0.76], mouthLeft: [-0.17, 0.43, 0.79], mouthRight: [0.17, 0.43, 0.79], upperLip: [0, upper, 0.93], lowerLip: [0, lower, 0.9] }) as FaceLandmarks
+  const net = turtle(0.5, 0.41)
+  ok('boca pintada sem altura é dobra da pele: vale a da rede, com o focinho medido até os cantos', crease({ ...turtle(0.26, 0.24), lowerLip: [0, 0.24, 0.92] }) && !crease(net) && !muzzleFrame(net) && Math.abs(muzzleFrame(blunted(net))!.length - 0.5) < 0.02)
+  const views = [[0, 0.9], [330, 0.89], [345, 0.88], [15, 0.87], [180, 0.7], [90, 0.6]].map(([turn, s]) => ({ turn, s }) as Start)
+  ok('busca do bicho: três começos, cada um para um lado, do mais parecido para o menos', startsOf(views).map((v) => v.turn).join() === '0,330,180', startsOf(views).map((v) => v.turn))
+  ok('outro começo: a tartaruga ganha o seu, caminhão e baú não viram bicho', better(0.451, 0.426) && !better(0.376, 0.354) && !better(0.38, 0.361) && !better(0.431, 0.426) && !better())
   ok('boca numa narina é torta; boca pequena no meio, não', crooked(faceWith([-1.2, 0.2])) && !crooked(faceWith([-0.3, 0.25])) && !crooked(faceWith([-1, 0.6])))
 
   // Focinho de frente: duas pupilas miúdas em volta clara, focinho saltado no meio e a boca escura embaixo.
@@ -513,6 +520,18 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
   for (const k of ['mouthLeft', 'mouthRight', 'upperLip', 'lowerLip'] as const) lm[k] = [lm[k][0], lm[k][1], lm[k][2] + 2]
   const { parts } = rig(eyeAt(2.8, 0.7, 0.55), true, 0, undefined, undefined, 0, lm)
   ok('olho semicerrado num rosto inclinado guarda a pintura', parts.some((m) => /Left_painted/.test(m.name)), parts.map((m) => m.name))
+}
+
+// Íris que quase enche o olho: olhando de lado, o giro inteiro trazia por cima dela uma faixa do que há em volta do olho.
+{
+  const turned = (wide: number) => {
+    const ball = rig(eyeAt(wide, 3.6, 1.2)).parts.find((m) => /Left_iris/.test(m.name))!
+    const [at, d] = [ball.geometry.getAttribute('position'), ball.geometry.morphAttributes.position]
+    const go = (name: string, k: 0 | 1) => Math.max(...Array.from({ length: at.count }, (_, v) => Math.abs(d[ball.morphTargetDictionary![name]].getComponent(v, k))))
+    return [go('eyeLookInLeft', 0), go('eyeLookUpLeft', 1)]
+  }
+  const [roomy, full] = [turned(4.2), turned(2.7)]
+  ok('desenho: íris que quase enche o olho anda menos para os lados, e o mesmo para cima', full[0] / full[1] < 0.55 * (roomy[0] / roomy[1]), [roomy, full])
 }
 
 for (const points of [false, true]) {
@@ -821,6 +840,11 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   ok('ave: em repouso o bico de baixo encosta no de cima', near(shut, 0.18, 0.05), shut)
   ok('ave: o bico de baixo abre e o peito fica', bill > 0.3 && chest < 0.1 * bill, { bill, chest })
   ok('ave: a garganta quase não anda', throat < 0.1 * bill, { bill, throat })
+  // Focinho com a mesma boca aberta (lobo): os dentes do modelo estão na mandíbula, e o sorriso tem de mostrá-los.
+  const wolf = buildMuzzleRig(geo, muzzleFrame(lm)!, { gain: 1, mouth: true, eyes: false }, [lm.eyeLeft as V3, lm.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l').geometry
+  const down = (name: string) => { const go = wolf.morphAttributes.position.find((a) => a.name === name)!; return Math.max(...Array.from({ length: was.count }, (_, v) => (was.getZ(v) > 0.9 && near(was.getY(v), -0.2, 0.05) ? -go.getY(v) : 0))) }
+  const [grin, wide] = [down('mouthUpperUpLeft'), down('jawOpen')]
+  ok('focinho que já vem de boca aberta: sorrir mostrando os dentes abre um pouco a mandíbula', grin > 0.2 * wide && grin < 0.6 * wide, [grin, wide])
 }
 
 // ── Focinho de boca fechada com a cabeça sentada no peito: o queixo desce e o peito fica ──
@@ -891,8 +915,9 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
     if (b && !(a && a.distance < b.distance)) bare++
   }
   ok('focinho: a pálpebra fechada passa por cima da pele do olho', bare === 0, `${bare}/${tried}`)
-  const [base, own] = [(cover.material as THREE.MeshStandardMaterial).color, cover.geometry.getAttribute('color')]
-  const tones = own ? Array.from({ length: own.count }, (_, i) => [base.r * own.getX(i), base.g * own.getY(i)]) : [[base.r, base.g]]
+  // A cor está na textura da pele; a dos vértices é branca, menos na linha onde as duas se encontram.
+  const px = (cover.material as THREE.MeshStandardMaterial).map!.image.data as Uint8Array
+  const tones = Array.from({ length: px.length / 4 }, (_, i) => new THREE.Color().setRGB(px[i * 4] / 255, px[i * 4 + 1] / 255, 0, THREE.SRGBColorSpace)).map((q) => [q.r, q.g])
   ok('focinho: a pálpebra tem a cor da pele em volta', tones.every((q) => near(q[0], 0.7, 0.05) && near(q[1], 0.35, 0.05)), tones.find((q) => !near(q[0], 0.7, 0.05)))
 }
 
@@ -1057,6 +1082,11 @@ for (const what of ['lobo', 'hiena', 'coruja']) {
     const bare = Math.max(...iris.map((i) => Math.min(...shut.map((p) => p.distanceTo(new THREE.Vector3().fromBufferAttribute(q, i))))))
     const gold = Math.max(...Array.from({ length: at.count }, (_, i) => tone.getX(i) / (tone.getZ(i) + 1e-3)))
     ok(`${what}, focinho médio de olho pintado: a pálpebra cobre a íris toda, na cor do pelo`, bare < 0.03 && gold < 2, [bare, gold])
+    // A cor vem da pele abaixo do olho, em textura: nada do dourado, e o claro do pelo cinza.
+    const px = (lids.material as THREE.MeshStandardMaterial).map?.image.data as Uint8Array | undefined
+    const dots = Array.from({ length: (px?.length ?? 0) / 4 }, (_, i) => [px![i * 4], px![i * 4 + 2]])
+    const [warm, light] = [Math.max(...dots.map(([a, b]) => a / (b + 1))), dots.reduce((sum, [a]) => sum + a, 0) / dots.length]
+    ok(`${what}, focinho médio de olho pintado: a pálpebra leva a textura da pele logo abaixo do olho`, dots.length > 0 && warm < 1.5 && light > 40, [dots.length, warm, light])
   }
 }
 
@@ -1074,24 +1104,33 @@ for (const what of ['lobo', 'hiena', 'coruja']) {
   }
   const out = (list: number[][]) => list.filter(([x, y, z]) => Math.hypot(x / 0.6, y / 0.5, z / 1.5) > 1.01 * Math.hypot(slim(y) * Math.sqrt(1 - (y / 0.5) ** 2), y / 0.5)).length
   const [cones, flats] = [teeth(), teeth('flat')]
-  ok('focinho: de boca fechada, dente nenhum fura o beiço', cones.length > 100 && flats.length > 100 && out(cones) === 0 && out(flats) === 0, [cones.length, out(cones), flats.length, out(flats)])
+  // Herbívoro só tem dente na frente: os do lado saíam pela bochecha onde a boca é torta.
+  const deep = [cones, flats].map((list) => Math.min(...list.map((p) => p[2])))
+  ok('focinho: dente reto fica só na frente da boca', deep[1] > 0.9 && deep[0] < 0.6, deep)
+  ok('focinho: de boca fechada, dente nenhum fura o beiço', cones.length > 100 && flats.length > 40 && out(cones) === 0 && out(flats) === 0, [cones.length, out(cones), flats.length, out(flats)])
 }
 
 // ── Ave de rapina: a ponta do gancho desce abaixo da linha da boca, e o corte a levava com a mandíbula ──
 {
   const prong = new THREE.CylinderGeometry(0.05, 0.05, 0.5, 24, 40).translate(0, 0, 1.65)
-  const geo = mergeGeometries([new THREE.SphereGeometry(1, 240, 180).scale(0.6, 0.5, 1.5), prong])!
+  const head = () => new THREE.SphereGeometry(1, 240, 180).scale(0.6, 0.5, 1.5)
   const m = { eyeLeft: [-0.48, 0.25, 0.5], eyeRight: [0.48, 0.25, 0.5], mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
-  const { geometry: g } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: true, eyes: false }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
-  const [at, d] = [g.getAttribute('position'), g.morphAttributes.position.find((q) => q.name === 'jawOpen')!]
-  const used = new Set(g.index!.array)
-  let [hook, jaw] = [0, 0]
-  for (const i of used) {
-    const far = Math.hypot(d.getX(i), d.getY(i), d.getZ(i))
-    if (at.getZ(i) > 1.55) hook = Math.max(hook, far)
-    else jaw = Math.max(jaw, far)
+  const opened = (geo: THREE.BufferGeometry) => {
+    const { geometry: g } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: true, eyes: false }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
+    const [at, d] = [g.getAttribute('position'), g.morphAttributes.position.find((q) => q.name === 'jawOpen')!]
+    const used = new Set(g.index!.array)
+    let [hook, jaw] = [0, 0]
+    for (const i of used) {
+      const far = Math.hypot(d.getX(i), d.getY(i), d.getZ(i))
+      if (at.getZ(i) > 1.55) hook = Math.max(hook, far)
+      else jaw = Math.max(jaw, far)
+    }
+    return [hook, jaw]
   }
+  const [hook, jaw] = opened(mergeGeometries([head(), prong])!)
   ok('ave: a ponta do gancho fica no bico de cima quando a mandíbula abre', hook < 1e-6 && jaw > 0.1, [hook, jaw])
+  const [, plain] = opened(head())
+  ok('ave: com gancho, a mandíbula abre mais, porque ele a esconde de frente', jaw > 1.3 * plain, [jaw, plain])
 }
 
 // ── Boca larga (macaco): cantos na lateral de um focinho, com vinco e queixo que recua ──
@@ -1542,11 +1581,16 @@ for (const deep of [2, 4]) {
     if (f > -9 && c > -9) { all++; if (c > f) bad++ }
   }
   ok('queixo raso, boca aberta: a pele não aparece por cima da língua', all > 30 && bad === 0, [bad, all])
+  // O fundo fica na sombra: claro, aparecia no canto da boca como um risco vermelho (minotauro).
+  const [spot, tone] = [(mouth as THREE.Mesh).geometry.getAttribute('position'), (mouth as THREE.Mesh).geometry.getAttribute('color')]
+  const reach = Math.max(...Array.from({ length: spot.count }, (_, i) => spot.getZ(i)))
+  const red = (from: number, to: number) => Math.max(...Array.from({ length: spot.count }, (_, i) => (spot.getZ(i) >= from * reach && spot.getZ(i) <= to * reach && tone.getZ(i) < 0.5 ? tone.getX(i) : 0)))
+  ok('focinho: o fundo da boca e a raiz da língua ficam na sombra', red(-1, 0.12) < 0.4 * red(0.5, 1), [red(-1, 0.12), red(0.5, 1)])
 }
 
 // ── Montar fora da linha principal dá o mesmo que na página, também ao remontar ──
 import { applyRecipe, DEFAULT_RECIPE, type AvatarRecipe } from '../src/lib/avatar-recipe'
-import { applyRecipeOffthread, runRigJob, type RigJob } from '../src/lib/rig-offthread'
+import { applyRecipeOffthread, openMats, runRigJob, type RigJob } from '../src/lib/rig-offthread'
 
 async function offthread() {
   let jobs = 0
@@ -1590,6 +1634,12 @@ async function offthread() {
     ok('fora da página, montagem ' + name + ': igual à da página', a === b, [here.children.map((c) => c.name), there.children.map((c) => c.name)])
   }
   ok('fora da página: o Worker montou as três', jobs === 3, jobs)
+  // Textura feita de números (o couro da pálpebra dos bichos) tem de atravessar a volta do Worker.
+  const hide = new THREE.DataTexture(new Uint8Array([9, 8, 7, 255, 1, 2, 3, 255]), 2, 1)
+  hide.colorSpace = THREE.SRGBColorSpace
+  const [got] = openMats(structuredClone([{ json: new THREE.MeshStandardMaterial({ map: hide }).toJSON() }]))
+  const px = got.map?.image as { data: Uint8Array; width: number } | undefined
+  ok('fora da página: a textura da pálpebra chega inteira', px?.width === 2 && px.data[4] === 1 && got.map?.colorSpace === THREE.SRGBColorSpace, px)
   const unmeasured: string[] = [] // o primeiro desenho mediria estas na tela
   there.traverse((o) => { if ((o as THREE.Mesh).isMesh && !(o as THREE.Mesh).geometry.boundingSphere) unmeasured.push(o.name) })
   ok('fora da página: a esfera de cada peça já vem medida', unmeasured.length === 0, unmeasured)
