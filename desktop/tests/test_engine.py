@@ -243,5 +243,24 @@ with mock.patch.object(ls.facepoints, "_network", side_effect=lambda p: object()
     ls.facepoints.release(); ls.facepoints._loaded("x"); ls.facepoints.release()
     check("face-points: rede fica entre pedidos e sai ao liberar", same and load.call_count == 2 and ls.facepoints._net is None)
 
+# cabeça de ave: só a figura conta, e não o fundo em volta
+try:
+    import base64, io  # noqa: E401
+    import numpy as np
+    from PIL import Image
+except ImportError:
+    np = None
+if np is not None:
+    fpm = ls.facepoints
+    pic, buf = np.full((fpm.SIDE, fpm.SIDE, 3), 130, "uint8"), io.BytesIO()
+    pic[140:420, 140:420] = 30
+    Image.fromarray(pic).save(buf, "PNG")
+    shot = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    way = np.frombuffer(base64.b64decode("".join(fpm.BIRD)), "int8").astype("float32")
+    way /= np.linalg.norm(way)
+    inside = fpm._figure(shot).reshape(fpm.GRID, fpm.GRID, 1)
+    seen = fpm._bird(np.stack([np.where(inside, way, -way), np.where(inside, -way, way)]), [shot, shot])
+    check("face-points: ave pela figura, e não pelo fundo", way.size == 1536 and seen[0] > 0.6 > seen[1])
+
 print("\nRESULT:", "ALL PASS" if all(OK) else "SOME FAILED", f"({sum(OK)}/{len(OK)})")
 sys.exit(0 if all(OK) else 1)

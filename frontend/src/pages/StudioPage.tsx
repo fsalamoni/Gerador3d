@@ -185,6 +185,13 @@ export default function StudioPage() {
     })
     return () => { stale = true }
   }, [modelUrl, reload])
+  // Rosto já montado? Sem isso o aviso de "o rosto não se mexe" ficava na tela para todo personagem.
+  const [faceSet, setFaceSet] = useState(true)
+  useEffect(() => {
+    let stale = false
+    void loadRecipe(modelUrl).then((r) => { if (!stale) setFaceSet(!!r?.landmarks) })
+    return () => { stale = true }
+  }, [modelUrl, reload, edits, rigMode])
   const keepAll = (v: AvatarView, l: AvatarLive) =>
     void saveView(modelUrl, v, { ...DEFAULT_RECIPE, hair: modelUrl === MODEL_HEAD }, l).then(() => setEdits((n) => n + 1))
   const frame = (next: AvatarView, keep = false) => {
@@ -645,10 +652,12 @@ export default function StudioPage() {
               </button>
             )}
 
-            <div className="mt-3 flex items-start gap-1.5 rounded-lg bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-300">
-              <Info className="mt-0.5 h-3 w-3 shrink-0" />
-              <span>{t('studio.blendshapeNote')}</span>
-            </div>
+            {source.kind === 'glb' && source.url !== MODEL_HEAD && !faceSet && (
+              <div className="mt-3 flex items-start gap-1.5 rounded-lg bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-300">
+                <Info className="mt-0.5 h-3 w-3 shrink-0" />
+                <span>{t('studio.blendshapeNote')}</span>
+              </div>
+            )}
           </div>
 
           {/* OBS */}

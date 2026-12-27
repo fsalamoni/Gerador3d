@@ -72,7 +72,7 @@ export interface AvatarCanvasHandle {
   setMarkers: (points: { local: [number, number, number]; color?: number }[]) => void
   /** Finds the face on the model (same detector as the webcam). `detected: false`
    * = it saw no face and the points are only a guess from proportions. */
-  guessLandmarks: () => Promise<{ landmarks: FaceLandmarks; detected: boolean; iris?: string; sclera?: string } | null>
+  guessLandmarks: () => Promise<{ landmarks: FaceLandmarks; detected: boolean; iris?: string; sclera?: string; beak?: boolean } | null>
   /** Meio dos lábios de cima e de baixo, na superfície do modelo, a partir dos dois olhos e
    * dos dois cantos da boca já marcados. Poupa dois cliques em criaturas, onde o detector
    * de rosto não funciona. O rig depois acha a linha exata entre os lábios. */
@@ -247,7 +247,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       root.updateWorldMatrix(true, true)
       const upright = (m: THREE.Mesh) => new THREE.Matrix4().makeRotationY(facesBackRef.current ? Math.PI : 0)
         .multiply(root.matrixWorld.clone().invert()).multiply(m.matrixWorld)
-      const seen: { iris?: string; sclera?: string } = {}
+      const seen: { iris?: string; sclera?: string; beak?: boolean } = {}
       // Personagem em várias peças: o rosto pode não estar na maior (que costuma ser a roupa).
       // Primeiro cada peça como o arquivo a traz, da maior para a menor; só depois as outras posições.
       const count = (m: THREE.Mesh) => sourceGeometry(m).getAttribute('position')?.count ?? 0

@@ -714,7 +714,8 @@ export function buildMuzzleRig(
   }
 
   /** Cor da pele mais de fora na direção (az, el) do olho; `null` sem textura nem cor por vértice. */
-  function skinAround(): ((eye: Eye, az: number, el: number) => THREE.Color | null) | null {
+  /** Com `ring`, a pele vista de frente a `ring` raios do meio do olho, na direção `az`: em cara chata (coruja) o raio que sai do meio não a acha. */
+  function skinAround(): ((eye: Eye, az: number, el: number, ring?: number) => THREE.Color | null) | null {
     const [uv, tint] = [source.getAttribute('uv'), source.getAttribute('color')]
     const texel = uv ? readTexels(material as THREE.MeshStandardMaterial, 1024) : null
     if (!texel && !tint) return null
@@ -732,15 +733,17 @@ export function buildMuzzleRig(
       }
       return [eye.name, list]
     }))
-    return (eye, az, el) => {
-      const ray = new THREE.Ray(new THREE.Vector3(...eye.c), new THREE.Vector3(...[0, 1, 2].map((k) =>
-        Math.cos(el) * (Math.cos(az) * eye.n[k] + Math.sin(az) * eye.a[k]) + Math.sin(el) * eye.b[k]) as V3))
+    return (eye, az, el, ring) => {
+      const ray = ring
+        ? new THREE.Ray(new THREE.Vector3(...[0, 1, 2].map((k) => eye.c[k] + eye.R * (2 * eye.n[k] + ring * (Math.cos(az) * eye.a[k] + Math.sin(az) * eye.b[k]))) as V3), new THREE.Vector3(...eye.n).negate())
+        : new THREE.Ray(new THREE.Vector3(...eye.c), new THREE.Vector3(...[0, 1, 2].map((k) =>
+          Math.cos(el) * (Math.cos(az) * eye.n[k] + Math.sin(az) * eye.a[k]) + Math.sin(el) * eye.b[k]) as V3))
       let [far, best]: [number, THREE.Color | null] = [0, null]
       const hit = new THREE.Vector3()
       for (const { ids, tri, ball } of near.get(eye.name)!) {
         if (!ray.intersectsSphere(ball) || !ray.intersectTriangle(tri.a, tri.b, tri.c, false, hit)) continue
         const len = hit.distanceTo(ray.origin)
-        if (len > 2.2 * eye.R || len <= far) continue
+        if (ring ? far && len >= far : len > 2.2 * eye.R || len <= far) continue
         far = len
         const w = tri.getBarycoord(hit, new THREE.Vector3())!.toArray()
         const mix = (f: (i: number) => number) => ids.reduce((sum, i, k) => sum + f(i) * w[k], 0)
@@ -767,14 +770,17 @@ export function buildMuzzleRig(
       const rim = rimOf(hide, eye)
       const out = [0.3, 0.45, 0.6, 0.75, 0.9].flatMap((away) => Array.from({ length: 9 }, (_, k) => [eye.bottom - away, eye.top + away]
         .map((el) => hide(eye, eye.az[0] + ((eye.az[1] - eye.az[0]) * k) / 8, el))).flat()).filter((q): q is THREE.Color => !!q)
+      if (out.length < 12) out.push(...Array.from({ length: 36 }, (_, k) => hide(eye, (k * Math.PI) / 6, 0, 1.3 + 0.2 * Math.floor(k / 12))).filter((q): q is THREE.Color => !!q))
       if (!rim.length || out.length < 12) return null
       const [a, b] = [rim, out].map((list) => list[midmost(list.map(toLab))])
       // Beira mais viva que a pele em volta é pele nua de verdade (o amarelo da águia): fica.
       const [rimTone, skinTone] = [toLab(a), toLab(b)]
-      return { skin: b, gap: off(skinTone, [0, 0, 0]) > off(rimTone, [0, 0, 0]) ? off(rimTone, skinTone) : 0 }
+      return { skin: b, rim: rimTone, gap: off(skinTone, [0, 0, 0]) > off(rimTone, [0, 0, 0]) ? off(rimTone, skinTone) : 0 }
     }).filter((q) => !!q)
     if (!reads.length) return null
-    if (reads.reduce((sum, q) => sum + q.gap, 0) / reads.length < 12) return null
+    // Beira clara num olho e escura no outro é o globo ou a sombra, e não a pele: as pálpebras sairiam uma de cada cor (coruja).
+    const odd = reads.length > 1 && Math.hypot(reads[0].rim[0] - reads[1].rim[0], off(reads[0].rim, reads[1].rim)) > 30
+    if (!odd && reads.reduce((sum, q) => sum + q.gap, 0) / reads.length < 12) return null
     return reads.reduce((sum, q) => sum.add(q.skin), new THREE.Color(0, 0, 0)).multiplyScalar(1 / reads.length)
   }
 

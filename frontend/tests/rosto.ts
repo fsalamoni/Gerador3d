@@ -15,6 +15,7 @@ import { crooked, facing, missesMouth, onBrows, sameFace, samePlace, sunk, tooLo
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
 import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, paintedFace, seamMouth, underMoustache } from '../src/lib/painted-face'
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
+import { beakTip } from '../src/lib/creature-face'
 
 let failed = 0
 const ok = (name: string, good: boolean, seen?: unknown) => { console.log(good ? 'PASS' : 'FAIL', name, good ? '' : seen); if (!good) failed++ }
@@ -128,6 +129,11 @@ const relief = (kind: 'bico' | 'bigode' | 'fechado' | 'nariz') => (x: number, y:
 }
 const beak = openBeak(relief('bico'), toon!.eyes)
 ok('ave: bico aberto dá os quatro pontos da boca', !!beak && near(beak.upper[0], 256, 4) && near(beak.upper[1], 294, 5) && beak.lower[1] > 300 && beak.lower[1] < 326 && near(beak.left[0], 200, 10) && near(beak.right[0], 312, 10), beak)
+// Coruja: cara chata com uma crista estreita que desce do meio dos olhos e acaba em -0,6. Sem crista, não há bico.
+const crest = (x: number, y: number) => 0.3 + (y > -0.62 && Math.abs(x + 0.1) < 0.08 ? 0.2 : 0)
+const nib = beakTip(crest)
+ok('coruja: a ponta do bico é o fim da crista', !!nib && Math.abs(nib[0] + 0.1) < 0.06 && Math.abs(nib[1] + 0.6) < 0.03 && nib[2] === 0.5, nib)
+ok('coruja: cara lisa não tem bico', beakTip((x) => 0.3 - x * x) === null)
 ok('bigode saliente não é bico', openBeak(relief('bigode'), toon!.eyes) === null)
 ok('narigão sobre o bigode não é bico', openBeak(relief('nariz'), toon!.eyes) === null)
 ok('bico fechado não vira boca aberta', openBeak(relief('fechado'), toon!.eyes) === null)
@@ -914,6 +920,10 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   const bird = covers((x, y, z) => (Math.hypot(Math.abs(x) - c[0], y - c[1], z - c[2]) < 0.135 ? [0.2, 0.2, 0.18] : [0.2, 0.11, 0.055]), true)
   const plume = bird.filter((q) => q[0] > 0.05 && q[0] > 2 * q[2]).length
   ok('ave: a pálpebra tem a cor da pena, e não a da beira do olho', plume > 0.4 * bird.length, [bird.length, plume])
+  // Coruja: num olho a beira é a pena clara, no outro é o globo dourado. As duas pálpebras saem da mesma cor.
+  const owl = covers((x, y, z) => { const near = Math.hypot(Math.abs(x) - c[0], y - c[1], z - c[2]) < 0.135; return near ? (x > 0 ? [0.12, 0.08, 0.01] : [0.6, 0.6, 0.6]) : [0.45, 0.44, 0.42] }, true)
+  const gold = owl.filter((q) => q[2] < 0.4 * q[0]).length
+  ok('coruja: nenhuma pálpebra fica da cor do globo', owl.length > 0 && gold < 0.1 * owl.length, [owl.length, gold])
 }
 
 // ── Pintura que parece olho grande e não é, e o olho da foto limpo da pele ──
