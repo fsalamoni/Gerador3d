@@ -921,18 +921,21 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   // Pintura de guerra: a mancha escura em volta da íris, sem branco nenhum.
   ok('mancha de tinta mais escura que a pele não é o olho', !drawnAs((x, y) => { const q = toon(x, y); return q[0] === 245 ? [120, 60, 70] : q }))
   // Branco que a textura tingiu de pele, e a pupila perdida.
-  const own = (white: Rgb) => {
-    const face = rig((x, y) => { const d = Math.hypot(x, y); return d < 0.55 && Math.abs(y) < 0.55 ? [92, 70, 52] : (x / 1.4) ** 2 + (y / 0.55) ** 2 < 1 ? white : [190, 130, 100] }, true)
+  const own = (white: Rgb, r = 0.95, shade = (_x: number) => 1, iris = 0.55) => {
+    const face = rig((x, y) => { const d = Math.hypot(x, y); return d < iris && Math.abs(y) < 0.55 ? [92, 70, 52] : (x / 1.4) ** 2 + (y / 0.55) ** 2 < 1 ? white.map((q) => q * shade(x)) as Rgb : [190, 130, 100] }, true)
     const m = face.parts.find((o) => o.name.endsWith('Left_painted'))
     if (!m) return null
     const [q, tone, base] = [m.geometry.getAttribute('position'), m.geometry.getAttribute('color'), (m.material as THREE.MeshStandardMaterial).color]
     const at = (r: number) => { let best = 0; const off = (v: number) => Math.hypot(q.getX(v) - eye[0] - r, q.getY(v) - eye[1]) + (q.getZ(v) < 0 ? 99 : 0); for (let v = 1; v < q.count; v++) if (off(v) < off(best)) best = v; const c = new THREE.Color(tone.getX(best) * base.r, tone.getY(best) * base.g, tone.getZ(best) * base.b).convertLinearToSRGB(); return [c.r, c.g, c.b].map((x) => Math.round(x * 255)) }
-    return at(0.95)
+    return at(r)
   }
   const tinted = own([222, 176, 150])
   ok('branco tingido de pele volta ao neutro', !!tinted && tinted[0] - tinted[2] < 45, tinted)
   const yellow = own([205, 185, 100])
   ok('olho amarelo de criatura continua amarelo', !!yellow && yellow[0] - yellow[2] > 95, yellow)
+  // Olho fundo: o branco pintado escurece para o canto; o que a pálpebra esconde continua dali, sem saltar num fio claro.
+  const deep = [0.8, 0.9].map((r) => own([215, 212, 205], r, (x) => 1 - 0.6 * Math.min(1, Math.max(0, (Math.abs(x) - 0.4) / 0.3)), 0.3))
+  ok('branco na sombra: a beira do olho não fica mais clara que ele', !!deep[0] && !!deep[1] && deep[1][0] < 1.3 * deep[0][0], deep)
   const low = (mouth: number) => tooLow({ eyeLeft: [-1, 0, 0], eyeRight: [1, 0, 0], upperLip: [0, -mouth + 0.1, 0], lowerLip: [0, -mouth - 0.1, 0] } as unknown as FaceLandmarks)
   ok('boca lida na roupa não vale; a de rosto comprido, sim', low(5.1) && !low(4.4))
 }
@@ -1006,6 +1009,23 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
   const out = (list: number[][]) => list.filter(([x, y, z]) => Math.hypot(x / 0.6, y / 0.5, z / 1.5) > 1.01 * Math.hypot(slim(y) * Math.sqrt(1 - (y / 0.5) ** 2), y / 0.5)).length
   const [cones, flats] = [teeth(), teeth('flat')]
   ok('focinho: de boca fechada, dente nenhum fura o beiço', cones.length > 100 && flats.length > 100 && out(cones) === 0 && out(flats) === 0, [cones.length, out(cones), flats.length, out(flats)])
+}
+
+// ── Ave de rapina: a ponta do gancho desce abaixo da linha da boca, e o corte a levava com a mandíbula ──
+{
+  const prong = new THREE.CylinderGeometry(0.05, 0.05, 0.5, 24, 40).translate(0, 0, 1.65)
+  const geo = mergeGeometries([new THREE.SphereGeometry(1, 240, 180).scale(0.6, 0.5, 1.5), prong])!
+  const m = { eyeLeft: [-0.48, 0.25, 0.5], eyeRight: [0.48, 0.25, 0.5], mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
+  const { geometry: g } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: true, eyes: false }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
+  const [at, d] = [g.getAttribute('position'), g.morphAttributes.position.find((q) => q.name === 'jawOpen')!]
+  const used = new Set(g.index!.array)
+  let [hook, jaw] = [0, 0]
+  for (const i of used) {
+    const far = Math.hypot(d.getX(i), d.getY(i), d.getZ(i))
+    if (at.getZ(i) > 1.55) hook = Math.max(hook, far)
+    else jaw = Math.max(jaw, far)
+  }
+  ok('ave: a ponta do gancho fica no bico de cima quando a mandíbula abre', hook < 1e-6 && jaw > 0.1, [hook, jaw])
 }
 
 // ── Boca larga (macaco): cantos na lateral de um focinho, com vinco e queixo que recua ──
@@ -1373,10 +1393,10 @@ for (const deep of [2, 4]) {
   const almond = (x: number, y: number) => eyeAt(2.3, 0.9, 0.42)(x, y - 0.07 + 0.25 * x)
   const smile = { mouthSmileLeft: 0.7, mouthSmileRight: 0.7, cheekSquintLeft: 0.4, cheekSquintRight: 0.4, eyeSquintLeft: 0.5, eyeSquintRight: 0.5 }
   /** Só a pele, já com o sorriso: a folha da frente e a de trás. */
-  const smiling = (m: THREE.Mesh) => {
+  const smiling = (m: THREE.Mesh, pose: Record<string, number> = smile) => {
     const g = m.geometry
     const [at, tone] = [g.getAttribute('position'), g.getAttribute('color')]
-    const pos = Float32Array.from({ length: at.count * 3 }, (_, i) => at.array[i] + Object.entries(smile).reduce((a, [n, w]) => a + w * g.morphAttributes.position[m.morphTargetDictionary![n]].array[i], 0))
+    const pos = Float32Array.from({ length: at.count * 3 }, (_, i) => at.array[i] + Object.entries(pose).reduce((a, [n, w]) => a + w * g.morphAttributes.position[m.morphTargetDictionary![n]].array[i], 0))
     const ids = [...g.index!.array]
     const sheet = (dark: boolean) => front(new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3))
       .setIndex(ids.filter((_, i) => { const t = ids.slice(i - (i % 3), i - (i % 3) + 3); return pos[t[0] * 3 + 2] > 0 && t.every((v) => tone.getX(v) < 0.02) === dark }))), '')
@@ -1389,6 +1409,20 @@ for (const deep of [2, 4]) {
     if (s > 0) { all++; if (b > s) bad++ }
   }
   ok('sorriso na casca dupla: a folha de trás fica atrás da pálpebra de baixo', all > 300 && bad === 0, [bad, all])
+
+  // Boca aberta: no queixo, a folha de trás recuava menos que a pele e saía por ela.
+  {
+    const lm = marks(true)
+    const [l, r] = [lm.mouthLeft, lm.mouthRight]
+    const wide = r[0] - l[0]
+    const [skin, back] = smiling(rig(almond, true, 0, undefined, undefined, 0.05 * wide).mesh, { ...smile, jawOpen: 0.5 })
+    let [bad, all] = [0, 0]
+    for (let x = -0.4; x <= 1.4; x += 0.04) for (let y = 0.5; y <= 1.3; y += 0.04) {
+      const at = [l[0] + x * wide, l[1] - y * wide] as const
+      if (skin(...at) > 0) { all++; if (back(...at) > skin(...at)) bad++ }
+    }
+    ok('boca aberta na casca dupla: a folha de trás não sai pelo queixo', all > 300 && bad === 0, [bad, all])
+  }
 
   // Pares da borda do corte: mesmo lugar, um vértice de cada lábio (o de baixo é o que desce com a mandíbula).
   const m = rig(almond, true).mesh
