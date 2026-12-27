@@ -223,6 +223,7 @@ export async function creatureFace(source: THREE.BufferGeometry, material: THREE
     if (!at) return null
     let [likeness, accord] = [0, 0]
     let hearts: THREE.Vector3[] = []
+    let blunt = false
     /** Plano do meio dado pelo focinho, quando os dois olhos caem no mesmo lugar mesmo já de frente. */
     let profile = false
     let middle: { p: THREE.Vector3; across: THREE.Vector3; gap: number } | null = null
@@ -301,6 +302,9 @@ export async function creatureFace(source: THREE.BufferGeometry, material: THREE
       let beak: typeof sides = null
       // Bico curto para baixo (águia): a boca vai até o lado da cabeça, e o palpite colado na ponta esconde o canto de verdade.
       if (!snout && ahead.length() > 0.4 * eye && !snoutLike(sides)) { const wide = corners(true); if (snoutLike(wide)) sides = beak = wide }
+      // Ave de cara chata: os palpites do canto podem cair todos na pena. Não faz falta, o bico é achado no fim.
+      blunt = !sides && !!seen.beak
+      if (blunt) sides = { corner: upper, left: tip.clone().addScaledVector(across, -0.2 * eye), right: tip.clone().addScaledVector(across, 0.2 * eye) }
       if (!sides) return null
       const { corner, left, right } = sides
       accord = (eyeL.agree + eyeR.agree + corner.agree + upper.agree + lower.agree) / 5
@@ -326,7 +330,9 @@ export async function creatureFace(source: THREE.BufferGeometry, material: THREE
     const read = () => Object.fromEntries(NAMES.map((n) => [n, stage.toMesh(at![n]!)])) as unknown as FaceLandmarks
     let face = read()
     // Ave de cara chata: os cantos lidos caem na pena. Só no fim, porque nas voltas isso desviava a águia.
-    if (seen.beak && !muzzleFrame(face)) {
+    // Ponta lida acima dos cantos é o começo do bico, entre os olhos.
+    const high = at!.upperLip!.y - (at!.mouthLeft!.y + at!.mouthRight!.y) / 2 > 0.3 * hearts[0].distanceTo(hearts[1])
+    if (seen.beak && (blunt || high || !muzzleFrame(face))) {
       const mid = hearts[0].clone().add(hearts[1]).multiplyScalar(0.5)
       const across = hearts[1].clone().sub(hearts[0]).setY(0)
       const eye = across.length()

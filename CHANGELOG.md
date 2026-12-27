@@ -2,6 +2,16 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.66 — 2026-12-27 (ave de cara chata montada num clique sai mesmo com bico)
+
+- Ave (`creature-face.ts`): no app instalado, a coruja montada num clique era reconhecida como ave, mas saía com olho
+  de gente e o bico não abria. Todos os palpites do canto da boca caíam na pena e o código desistia da ave. Agora,
+  quando a rede de visão diz que é ave, a falta dos cantos não derruba a leitura (o bico é achado no fim), e a ponta
+  lida acima dos cantos conta como começo do bico. Coruja, corvo, papagaio e tucano em 7 giros no motor em que
+  falhava: 28 de 28 com bico. Águia e aarakocra da biblioteca: idênticas a antes.
+- Limites: não há teste automático novo (a falha depende da leitura do motor do app); papagaio e tucano abrem pouco
+  o bico; as pálpebras do papagaio saem lisas e de cores diferentes.
+
 ## 0.7.65 — 2026-12-27 (sombra cortada na beira da foto não vira mancha)
 
 - Pintura (`worker-3dgen/backends.py`, `_sombra_da_beira`): a foto projetada termina perto do contorno do rosto, em
