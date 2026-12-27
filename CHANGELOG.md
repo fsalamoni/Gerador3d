@@ -2,6 +2,16 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.57 — 2026-12-27 (onça com os próprios olhos; narigão de desenho não é bico)
+
+- Onça (`painted-face.ts`, `eyeRim`): olho claro em pelo malhado é achado pelo traço preto em volta, quando a
+  cor não separa; a leitura de bicho pintado (`beastFace`) também busca o contorno do olho, e o rig guarda a
+  íris pintada em vez de pôr olho de gente. Nos 60 modelos relidos só a onça muda.
+- Homem de desenho com a boca lida no nariz (`openBeak`): o bico tem de cair 0,25 da distância entre os olhos
+  (era 0,08; a águia mede 0,39, o nariz 0,14). Águia igual nas fotos.
+- Em aberto: a boca da onça ainda abre um pouco alta; rosto de criatura muito de lado pode errar um olho; a
+  releitura dos 60 modelos não foi refeita com as duas mudanças juntas.
+
 ## 0.7.56 — 2026-12-27 (risada sem mancha sob o olho; lagarto e hobgoblin)
 
 - Risada (`face-rig.ts`): a trava que impede a pele de entrar no globo segurava também a olheira, e a bochecha

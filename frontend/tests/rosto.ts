@@ -113,18 +113,20 @@ const bearded = (x: number, y: number): Rgb | null => {
 const santa = paintedFace(bearded, S)?.mouth
 ok('boca escura emendada na sombra do bigode', !!santa && near(santa.left[0], 230, 5) && near(santa.right[0], 282, 5) && near(santa.left[1], santa.right[1], 1) && near(santa.upper[1], 326, 5), santa)
 // ── Bico aberto, pela forma: avança entre os olhos, tem um vão embaixo e termina em dois cantos ──
-const relief = (kind: 'bico' | 'bigode' | 'fechado') => (x: number, y: number): number => {
+const relief = (kind: 'bico' | 'bigode' | 'fechado' | 'nariz') => (x: number, y: number): number => {
   const [u, v] = [Math.abs(x - 256), y - 240]
   if (Math.hypot(x - 256, v) > 200) return -Infinity
   const out = Math.max(0, 1 - u / 60) // o quanto o bico avança, do canto (0) ao meio (1)
   if (kind === 'bigode') return v > 0 && v < 60 ? 70 - 0.1 * u : v >= 60 && v < 90 ? 20 : v >= 90 ? 50 : 0
   if (!out || v < 0) return 0
+  if (kind === 'nariz') return v < 50 ? 30 + 40 * out + 0.2 * v : v < 64 ? 25 + 25 * out : v < 90 ? 30 + 40 * out : 0
   const lip = 40 + 15 * out
   return v < lip ? 20 + 60 * out + 0.2 * v : kind === 'bico' && v < lip + 14 * out ? 0 : v < lip + 30 * out ? 50 * out : 0
 }
 const beak = openBeak(relief('bico'), toon!.eyes)
 ok('ave: bico aberto dá os quatro pontos da boca', !!beak && near(beak.upper[0], 256, 4) && near(beak.upper[1], 294, 5) && beak.lower[1] > 300 && beak.lower[1] < 326 && near(beak.left[0], 200, 10) && near(beak.right[0], 312, 10), beak)
 ok('bigode saliente não é bico', openBeak(relief('bigode'), toon!.eyes) === null)
+ok('narigão sobre o bigode não é bico', openBeak(relief('nariz'), toon!.eyes) === null)
 ok('bico fechado não vira boca aberta', openBeak(relief('fechado'), toon!.eyes) === null)
 // Bico que cobre a boca: a pintura escura embaixo dele é o pescoço.
 const hooked = (far: number) => (x: number, y: number) => Math.max(0, 1 - Math.abs(x - 256) / 40) * (y > 240 && y < 300 ? far : 0)
@@ -330,6 +332,13 @@ if (gap) {
   const rims = [206, 306].map((x) => eyeRim(cat, [x, 200], 100))
   ok('contorno do olho amarelo no pelo preto', rims.every((r, k) => !!r && near(r[0][0], 189 + 100 * k, 3) && near(r[3][0], 223 + 100 * k, 3) && near(r[1][1], 191, 3) && near(r[5][1], 209, 3)), rims)
   ok('olho da cor do pelo não tem contorno', eyeRim(() => [52, 53, 60], [206, 200], 100) === null)
+  // Onça: olho claro num pelo claro malhado; só o traço preto em volta separa os dois.
+  const spotted = (x: number, y: number): Rgb => {
+    const [d, r] = [Math.hypot((x - 206) / 1.4, y - 200), Math.hypot(((x + 1e3) % 24) - 12, ((y + 1e3) % 24) - 12)]
+    return d < 4 ? [9, 9, 9] : d < 9 ? [225, 225, 225] : d < 14 ? [11, 11, 11] : r < 6 ? [14, 14, 14] : [205, 205, 205]
+  }
+  const pale = eyeRim(spotted, [206, 200], 100)
+  ok('contorno do olho claro no pelo malhado', !!pale && near(pale[0][0], 193.4, 3) && near(pale[3][0], 218.6, 3) && near(pale[1][1], 191, 3) && near(pale[5][1], 209, 3), pale)
   // Lagarto: a boca é um traço pintado no focinho liso, que logo abaixo cai para o pescoço.
   const [muzzle, lip] = [(_: number, y: number) => (y > 320 ? -70 : 20), (_: number, y: number): Rgb => (Math.abs(y - 262) < 3 ? [60, 50, 40] : [180, 170, 120])]
   const eyes: [[number, number], [number, number]] = [[206, 200], [306, 200]]
