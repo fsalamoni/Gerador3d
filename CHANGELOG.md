@@ -2,6 +2,20 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.63 — 2026-12-27 (recorte da foto conferido pela rede de visão; pálpebra de ave)
+
+- Recorte da foto (`worker-3dgen/backends.py`, `_conferir_corte`): a rede de visão que o gerador de forma já traz
+  na placa (DINOv2) confere o recorte do rembg. Ombro, peito, roupa e cabelo escuros que ele apagava voltam, e sobra
+  de fundo sai; a troca só vale onde a cor confirma. Nas 23 fotos de teste, 8 mudam (anão 42,5%, lagarto 15%,
+  gnomo 7,7%, as outras até 3%), nenhuma pior a olho. Os 8 gerados de novo com a mesma semente: 5 muito melhores,
+  2 um pouco, e no anão da espada a saia volta mas a pintura deixa uma mancha azul no cotovelo cortado pela borda.
+  Personagem já gerado só ganha o recorte novo se for gerado de novo.
+- Sobra de fundo liso presa à figura (sombra no pé da foto) sai do recorte (`_fundo_liso`).
+- Lasca solta e fina (menos de 5% das faces e de 10% da espessura) sai da forma; ponta de chifre fica.
+- Pálpebra de ave e kobold (`muzzle-rig.ts`, `skinBeyond`): cor da pele em volta, com linha fina de fechamento,
+  em vez da cor do aro do olho (parecia um buraco). Nos 67 modelos com rosto só mudam aarakocra e kobold.
+- Os testes de recorte pedem scipy e opencv; test_foto, test_paint e test_rasterizer só rodam com a placa.
+
 ## 0.7.62 — 2026-12-27 (gancho do bico, branco do olho na sombra, casca dupla no queixo)
 
 - Ave de rapina (`muzzle-rig.ts`): a ponta do gancho desce abaixo da linha da boca, e o corte a prendia à mandíbula;
