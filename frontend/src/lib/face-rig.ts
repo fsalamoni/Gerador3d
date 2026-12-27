@@ -17,7 +17,7 @@ import { dist, fitWarp, rbfField, type Warp } from './face-warp'
 import type { FaceTemplate, TemplatePart, V3 } from './face-template'
 import { EditMesh } from './face-mesh-cut'
 import { reduceGeometry } from './mesh-reduce'
-import { buildMuzzleRig, muzzleFrame, readTexels, skinColor, TOOTH_SIZE } from './muzzle-rig'
+import { BLIND_LENGTH, buildMuzzleRig, muzzleFrame, readTexels, skinColor, TOOTH_SIZE } from './muzzle-rig'
 import { dentLift, findMouthGap, seenGap, shutMouth, throatDark, throatFilm, type MouthGap } from './mouth-gap'
 import { gapOf, hull, buttonEye, goggleEye, lab, ownIrises, paintedEye, paleSkin, type OwnIris, type PaintedEye } from './painted-eye'
 import { computeFaceFrame, faceForward, meshCentroid, type FaceLandmarks } from './face-frame'
@@ -323,7 +323,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const muzzle = muzzleFrame(lm)
   const muzzleSkin = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
   const beast = muzzle && buildMuzzleRig(source, muzzle, opts, [lm.eyeLeft, lm.eyeRight], muzzleSkin, MOUTH_INTERIOR_NAME, `${EYE_ANATOMY_NAME}_lids`)
-  const blind = !!beast && !beast.eyes && muzzle!.length > 0.7
+  const blind = !!beast && !beast.eyes && muzzle!.length > BLIND_LENGTH
   if (beast && !beast.eyes && !blind) beast.geometry.dispose()
   // Um globo achado e o outro não: um dos cliques dos olhos está fora (medido: um clique num
   // chifre punha a boca na testa). Melhor avisar do que montar torto.
