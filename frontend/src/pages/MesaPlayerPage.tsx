@@ -52,7 +52,7 @@ export default function MesaPlayerPage() {
 
   // Um pacote e um quadro, reaproveitados a cada captura.
   const wire = useRef({ packet: new DataView(new ArrayBuffer(FRAME_BYTES)), seq: 0, frame: restFrame(), face: true })
-  const { videoRef, status, start, stop, calibrate, calibrating, calibrated } = useFaceTracking((frame) => {
+  const { videoRef, status, start, stop, calibrate, resetCalibration, calibrating, calibrated } =useFaceTracking((frame) => {
     const w = wire.current
     encodeFrame(frame, w.seq++, w.packet)
     conn.current?.sendFrame(w.packet)
@@ -286,6 +286,11 @@ export default function MesaPlayerPage() {
                 >
                   {calibrated && !calibrating ? <Check className="h-4 w-4" /> : <ScanFace className="h-4 w-4" />}
                   {calibrating ? 'Fique com o rosto relaxado…' : calibrated ? 'Calibrar de novo' : 'Calibrar rosto relaxado'}
+                </button>
+              )}
+              {running && calibrated && !calibrating && (
+                <button type="button" onClick={resetCalibration} className="mt-1 w-full text-center text-[11px] text-slate-400 hover:text-white">
+                  Desfazer calibração
                 </button>
               )}
               {status === 'error' && (

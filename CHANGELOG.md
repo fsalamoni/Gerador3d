@@ -2,6 +2,23 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.59 — 2026-12-27 (sobras dos doze personagens: olho fechado, sorriso, branco do olho, boca do lagarto)
+
+- Olho fechado (`face-rig.ts`, `toToneEdge`): a borda de baixo do olho vai até o fim do branco pintado. Some o fio
+  claro sob o olho fechado (nobre da pintura, ladino) e quase todo o fio amarelo do tabaxi preto.
+- Branco de fábrica do olho acompanha a luz da pintura: no olho à sombra ele não brilha mais (anão careca).
+- Sorriso em cabeça de casca dupla (`followFront`, `evenRim`): a folha de trás copia a pele da frente e a volta
+  da pálpebra é alisada; somem os degraus e rasgos cinzentos.
+- Sorriso de boca fechada (`sealLips`): o lábio de baixo sobe com o de cima; some o fio vermelho entre os dois.
+- Lagarto (`muzzle-rig.ts`): o queixo raso desce inteiro com a mandíbula e deixa ver língua e fundo; o interior
+  da boca fica fosco.
+- Mesa: "Desfazer calibração" na página do jogador, como no Estúdio. Avatar .vrm: o passo por quadro passa a
+  seguir o tempo (igual ao de antes a 60 quadros por segundo), como já era nos outros modelos.
+- 55 modelos fotografados em 5 poses, antes e depois: duas pioras achadas na primeira volta (raposa, um ruivo),
+  corrigidas; na segunda, nenhuma vista. Não foi foto por foto das 275.
+- Em aberto: risco no lábio e reflexo rosado no nariz do nobre das velas (estão no 3D gerado); a leitura de
+  rosto dos modelos de teste era feita sem as normais que o app acrescenta, e está sendo refeita.
+
 ## 0.7.58 — 2026-12-27 (lagarto com olhos e boca de bicho; língua fosca; gato realista)
 
 - Língua fosca (`face-rig.ts`): a luz de trás batia de raspão e deixava um clarão cinza-azulado (nobre, meio-orc, ladino).
