@@ -49,6 +49,8 @@ const GAPE = (30 * Math.PI) / 180
 const HINGE_BACK = 0.25
 /** A mandíbula só gira inteira a partir desta fração do focinho; antes disso a pele estica. */
 const HINGE_BLEND = 0.35
+/** Raio do olho que é só uma fenda na pele, em distâncias entre os olhos. */
+const SLIT = 0.13
 const NAMES = ['jawOpen', 'jawLeft', 'jawRight', 'jawForward', 'mouthFunnel', 'mouthPucker', 'tongueOut',
   ...['noseSneer', 'mouthUpperUp', 'mouthLowerDown', 'mouthSmile', 'mouthFrown', 'mouthStretch'].flatMap((q) => [q + 'Left', q + 'Right'])]
 
@@ -417,8 +419,9 @@ export function buildMuzzleRig(
     }
     // Olho esculpido não é esfera perfeita (pupila em relevo, pálpebra por cima): basta a maior
     // parte. Entre raios que servem quase igual, o maior.
-    let found = globe(E)
-    if (!found || found.score < 0.6) {
+    const pair = like?.score === 0 // o outro olho é só uma fenda: este também
+    let found = pair ? { from: E, nn: like!.n, tried: [[0, 0]] as [number, number][], score: 0 } : globe(E)
+    if (!found || (!pair && found.score < 0.6)) {
       // Marca na borda do olho (à mão ou automática): o globo está ali perto. Mais exigente, porque é palpite.
       const close: V3[] = []
       const tries = twin ? 150 : 60
@@ -429,8 +432,23 @@ export function buildMuzzleRig(
       found = best
       E = best.from
     }
-    const { nn, tried, score } = found
-    const R = Math.max(...tried.filter((q) => q[1] >= score - 0.03).map((q) => q[0]))
+    let { nn, score } = found
+    let R = Math.max(...found.tried.filter((q) => q[1] >= score - 0.03).map((q) => q[0]))
+    // Num globo a nota sobe até o raio dele e cai. Se ainda sobe no fim da faixa, a esfera assentou na bochecha: o olho é só uma
+    // fenda (minotauro), e a pálpebra saía três vezes maior que ele. Vale um olho comum, no ponto marcado.
+    const slit = pair || (!like && R === found.tried[found.tried.length - 1][0])
+    if (slit) {
+      E = toFace(...eyePoints[e])
+      ;[R, score] = [SLIT * eyeSpan, 0]
+      // Para onde a pele em volta olha, sem contar as faces de dentro da fenda.
+      const all: V3 = [0, 0, 0]
+      for (let q = 0; q < pts.length; q += 4) {
+        const d = nrm([0, 1, 2].map((k) => (m.mirrored ? -1 : 1) * slopes[(q / 4) * 3 + k]) as V3)
+        if (Math.hypot(pts[q] - E[0], pts[q + 1] - E[1], pts[q + 2] - E[2]) < R && d[0] * nn[0] + d[1] * nn[1] + d[2] * nn[2] > 0.5) for (let k = 0; k < 3; k++) all[k] += d[k] * pts[q + 3]
+      }
+      if (!(Math.hypot(...all) > 0)) return undefined
+      nn = nrm(all)
+    }
     const c = [0, 1, 2].map((k) => E[k] - R * nn[k]) as V3
     // Eixos do olho: `a` para o lado, `b` para cima, os dois na superfície do globo.
     if (Math.hypot(nn[0], nn[2]) < 1e-3) return undefined // olho virado direto para cima: sem eixo de lado, o olhar daria NaN
@@ -446,6 +464,7 @@ export function buildMuzzleRig(
       els.push(Math.asin((d[0] * b[0] + d[1] * b[1] + d[2] * b[2]) / len))
       azs.push(Math.atan2(d[0] * a[0] + d[1] * a[1] + d[2] * a[2], len * along))
     }
+    if (slit) for (const k of [-0.9, 0.9]) for (let i = 0; i < 20; i++) { els.push(k); azs.push(k) }
     if (els.length < 12) return undefined
     els.sort((x, y) => x - y)
     azs.sort((x, y) => x - y)
@@ -553,8 +572,9 @@ export function buildMuzzleRig(
     }
     if (!view) return undefined
     // O anel escuro em volta do olho do réptil entra na pintura, e a pálpebra cobria meia cara. Raio da pintura pelo do
-    // globo: 0,85 a 1,10 nos olhos certos; 2,14 no erro.
-    if (eye.R / 1.5 > 1.6 * ball.R) return undefined
+    // globo: 0,85 a 1,10 nos olhos certos; 2,14 no erro. E pela distância entre os olhos, que não depende do globo
+    // estimado: 0,15 a 0,20 nos certos; de 0,41 para cima nos erros.
+    if (eye.R / 1.5 > Math.min(1.6 * ball.R, 0.38 * eyeSpan)) return undefined
     const { whole, far, tone, hue, dirs, round } = view
     const cols = [...whole].map((k) => k % SIDE)
     const rows = [...whole].map((k) => Math.floor(k / SIDE))
@@ -608,18 +628,26 @@ export function buildMuzzleRig(
   }
   const facing = (p: V3, q: V3) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2] > 0.85
   let [eyeL, eyeR] = [findEye(0, 'Left'), findEye(1, 'Right')]
-  if (eyeL && !eyeR) eyeR = findEye(1, 'Right', eyeL.R)
-  if (eyeR && !eyeL) eyeL = findEye(0, 'Left', eyeR.R)
   // Um olho confere o outro: virados para lados diferentes, um deles assentou na sobrancelha. O de encaixe pior
   // é procurado de novo no lugar espelhado do melhor; sem nada redondo ali, vale o próprio espelhado.
   const flip = (eye: Eye): Eye => ({ ...eye, c: [-eye.c[0], eye.c[1], eye.c[2]], n: [-eye.n[0], eye.n[1], eye.n[2]],
     a: [eye.a[0], 0, -eye.a[2]], b: [-eye.b[0], eye.b[1], eye.b[2]], az: [-eye.az[1], -eye.az[0]], name: eye.name === 'Left' ? 'Right' : 'Left' })
+  if (eyeL && !eyeR) eyeR = findEye(1, 'Right', eyeL.R, eyeL.score ? undefined : flip(eyeL))
+  if (eyeR && !eyeL) eyeL = findEye(0, 'Left', eyeR.R, eyeR.score ? undefined : flip(eyeR))
   if (eyeL && eyeR && !facing(flip(eyeL).n, eyeR.n)) {
     if (eyeL.score < eyeR.score) eyeL = findEye(0, 'Left', eyeR.R, flip(eyeR)) ?? flip(eyeR)
     else eyeR = findEye(1, 'Right', eyeL.R, flip(eyeL)) ?? flip(eyeL)
   }
+  // Focinho comprido sem nada redondo de lado nenhum nunca piscaria: os dois viram fenda, na pele virada para a frente e para o
+  // lado. O curto não entra: com zero olhos, face-rig.ts leva o gato para a cabeça de referência.
+  if (!eyeL && !eyeR && m.length > 0.7) [eyeL, eyeR] = ([[0, 'Left'], [1, 'Right']] as const).map(([e, name]) =>
+    findEye(e, name, undefined, { c: toFace(...eyePoints[e]), R: 0, n: [e ? 0.7 : -0.7, 0, 0.7], score: 0 } as Eye))
   for (const eye of [eyeL, eyeR]) if (eye) eyes.push(eye)
   if (opts.eyes) for (const eye of eyes) eye.paint = paintOf(eye)
+  // Pupila em fenda corta a mancha, e a pálpebra cobria só a metade de fora (kobold). Do ponto do olho ao meio da mancha, em
+  // raios dela: até 0,59 nos olhos certos; em todo par errado, um deles a 0,83 ou mais. Errou um, a casca redonda serve aos dois.
+  const astray = ({ paint: q, name }: Eye) => !!q && Math.hypot(...toFace(...eyePoints[name === 'Left' ? 0 : 1]).map((x, k) => x - q.c[k] - q.R * q.n[k])) > (0.7 * q.R) / 1.5
+  if (eyes.some(astray)) for (const eye of eyes) eye.paint = undefined
   // Sobrancelha: a pele acima do olho sobe ou desce (deformação, complemento das pálpebras).
   const brow = (eye: Eye, amount: number, where: -1 | 0 | 1): Delta => (x, y, z) => {
     const d: V3 = [x - eye.c[0], y - eye.c[1], z - eye.c[2]]
@@ -1032,19 +1060,64 @@ export function buildMuzzleRig(
       else tri.push(tip, p, q)
     }
   }
+  /** Dente reto e largo, de herbívoro: um bloco que acompanha o contorno, com um vão fino até o vizinho. */
+  const slab = (a: number, step: number, rho: number, base: number, height: number, isLower: boolean, tone: number) => {
+    const tooth = enamel.clone().multiplyScalar(Math.min(1, tone))
+    const feet = ([[-1, rho], [1, rho], [1, rho - 0.07], [-1, rho - 0.07]] as const).map(([s, r]) => shell(a + s * 0.44 * step, r, isLower))
+    const [gum, edge] = [0, isLower ? height : -height].map((dy) => feet.map((p) => add(p[0], base + dy, p[2], tooth, isLower)))
+    const face = (p: number, q: number, r: number) => (isLower !== m.mirrored ? tri.push(p, r, q) : tri.push(p, q, r))
+    for (let k = 0; k < 4; k++) {
+      const n = (k + 1) % 4
+      face(edge[k], gum[k], gum[n])
+      face(edge[k], gum[n], edge[n])
+    }
+    face(edge[0], edge[1], edge[2])
+    face(edge[0], edge[2], edge[3])
+  }
+  // De boca fechada o dente comprido furava o beiço onde o focinho afina (pontinhas brancas): ele encurta até caber.
+  const near = Array.from({ length: P.length / 3 }, (_, i) => i).filter((i) => Math.abs(P[i * 3 + 1]) < 0.4 && Math.hypot(P[i * 3], P[i * 3 + 2]) < 1.2 * Lz)
+  const PITCH = (132 * Math.PI) / 180 / TEETH
+  const fits = ([x, , z]: V3, y: number) => {
+    const far = Math.hypot(x, z)
+    // Faixa estreita, que só alarga onde a malha é rala: larga de saída, ela contava o beiço de cima.
+    for (const band of [0.008, 0.016, 0.03]) {
+      let [skin, n] = [0, 0]
+      for (const i of near) {
+        if (Math.abs(P[i * 3 + 1] - y) > band || Math.abs(P[i * 3] * z - P[i * 3 + 2] * x) > 0.05 * far) continue
+        const out = (P[i * 3] * x + P[i * 3 + 2] * z) / far
+        if (out < 0.4 * far) continue
+        skin += out
+        n++
+      }
+      if (n > 2) return skin / n > far + 0.02
+    }
+    return true
+  }
   for (const isLower of [false, true]) {
-    for (let k = 0; k < TEETH && !o2.beak && wish.kind !== 'none'; k++) {
+    if (o2.beak || wish.kind === 'none') break
+    const rho = isLower ? 0.78 : 0.84
+    const row = Array.from({ length: TEETH }, (_, k) => {
       const a = ((24 + ((k + (isLower ? 0.5 : 0)) * 132) / TEETH) * Math.PI) / 180
-      const rho = isLower ? 0.78 : 0.84
       // Presas: os dentes a um terço do caminho entre a ponta e o canto, de cada lado.
       // Orc: só as de baixo crescem, e bem mais. Serrilhado: todos largos na base e encostados.
       const fang = (wish.kind ? wish.kind === 'vampire' || (wish.kind === 'orc' && isLower) : o2.fangs) ? Math.exp(-((Math.abs(a - Math.PI / 2) - 0.6) ** 2) / 0.02) : 0
       const size = (0.065 + (wish.kind === 'orc' ? 0.16 : 0.06) * fang) * TOOTH_SIZE[wish.size ?? 'medium'] * (o2.toothScale ?? 1) * Math.min(1, outline(a) / 0.5 + 0.4)
-      const base = shell(a, rho, isLower)
       // A base fica na altura da linha da boca: mais alta, furaria a pele inclinada do focinho.
+      const base = shell(a, rho, isLower)
       base[1] = seamAt(Math.cos(a), Math.sin(a)) * rho * rho + (isLower ? -0.004 : 0.004)
-      cone(base, size, size * (wish.kind === 'serrated' ? 0.42 : 0.22), isLower, 1 - 0.9 * Math.max(0, 2 * (wish.shade ?? 0.5) - 1) * (1 - Math.sin(a)))
-    }
+      let room = size
+      while (!fang && room > 0.3 * size && !fits(base, base[1] + (isLower ? room : -room))) room -= 0.1 * size
+      return { a, base, size, room: room / size }
+    })
+    // Reto encosta no vizinho, e fila de altura desigual aparece: vale para todos o mais curto que ainda se vê.
+    const even = wish.kind === 'flat' ? Math.min(1, ...row.map((q) => q.room).filter((q) => q > 0.45)) : 1
+    row.forEach(({ a, base, size }, k) => {
+      const room = Math.min(even, ...row.slice(Math.max(0, k - 1), k + 2).map((q) => q.room))
+      if (room <= 0.3) return
+      const tone = 1 - 0.9 * Math.max(0, 2 * (wish.shade ?? 0.5) - 1) * (1 - Math.sin(a))
+      if (wish.kind === 'flat') slab(a, PITCH, rho, base[1], room * size, isLower, tone)
+      else cone(base, room * size, size * (wish.kind === 'serrated' ? 0.42 : 0.22), isLower, tone)
+    })
   }
   // Língua: uma folha grossa sobre o assoalho, mais fina na ponta.
   const tongueAt: number[] = []

@@ -60,8 +60,8 @@ export interface EyeOptions {
 export interface FaceLook {
   teeth?: {
     size?: 'short' | 'medium' | 'long'
-    /** Ausente = o da espécie (criatura pode trazer presas); 'normal' tira as presas dela. */
-    kind?: 'normal' | 'vampire' | 'serrated' | 'orc' | 'none'
+    /** Ausente = o da espécie (criatura pode trazer presas); 'normal' tira as presas dela; 'flat' = retos, de herbívoro (só focinho). */
+    kind?: 'normal' | 'vampire' | 'serrated' | 'orc' | 'flat' | 'none'
     color?: THREE.ColorRepresentation
     /** Sombra dos dentes do fundo: 0 = nenhuma, 0,5 = a de fábrica, 1 = forte. */
     shade?: number

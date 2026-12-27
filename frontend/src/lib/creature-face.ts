@@ -201,6 +201,7 @@ export async function creatureFace(source: THREE.BufferGeometry, material: THREE
     }
     if (!at) return null
     let [likeness, accord] = [0, 0]
+    let hearts: THREE.Vector3[] = []
     /** Plano do meio dado pelo focinho, quando os dois olhos caem no mesmo lugar mesmo já de frente. */
     let profile = false
     let middle: { p: THREE.Vector3; across: THREE.Vector3; gap: number } | null = null
@@ -275,17 +276,31 @@ export async function creatureFace(source: THREE.BufferGeometry, material: THREE
         [['eyeLeft', eyeL.p], ['eyeRight', eyeR.p], ['mouthLeft', c.left], ['mouthRight', c.right], ['upperLip', upper.p], ['lowerLip', lower.p]]
           .map(([n, p]) => [n, stage.toMesh(p as THREE.Vector3)])) as unknown as FaceLandmarks)
       let sides = corners(snout)
+      let beak: typeof sides = null
       // Bico curto para baixo (águia): a boca vai até o lado da cabeça, e o palpite colado na ponta esconde o canto de verdade.
-      if (!snout && ahead.length() > 0.4 * eye && !snoutLike(sides)) { const wide = corners(true); if (snoutLike(wide)) sides = wide }
+      if (!snout && ahead.length() > 0.4 * eye && !snoutLike(sides)) { const wide = corners(true); if (snoutLike(wide)) sides = beak = wide }
       if (!sides) return null
       const { corner, left, right } = sides
       accord = (eyeL.agree + eyeR.agree + corner.agree + upper.agree + lower.agree) / 5
       const pick = [eyeL, eyeR, { p: left, s: corner.s }, { p: right, s: corner.s }, upper, lower]
       at = Object.fromEntries(NAMES.map((n, k) => [n, pick[k].p])) as Record<Name, THREE.Vector3>
+      // Na ave o ponto cai na borda do olhão; o meio dos palpites que concordam é o meio dele. Só na resposta: nas voltas, ele
+      // girava a cabeça. E só se um deles for longe do ponto: num lagarto, o ponto já certo piorava a pálpebra.
+      hearts = [eyeL.p, eyeR.p]
+      if (beak) {
+        const middles = ([[eyeL, 'eyeLeft', 30], [eyeR, 'eyeRight', -30]] as const).map(([e, n, w]) => {
+          const sum = new THREE.Vector3()
+          let all = 0
+          for (const h of heard.get(n)!) { const k = h.s * Math.exp(-((h.p.distanceTo(e.p) / span) ** 2)); sum.addScaledVector(h.p, k); all += k }
+          return stage.onto(turned + w, sum.divideScalar(all)) ?? e.p
+        })
+        if (middles.some((p, k) => p.distanceTo(hearts[k]) > 0.05 * eye)) hearts = middles
+      }
       yaw = turned
       likeness = pick.reduce((s, p) => s + p.s, 0) / pick.length
     }
     if (!likeness) return null
+    Object.assign(at!, { eyeLeft: hearts[0], eyeRight: hearts[1] })
     const face = Object.fromEntries(NAMES.map((n) => [n, stage.toMesh(at![n]!)])) as unknown as FaceLandmarks
     Object.assign(seen, { likeness, yaw, accord, face })
     // Só focinho: com cara chata ou bocarra aberta os pontos iriam para o rig de gente, que rasga a cabeça

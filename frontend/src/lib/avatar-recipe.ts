@@ -68,7 +68,7 @@ export interface AvatarLive { blink: number; jaw: number; expr: number; shine: n
 
 /** O {@link FaceLook} do rig com a cor em texto, para caber na receita. */
 export interface AvatarLook {
-  teeth?: { size?: 'short' | 'medium' | 'long'; kind?: 'normal' | 'vampire' | 'serrated' | 'orc' | 'none'; color?: string; shade?: number }
+  teeth?: { size?: 'short' | 'medium' | 'long'; kind?: 'normal' | 'vampire' | 'serrated' | 'orc' | 'flat' | 'none'; color?: string; shade?: number }
   tongue?: boolean
   iris?: boolean
 }
@@ -273,7 +273,7 @@ function parseLook(raw: unknown): AvatarLook | undefined {
   const v = raw as Record<string, unknown>
   const t = (v.teeth && typeof v.teeth === 'object' ? v.teeth : {}) as Record<string, unknown>
   return {
-    teeth: { size: pick(t.size, ['short', 'medium', 'long'] as const), kind: pick(t.kind, ['normal', 'vampire', 'serrated', 'orc', 'none'] as const), color: hex(t.color), shade: num(t.shade, 0, 1) },
+    teeth: { size: pick(t.size, ['short', 'medium', 'long'] as const), kind: pick(t.kind, ['normal', 'vampire', 'serrated', 'orc', 'flat', 'none'] as const), color: hex(t.color), shade: num(t.shade, 0, 1) },
     tongue: v.tongue === false ? false : undefined,
     iris: v.iris === false ? false : undefined,
   }

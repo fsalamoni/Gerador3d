@@ -721,6 +721,7 @@ export default function FaceRigPanel({
                 <option value="vampire">Vampiro</option>
                 <option value="serrated">Serrilhado</option>
                 <option value="orc">Orc</option>
+                <option value="flat">Retos (herbívoro)</option>
                 <option value="none">Sem dentes</option>
               </select>
             </label>

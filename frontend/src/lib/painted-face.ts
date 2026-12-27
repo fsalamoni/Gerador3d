@@ -273,9 +273,9 @@ const SEAM = 1.4
  * Boca de bicho de cara chata (gato, lagarto, macaco) com os olhos já achados: a linha, de um lado ao outro, em que a
  * sombra coincide com o degrau do beiço de cima sobre o queixo. Em pelo preto a sombra sozinha não basta. Acaba no
  * queixo, onde o rosto cai para trás dos olhos, e assim não desce para o lenço ou a armadura.
- * `flat`: a boca é só um traço pintado, sem degrau (focinho de lagarto).
+ * `flat`: a boca é só um traço pintado, sem degrau (focinho de lagarto). `near`: só perto deste ponto.
  */
-export function seamMouth(view: View, depth: (x: number, y: number) => number, [a, b]: [P2, P2], flat = false): PaintedFace['mouth'] {
+export function seamMouth(view: View, depth: (x: number, y: number) => number, [a, b]: [P2, P2], flat = false, near?: P2): PaintedFace['mouth'] {
   const K = 40 // células por distância entre os olhos
   const R = Math.round(0.4 * K)
   const N = 2 * R + 1
@@ -297,8 +297,9 @@ export function seamMouth(view: View, depth: (x: number, y: number) => number, [
     const low = Math.min(...middle.slice(chin + 1, chin + 6))
     if (middle[chin] - low > 0.22 && low < eye) break
   }
-  const top = Math.round(0.4 * K)
-  const H = chin - 1 - top
+  const level = near && (K * ((near[1] - (a[1] + b[1]) / 2) * dx - (near[0] - (a[0] + b[0]) / 2) * dy)) / apart ** 2
+  const top = Math.round(level === undefined ? 0.4 * K : Math.max(level - 0.25 * K, 0.15 * K))
+  const H = (level === undefined ? chin - 1 : Math.min(chin - 1, Math.round(level + 0.25 * K))) - top
   if (H < 2) return null
   const mean = (q: number[]) => q.reduce((s, x) => s + x, 0) / q.length
   const score = (i: number, j: number) => {
@@ -557,6 +558,9 @@ function paintedMouth(view: View, [a, b]: [PaintedEye, PaintedEye], depth?: (x: 
       if (wide < (high > 0.3 ? 0.08 : 0.12) * N || Math.abs(u0 + u1) / 2 > 0.22 * N || v < high * N) continue
       // A sombra do pescoço e a gola ficam atrás do rosto: em desenho de boca miúda elas ganhavam da boca.
       if (depth && median(list.map((k) => depth(...at((k % W) - U, Math.floor(k / W) + V0)))) < face - BEHIND * Math.hypot(dx, dy)) continue
+      // Sombra embaixo do queixo: ali a pele já dobra para dentro. Recuo por altura: 1,00 nela; nas bocas certas, até 0,36.
+      const [y0, y1, x] = [Math.min(...vs), Math.max(...vs), Math.round((u0 + u1) / 2)]
+      if (depth && y1 - y0 >= 0.06 * N && depth(...at(x, y0)) - depth(...at(x, y1)) > (0.7 * (y1 - y0) * Math.hypot(dx, dy)) / N) continue
       const red = median(list.map((k) => tone[k]![1] - skin[k]![1]))
       // Mais alta que larga só a boca em "o", bem vermelha e cheia (macaco de desenho: 39 e 0,75).
       const tall = Math.max(...vs) - Math.min(...vs) + 1

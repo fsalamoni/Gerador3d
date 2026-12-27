@@ -2,6 +2,28 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.61 — 2026-12-27 (olhos de ave, sobrancelha lida como olho, boca do kobold, pupila em fenda)
+
+Seis personagens originais de D&D gerados no PC do dono (humana, gnomo de óculos, genasi, aarakocra, minotauro,
+kobold) passaram pelo caminho inteiro; kobold e aarakocra mostraram dois defeitos, corrigidos aqui.
+
+- Ave (`creature-face.ts`): o ponto do olho vai para o meio dos palpites que concordam. Os dois olhos da águia fecham.
+- Sobrancelha grossa lida como olho (`face-landmark-detect.ts`, `onBrows`): olhos da pintura acima dos que a rede
+  de criaturas vê em mais de 0,25 da distância entre os olhos (erro medido 0,38; certos até 0,09) cedem aos da rede.
+  Custo: personagem de desenho passa a consultar a rede, uns 7 s a mais num navegador sem placa (não medido no app).
+- Focinho curto (kobold): a boca lida no papo, a mais de 0,8 da que a rede vê (certos até 0,52), é procurada de
+  novo só ali perto (`seamMouth(…, near)`); sem achar, o app pede os cliques. Antes o rosto saía montado de costas.
+- Olho pintado (`muzzle-rig.ts`): teto também pela distância entre os olhos (certos 0,15 a 0,20; erros de 0,41
+  para cima); pupila em fenda que corta a mancha faz valer a casca redonda nos dois olhos (corte 0,7 raio;
+  amostra pequena, 4 modelos usam esse refinamento).
+- Sombra embaixo do queixo não é boca (`painted-face.ts`): recuo por altura 1,00 nela; nas bocas certas, até 0,36.
+- Dentes retos de herbívoro: tipo "Retos (herbívoro)" na escolha de dentes, para focinhos (o minotauro saía com
+  dentes de réptil). O app não escolhe sozinho: é o usuário que marca. Em rosto de gente não muda nada. Vai na receita.
+- Olho que é só uma fenda na pele (minotauro, `muzzle-rig.ts`): a esfera assentava na bochecha e a pálpebra saía
+  umas três vezes maior que o olho; agora vale um olho de tamanho comum no ponto marcado, nos dois lados. Focinho
+  comprido sem olho redondo nenhum também passa a piscar (só provado em teste sintético).
+- Dente de cima que furava o beiço de boca fechada encurta até caber (todo focinho com dentes, menos as presas).
+
 ## 0.7.60 — 2026-12-27 (olho semicerrado em rosto inclinado; águia reconhecida)
 
 - Olho semicerrado (`face-rig.ts`, `lidGape`): com presas, a boca lida fica à frente e o rosto é montado
