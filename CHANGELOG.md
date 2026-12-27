@@ -2,6 +2,19 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.67 — 2026-12-27 (lobisomem fica com focinho; pálpebra do draconato fecha na cor da pele)
+
+- Focinho médio (`muzzle-rig.ts` `BLIND_LENGTH = 0.55`, `face-rig.ts`): um lobisomem gerado de imagem realista, de olho
+  só pintado (sem globo esculpido) e focinho de comprimento 0,55 a 0,70, ia para a cabeça humana: ganhava olho de gente
+  e boca sem dentes nem língua. Agora fica no rig de focinho, com os olhos e os dentes dele.
+- Pálpebra de olho pintado (`muzzle-rig.ts`, `paintOf(…, vivid)`): no draconato uma pálpebra não cobria o olho todo e a
+  outra fechava dourada, da cor da íris. A íris passa a ser procurada pela cor viva (junta as duas metades de uma pupila
+  em fenda), a pálpebra é um oval com folga, na cor da pele em volta, com linha escura no encontro.
+- Medido: 42 fotos (6 poses de 7 personagens da biblioteca com focinho ou bico) entre a 0.7.66 e esta, nenhum pixel com
+  diferença maior que 8 em 255. Dois testes novos em `tests/rosto.ts`; o primeiro falha no código anterior.
+- Limites: conferido por foto em 1 lobo e 1 draconato novos; a pálpebra é lisa, sem textura de pelo ou escama; no
+  dragão a boca pintada da foto ainda aparece como uma linha abaixo do corte.
+
 ## 0.7.66 — 2026-12-27 (ave de cara chata montada num clique sai mesmo com bico)
 
 - Ave (`creature-face.ts`): no app instalado, a coruja montada num clique era reconhecida como ave, mas saía com olho

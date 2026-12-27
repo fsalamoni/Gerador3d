@@ -1010,6 +1010,31 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
   ok('focinho: olho que é só uma fenda ganha pálpebra do tamanho de um olho, nos dois lados', far.length === 2 && far.every((q) => q > 0.05 && q < 0.25), far)
 }
 
+// ── Lobo: focinho médio com o olho só pintado virava rosto de gente, e a pálpebra lida na beira da íris fechava dourada ──
+{
+  const geo = new THREE.SphereGeometry(1, 360, 270).scale(0.6, 0.5, 0.75)
+  const side = (s: number): V3 => [0.3 * s, 0.25, 0.75 * Math.SQRT1_2]
+  const q = geo.getAttribute('position')
+  const iris: number[] = []
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => {
+    const at = side(Math.sign(q.getX(i)) || 1)
+    const far = Math.hypot(q.getX(i) - at[0], q.getY(i) - at[1], q.getZ(i) - at[2])
+    if (far < 0.06 && q.getX(i) > 0) iris.push(i)
+    // Pupila, íris, o dourado dela na sombra, contorno preto e pelo cinza.
+    return far < 0.018 ? [0.01, 0.01, 0.01] : far < 0.05 ? [0.6, 0.3, 0.02] : far < 0.06 ? [0.2, 0.1, 0.007] : far < 0.075 ? [0.01, 0.01, 0.01] : [0.2, 0.19, 0.18]
+  }).flat(), 3))
+  const m = { eyeLeft: side(-1), eyeRight: side(1), mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 0.75], lowerLip: [0, -0.03, 0.75] } as unknown as FaceLandmarks
+  const { lids, eyes } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ vertexColors: true }), 'm', 'l')
+  ok('focinho médio de olho pintado: fica focinho e pisca dos dois lados', eyes === 2 && !!lids, eyes)
+  if (lids) {
+    const [at, d, tone] = [lids.geometry.getAttribute('position'), lids.geometry.morphAttributes.position[lids.morphTargetDictionary!.eyeBlinkRight], lids.geometry.getAttribute('color')]
+    const shut = Array.from({ length: at.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(at, i).add(new THREE.Vector3().fromBufferAttribute(d, i)))
+    const bare = Math.max(...iris.map((i) => Math.min(...shut.map((p) => p.distanceTo(new THREE.Vector3().fromBufferAttribute(q, i))))))
+    const gold = Math.max(...Array.from({ length: at.count }, (_, i) => tone.getX(i) / (tone.getZ(i) + 1e-3)))
+    ok('focinho médio de olho pintado: a pálpebra cobre a íris toda, na cor do pelo', bare < 0.03 && gold < 2, [bare, gold])
+  }
+}
+
 // ── Minotauro: o focinho afina logo abaixo da boca, e o dente de cima furava o beiço de boca fechada ──
 {
   const geo = new THREE.SphereGeometry(1, 240, 180).scale(0.6, 0.5, 1.5)

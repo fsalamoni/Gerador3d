@@ -184,7 +184,8 @@ que saía pelo queixo; a pálpebra fechada do aarakocra parece uma bola lisa e a
 (ombro e roupa escuros voltam) e pinta a pálpebra de ave e kobold com a pele em volta; a 0.7.64 reconhece cabeça de ave
 (nasce com bico, sem dentes) e monta coruja; tartaruga ainda sai com olho de gente; a 0.7.65 tira a mancha escura
 que a sombra cortada na beira da foto deixava na testa; a 0.7.66 faz a ave de cara chata
-(coruja) sair com bico também no app instalado; tabaxi preto gerado de novo nasce com bigode em placa; o detector falhou
+(coruja) sair com bico também no app instalado; a 0.7.67 mantém o focinho médio de olho pintado
+(lobisomem) no rig de focinho e fecha a pálpebra do draconato na cor da pele; tabaxi preto gerado de novo nasce com bigode em placa; o detector falhou
 1 vez em 4 no hobgoblin com duas detecções ao mesmo tempo; um olho do meio-orc fecha menos que o outro; olhos
 do hobgoblin saem escuros em vez de laranja. Nada disso foi visto ainda com a câmera real.
 
