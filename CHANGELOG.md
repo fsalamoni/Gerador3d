@@ -2,6 +2,19 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.69 — 2026-12-27 (aves: pálpebras da coruja, do tucano e do papagaio; bico comprido abre inteiro)
+
+- Pálpebras de ave (`muzzle-rig.ts`): a coruja, de pupila enorme, fecha o olho inteiro, sem o filete dourado; o tucano
+  fecha; o papagaio fica com as duas pálpebras iguais (antes uma branca grande e outra verde). Vale para personagem já
+  montado. O teste da coruja falha no código anterior (sobra de íris 0,040 contra limite 0,03).
+- Bico comprido (`creature-face.ts`, `longBeak`): no tucano e no corvo a boca lida era a ponta do bico, e só ela abria.
+  Agora o bico abre inteiro, com língua. Só para bico que avança 0,7 ou mais da distância entre os olhos, e só para quem
+  for montado depois desta versão.
+- Medido: 66 fotos (6 personagens da biblioteca e 5 focinhos novos) sem pixel acima de 8 em 255 em relação à 0.7.68.
+- Limites: coruja, papagaio e gavião continuam abrindo pouco o bico (a mesma regra cortaria o bico de cima ao meio);
+  pálpebras lisas (azulada no tucano, alaranjada no papagaio); sobra uma ponta sob o olho esquerdo da coruja; a regra
+  do bico foi acertada só com tucano e corvo; nada visto com câmera.
+
 ## 0.7.68 — 2026-12-27 (boca do dragão na linha dela; hiena é focinho; pálpebras de olho pintado)
 
 - Boca do focinho (`creature-face.ts`, `lipLine` e `light`): no dragão e no draconato de bronze a boca lida no beiço

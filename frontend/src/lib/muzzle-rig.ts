@@ -520,6 +520,7 @@ export function buildMuzzleRig(
         : new THREE.Color(mix((i) => tint.getX(i)), mix((i) => tint.getY(i)), mix((i) => tint.getZ(i)))
       return q.multiply(own)
     }
+    let owl = false
     const looked = (eye: Pick<Eye, 'c' | 'R' | 'n' | 'a' | 'b'>, near: number) => {
       // A pele mais de fora em cada direção, e a cor dela ali.
       const far = new Float32Array(SIDE * SIDE)
@@ -560,9 +561,12 @@ export function buildMuzzleRig(
       if (heart.length < 9) return undefined
       const chroma = (q: V3) => Math.hypot(q[1], q[2])
       // `vivid`: a cor do meio engana (pupila, contorno preto); a da íris é a mais viva dali.
-      const lively = tone.filter((q, k) => vivid && q && Math.hypot((k % SIDE) - HALF, Math.floor(k / SIDE) - HALF) < 0.6 / STEP).sort((x, y) => chroma(y!) - chroma(x!)) as V3[]
-      const eyeTone = vivid ? lively[Math.floor(0.1 * lively.length)] ?? [0, 0, 0] : [0, 1, 2].map((k) => heart.map((q) => q[k]).sort((x, y) => x - y)[heart.length >> 1]) as V3
-      if (vivid && chroma(eyeTone) < 15) return undefined
+      // Pupila grande (coruja): a íris começa mais longe do meio.
+      const lively = (wide: number) => { const q = tone.filter((q, k) => q && Math.hypot((k % SIDE) - HALF, Math.floor(k / SIDE) - HALF) < wide / STEP).sort((x, y) => chroma(y!) - chroma(x!)) as V3[]; return q[Math.floor(0.1 * q.length)] ?? [0, 0, 0] }
+      const wide = vivid && chroma(lively(0.6)) < 12
+      owl ||= wide
+      const eyeTone = vivid ? lively(wide ? 1 : 0.6) : [0, 1, 2].map((k) => heart.map((q) => q[k]).sort((x, y) => x - y)[heart.length >> 1]) as V3
+      if (vivid && chroma(eyeTone) < (wide ? 15 : 12)) return undefined
       const dark = tone.map((q) => !!q && (vivid
         ? chroma(q) > 0.4 * chroma(eyeTone) && q[1] * eyeTone[1] + q[2] * eyeTone[2] > 0.95 * chroma(q) * chroma(eyeTone)
         : gapOf(q, eyeTone) < 30))
@@ -570,9 +574,18 @@ export function buildMuzzleRig(
       const round = (k: number) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((x) => k + y * SIDE + x))
       const core = dark.map((q, k) => q && round(k).every((i) => dark[i]))
       const start = core.map((q, k) => [q ? Math.hypot((k % SIDE) - HALF, Math.floor(k / SIDE) - HALF) : Infinity, k]).reduce((x, y) => (y[0] < x[0] ? y : x))
-      if (start[0] > 8) return undefined
+      if (start[0] > (owl ? 1 / STEP : 8)) return undefined
       const region = new Set([start[1]])
       for (const k of region) for (const i of [k - 1, k + 1, k - SIDE, k + SIDE]) if (core[i]) region.add(i)
+      // O anel fino em volta da pupila grande se parte: valem os outros pedaços dele, não a pena da mesma cor em volta.
+      const seen = new Set<number>()
+      if (owl) for (const [k, q] of core.entries()) {
+        if (!q || region.has(k) || seen.has(k) || Math.hypot((k % SIDE) - HALF, Math.floor(k / SIDE) - HALF) > start[0] + 3) continue
+        const piece = new Set([k])
+        for (const j of piece) for (const i of [j - 1, j + 1, j - SIDE, j + SIDE]) if (core[i]) piece.add(i)
+        for (const j of piece) seen.add(j)
+        if (piece.size < 2 * region.size) for (const j of piece) region.add(j)
+      }
       // Pupila em fenda: a outra metade da íris está do outro lado de uma faixa escura e estreita, e não é muito maior que esta.
       if (vivid) for (const k of region) for (const s of [-1, 1]) for (let d = 2; d <= 8; d++) {
         const i = k + s * d
@@ -733,9 +746,14 @@ export function buildMuzzleRig(
   if (eyes.every((eye) => eye.score) && eyes.some((eye) => astray(eye))) for (const eye of eyes) eye.paint = undefined
   // Olho só pintado (lobo) ou pupila em fenda que corta a mancha (draconato: a pálpebra fechava dourada e em metade do olho):
   // procura-se a íris pela cor viva. Vale nos dois olhos ou em nenhum.
-  else if (opts.eyes && eyes.some((eye) => !eye.score || eye.paint?.gilt)) {
+  // Um olho lido e o outro não (papagaio) também; e a coruja, de pupila enorme, que a leitura simples não vê.
+  else if (opts.eyes && eyes.some((eye) => !eye.score || !eye.paint || eye.paint.gilt)) {
+    const plain = eyes.map((eye) => eye.paint)
     for (const eye of eyes) eye.paint = paintOf(eye, true)
-    if (eyes.some((eye) => !eye.paint || eye.paint.gilt || astray(eye, 1.1))) for (const eye of eyes) eye.paint = undefined
+    const bad = () => eyes.some((eye) => !eye.paint || eye.paint.gilt || astray(eye, 1.1))
+    if (bad()) eyes.forEach((eye, i) => { eye.paint = plain[i] })
+    // A leitura simples de um olho só continua valendo, se ela é do tamanho do globo (1,02 no certo; 1,49 no papagaio, que pegava a cara).
+    if (eyes.some((eye) => !eye.score || eye.paint?.gilt || (eye.paint && eye.paint.R / 1.5 > 1.25 * eye.R)) && bad()) for (const eye of eyes) eye.paint = undefined
   }
   // Sobrancelha: a pele acima do olho sobe ou desce (deformação, complemento das pálpebras).
   const brow = (eye: Eye, amount: number, where: -1 | 0 | 1): Delta => (x, y, z) => {
