@@ -2,6 +2,26 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.70 — 2026-12-27 (pálpebra com o couro do bicho; dentes e sorriso de focinho; tartaruga e lagarto num clique)
+
+- Pálpebra dos bichos (`muzzle-rig.ts`, `lidHide`, `PELT_BAND`): a pálpebra fechada leva a escama ou o pelo lido em volta do
+  olho, numa textura pequena, em vez de cor lisa (draconatos, lobisomem, lagarto).
+- A textura atravessa o Worker (`rig-offthread.ts`, `openMats`): o `MaterialLoader` sozinho a deixava de fora, e a pálpebra
+  chegaria lisa ao Studio e ao OBS. Teste novo em `tests/rosto.ts`.
+- Dentes chatos só na frente do focinho (minotauro); bico em gancho abre 1,5 vez (aarakocra).
+- Focinho que já vem de boca aberta no modelo (lobisomem, águia): `mouthUpperUp` abre um pouco a mandíbula, e o sorriso
+  mostra os dentes.
+- Fundo da boca e raiz da língua na sombra (`gloom`): some o risco vermelho no canto da boca do minotauro, de lado.
+- Olho de desenho com a íris quase do tamanho do olho (`face-rig.ts`, `filled`, `room`): o olhar de lado anda menos, e a
+  faixa clara por cima da íris quase some.
+- Tartaruga monta como focinho (`face-landmark-detect.ts`, `crease`, `blunted`; `snouted` a 0,6). Lagarto e draconato
+  vermelho num clique (`creature-face.ts`, `startsOf`, `better`: até três começos, outro começo só com semelhança 0,40).
+- Nariz em dobro na geração (`worker-3dgen/backends.py`, `_fluxo_foto(…, longe)`): só vale para modelos gerados depois.
+- Medido no PC do dono, 392 fotos dos 56 personagens com rosto: a leitura nova não muda nenhum já montado; as pálpebras
+  e dentes mudam 14, só nas fotos esperadas; sorriso e sombra mudam 8 bichos, só de boca aberta ou sorrindo.
+- Limites: olho esquerdo do lagarto arqueiro quase não aparece (modelo nasceu virado); onças montam errado e a vaca não
+  é reconhecida; nada visto com câmera.
+
 ## 0.7.69 — 2026-12-27 (aves: pálpebras da coruja, do tucano e do papagaio; bico comprido abre inteiro)
 
 - Pálpebras de ave (`muzzle-rig.ts`): a coruja, de pupila enorme, fecha o olho inteiro, sem o filete dourado; o tucano
