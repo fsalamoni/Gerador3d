@@ -11,7 +11,7 @@ import { buttonEye, goggleEye, ownIrises, paintedEye, paleSkin } from '../src/li
 import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
 import { computeFaceFrame, restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
-import { crooked, facing, missesMouth, sameFace, samePlace, sunk, tooLow } from '../src/lib/face-landmark-detect'
+import { crooked, facing, missesMouth, onBrows, sameFace, samePlace, sunk, tooLow } from '../src/lib/face-landmark-detect'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
 import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, paintedFace, seamMouth, underMoustache } from '../src/lib/painted-face'
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
@@ -96,6 +96,9 @@ const back = (_: number, y: number) => (y > 345 ? -80 : 0)
 const small = paintedFace(thin(true), S, back)?.mouth
 ok('risquinho no rosto vale mais que a sombra do pescoço', !!small && near(small.lower[1], 320, 5) && near(small.left[0], 242, 5) && near(small.right[0], 270, 5), small)
 ok('só a sombra do pescoço não é boca', paintedFace(thin(false), S, back)?.mouth === null)
+// A sombra embaixo do queixo está no próprio rosto, mas onde a pele já dobra para dentro.
+const chin = paintedFace((x, y) => (Math.abs(x - 256) < 42 && y > 346 && y < 366 ? [170, 90, 70] : thin(true)(x, Math.min(y, 340))), S, (_, y) => Math.min(0, 340 - y))?.mouth
+ok('risquinho no rosto vale mais que a sombra do queixo', !!chin && near(chin.lower[1], 320, 5) && near(chin.left[0], 242, 5), chin)
 // Bocarra que vai além da janela de busca, com um medalhão no peito: sobrava só o medalhão, e a fala mexia o peito.
 const grin = paintedFace((x, y) => { const c = drawing(false)(x, y); return !c ? c : Math.abs(x - 256) < 112 && Math.abs(y - 318) < 9 ? [120, 40, 40] : Math.abs(x - 256) < 14 && Math.abs(y - 378) < 8 ? [120, 110, 105] : c }, S)?.mouth
 ok('boca larga vale mais que o medalhão no peito', !!grin && near(grin.lower[1], 328, 6) && near(grin.left[0], 144, 8), grin)
@@ -318,6 +321,8 @@ if (gap) {
   }
   ok('duas leituras do mesmo rosto; boca no peito é outro', sameFace(turned(40), turned(35)) && !sameFace(turned(40), turned(40, -0.5)) && !sameFace(turned(40), turned(0)))
   ok('a cara do bicho no mesmo lugar, mesmo de outro jeito; na orelha, não', samePlace(turned(40), turned(10)) && !samePlace(turned(40), turned(-60)))
+  const looks = (y: number) => ({ eyeLeft: [-0.2, y, 0], eyeRight: [0.2, y, 0] }) as unknown as FaceLandmarks
+  ok('olho pintado bem acima do que a rede vê é sobrancelha', onBrows(looks(0.21), looks(0.06), new THREE.Matrix4()) && !onBrows(looks(0.09), looks(0.06), new THREE.Matrix4()) && !onBrows(looks(-0.1), looks(0.06), new THREE.Matrix4()))
   // Gato preto: olho amarelo de pupila escura, e a boca é uma sombra fraca no degrau do beiço sobre o queixo; embaixo, o lenço.
   const cat = (x: number, y: number): Rgb | null => {
     if (Math.abs(x - 256) > 150 || y < 60) return null
@@ -353,6 +358,11 @@ if (gap) {
   // Lagarto: a boca é um traço pintado no focinho liso, que logo abaixo cai para o pescoço.
   const [muzzle, lip] = [(_: number, y: number) => (y > 320 ? -70 : 20), (_: number, y: number): Rgb => (Math.abs(y - 262) < 3 ? [60, 50, 40] : [180, 170, 120])]
   const eyes: [[number, number], [number, number]] = [[206, 200], [306, 200]]
+  // Kobold: a boca pintada logo abaixo dos olhos e a dobra do papo mais embaixo, mais escura e com degrau.
+  const newt = (_x: number, y: number): Rgb => (Math.abs(y - 230) < 2 ? [90, 50, 40] : Math.abs(y - 290) < 3 ? [20, 12, 10] : [190, 110, 80])
+  const throat = (_: number, y: number) => (y > 290 ? 20 : 40)
+  const mid = (q: ReturnType<typeof seamMouth>) => (q ? (q.upper[1] + q.lower[1]) / 2 : NaN)
+  ok('focinho curto: perto do ponto da rede vale a boca, não o papo', near(mid(seamMouth(newt, throat, [[206, 200], [306, 200]])), 290, 6) && near(mid(seamMouth(newt, throat, [[206, 200], [306, 200]], true, [256, 232])), 230, 5))
   const drawn = seamMouth(lip, muzzle, eyes, true)
   ok('boca só pintada no focinho do lagarto', !!drawn && near((drawn.upper[1] + drawn.lower[1]) / 2, 262, 5) && seamMouth(lip, muzzle, eyes) === null, drawn)
   const lipsAt = (y: number) => ({ left: [220, y], right: [290, y], upper: [256, y - 3], lower: [256, y + 3] }) as NonNullable<typeof drawn>
@@ -928,10 +938,9 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
 }
 
 // ── Réptil: o anel escuro em volta do olho não é olho, e a pálpebra não cobre meia cara ──
-{
-  const [c, r] = [[0.42, 0.34, 0.2], 0.13]
+// O segundo é o de olho grande e junto: o globo estimado cresce, e só a distância entre os olhos ainda pega o anel.
+for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.34, 0.2], 0.13, 0.3, 0.09], ['anel escuro em volta de olho grande', [0.32, 0.4, 0.2], 0.2, 0.31, 0.1]] as const) {
   const head = new THREE.SphereGeometry(1, 240, 180).scale(0.6, 0.5, 1.5)
-  const ring = 0.3
   const tint = (g: THREE.BufferGeometry, dark: (x: number, y: number, z: number) => boolean) => {
     const q = g.getAttribute('position')
     g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => (dark(q.getX(i), q.getY(i), q.getZ(i)) ? [0.01, 0.01, 0.02] : [0.3, 0.35, 0.1])).flat(), 3))
@@ -939,12 +948,31 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   }
   const ball = (s: number) => tint(new THREE.SphereGeometry(r, 40, 30).translate(c[0] * s, c[1], c[2]), () => true)
   const geo = mergeGeometries([tint(head, (x, y, z) => Math.hypot(Math.abs(x) - c[0], y - c[1], z - c[2]) < ring), ball(-1), ball(1)])!
-  const m = { eyeLeft: [-0.51, 0.43, 0.2], eyeRight: [0.51, 0.43, 0.2], mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
+  const m = { eyeLeft: [-c[0] - e, c[1] + e, c[2]], eyeRight: [c[0] + e, c[1] + e, c[2]], mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
   const { lids } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ vertexColors: true }), 'm', 'l')
   const q = lids!.geometry.getAttribute('position')
   let far = 0
   for (let i = 0; i < q.count; i++) far = Math.max(far, Math.hypot(Math.abs(q.getX(i)) - c[0], q.getY(i) - c[1], q.getZ(i) - c[2]))
-  ok('focinho: anel escuro em volta do olho não vira pálpebra', far < 1.7 * r, far / r)
+  ok(`focinho: ${what} não vira pálpebra`, far < 1.7 * r, far / r)
+}
+
+// ── Kobold: a pupila em fenda corta a mancha amarela, e a pálpebra tem de cobrir o olho inteiro ──
+{
+  const [c, r, e] = [[0.42, 0.34, 0.2], 0.13, 0.09]
+  const tint = (g: THREE.BufferGeometry, tone: (z: number) => V3) => {
+    const q = g.getAttribute('position')
+    return g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => tone(q.getZ(i))).flat(), 3))
+  }
+  const ball = (s: number) => tint(new THREE.SphereGeometry(r, 80, 60).translate(c[0] * s, c[1], c[2]), (z) => (z > c[2] + 0.02 ? [0.01, 0.01, 0.02] : [0.7, 0.6, 0.02]))
+  const geo = mergeGeometries([tint(new THREE.SphereGeometry(1, 240, 180).scale(0.6, 0.5, 1.5), () => [0.3, 0.12, 0.05]), ball(-1), ball(1)])!
+  const m = { eyeLeft: [-c[0] - e, c[1] + e, c[2]], eyeRight: [c[0] + e, c[1] + e, c[2]], mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
+  const { lids } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ vertexColors: true }), 'm', 'l')
+  const [at, d] = [lids!.geometry.getAttribute('position'), lids!.geometry.morphAttributes.position[lids!.morphTargetDictionary!.eyeBlinkRight]]
+  // O lado da frente do olho, depois da pupila.
+  const front = c.map((q, k) => q + r * [0.5, 0.5, 0.7][k])
+  let close = Infinity
+  for (let i = 0; i < at.count; i++) close = Math.min(close, Math.hypot(...front.map((q, k) => at.getComponent(i, k) + d.getComponent(i, k) - q)))
+  ok('focinho: pupila em fenda, e a pálpebra ainda cobre o olho inteiro', close < 0.25 * r, close / r)
 }
 
 // ── Boca larga (macaco): cantos na lateral de um focinho, com vinco e queixo que recua ──

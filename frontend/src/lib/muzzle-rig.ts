@@ -553,8 +553,9 @@ export function buildMuzzleRig(
     }
     if (!view) return undefined
     // O anel escuro em volta do olho do réptil entra na pintura, e a pálpebra cobria meia cara. Raio da pintura pelo do
-    // globo: 0,85 a 1,10 nos olhos certos; 2,14 no erro.
-    if (eye.R / 1.5 > 1.6 * ball.R) return undefined
+    // globo: 0,85 a 1,10 nos olhos certos; 2,14 no erro. E pela distância entre os olhos, que não depende do globo
+    // estimado: 0,15 a 0,20 nos certos; de 0,41 para cima nos erros.
+    if (eye.R / 1.5 > Math.min(1.6 * ball.R, 0.38 * eyeSpan)) return undefined
     const { whole, far, tone, hue, dirs, round } = view
     const cols = [...whole].map((k) => k % SIDE)
     const rows = [...whole].map((k) => Math.floor(k / SIDE))
@@ -620,6 +621,10 @@ export function buildMuzzleRig(
   }
   for (const eye of [eyeL, eyeR]) if (eye) eyes.push(eye)
   if (opts.eyes) for (const eye of eyes) eye.paint = paintOf(eye)
+  // Pupila em fenda corta a mancha, e a pálpebra cobria só a metade de fora (kobold). Do ponto do olho ao meio da mancha, em
+  // raios dela: até 0,59 nos olhos certos; em todo par errado, um deles a 0,83 ou mais. Errou um, a casca redonda serve aos dois.
+  const astray = ({ paint: q, name }: Eye) => !!q && Math.hypot(...toFace(...eyePoints[name === 'Left' ? 0 : 1]).map((x, k) => x - q.c[k] - q.R * q.n[k])) > (0.7 * q.R) / 1.5
+  if (eyes.some(astray)) for (const eye of eyes) eye.paint = undefined
   // Sobrancelha: a pele acima do olho sobe ou desce (deformação, complemento das pálpebras).
   const brow = (eye: Eye, amount: number, where: -1 | 0 | 1): Delta => (x, y, z) => {
     const d: V3 = [x - eye.c[0], y - eye.c[1], z - eye.c[2]]
