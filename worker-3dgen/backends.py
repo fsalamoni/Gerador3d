@@ -1289,6 +1289,7 @@ def _projetar_uma(render, textura, foto, minimo, coberto=None, lado_foto=None):
     if (peso > .5).sum() > 500:
         if coberto is None:
             base = _igualar_cor(base, nova, peso, p, pos.device)
+            nova = _sombra_da_beira(base, nova, peso, p)
         tex[tem] = base
         peso = peso * (1 - _amostrar(_foto_de_outra_peca(tex, uv, cor, fluxo, prof, malha), u0, v0)[:, 0])
         onde = np.zeros((lado, lado), "float32")
@@ -1307,6 +1308,35 @@ def _projetar_uma(render, textura, foto, minimo, coberto=None, lado_foto=None):
     tex = tex[i, j].clip(0, 1)
     render.texture_size = (lado, lado)  # o set_texture do Hunyuan reduz para este tamanho
     return torch.tensor(tex).float().to(textura.device), f"foto projetada (IoU {iou:.2f}, textura {lado})", coberto
+
+
+def _sombra_da_beira(base, nova, peso, p, m=512, raio=26, teto=16):
+    """A foto termina perto do contorno, onde costuma haver sombra: cortada ali, ela virava mancha (a testa
+    do anão). Perto dessa beira a claridade geral vai à da pintura; o detalhe e o miolo ficam os da foto."""
+    import cv2
+    import numpy as np
+
+    def lab(x):
+        return cv2.cvtColor(x.reshape(-1, 1, 3).clip(0, 1).astype("float32"), cv2.COLOR_RGB2LAB)[:, 0]
+
+    sim = np.flatnonzero(peso > .02)
+    if len(sim) < 500:
+        return nova
+    u, v = (.5 - p[sim, 0] / 1.2) * (m - 1), (.5 + p[sim, 2] / 1.2) * (m - 1)
+    cor = lab(nova[sim])
+    onde = v.round().astype(int).clip(0, m - 1) * m + u.round().astype(int).clip(0, m - 1)
+    quantos = np.maximum(np.bincount(onde, minlength=m * m), 1)
+    w, dif = ((np.bincount(onde, x, m * m) / quantos).reshape(m, m).astype("float32")
+              for x in (peso[sim], cor[:, 0] - lab(base[sim])[:, 0]))
+    geral = cv2.GaussianBlur(dif * w, (0, 0), 9) / np.maximum(cv2.GaussianBlur(w, (0, 0), 9), 1e-3)
+    # Risco fino sem foto no meio do rosto (lado do nariz, pálpebra) não é beira.
+    dentro = cv2.morphologyEx((w > .5).astype("uint8"), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15)))
+    t = (cv2.distanceTransform(dentro, cv2.DIST_L2, 5) / raio).clip(0, 1)
+    cor[:, 0] -= _amostrar(geral.clip(-teto, teto) * (1 - t * t * (3 - 2 * t)), u, v)[:, 0]
+    cor[:, 0] = cor[:, 0].clip(0, 100)
+    nova = nova.copy()
+    nova[sim] = cv2.cvtColor(cor.reshape(-1, 1, 3), cv2.COLOR_LAB2RGB)[:, 0].clip(0, 1)
+    return nova
 
 
 def _mesma_luz(nova, base, ambas):
