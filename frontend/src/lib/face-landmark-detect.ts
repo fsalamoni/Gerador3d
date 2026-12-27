@@ -5,6 +5,7 @@
  * Devolve null se o detector não carregar (sem internet) ou não reconhecer um rosto
  * (criaturas muito estilizadas); quem chama cai na estimativa por proporção.
  */
+import { muzzleFrame } from './muzzle-rig'
 import * as THREE from 'three'
 import { createImageLandmarker } from './face-tracking'
 import { IS_LOCAL } from './runtime'
@@ -49,8 +50,8 @@ export async function detectFaceLandmarks(
   mesh: THREE.Mesh, source: THREE.BufferGeometry,
   /** Da malha para um espaço em que o personagem olha para +Z, de pé (se o arquivo estiver direito). */
   given = new THREE.Matrix4(),
-  /** Saída: o que o detector viu além dos pontos. `iris` é a cor da íris na textura (#rrggbb). */
-  seen: { iris?: string; sclera?: string } = {},
+  /** Saída: o que o detector viu além dos pontos. `iris` é a cor da íris na textura (#rrggbb); `beak`, que a cabeça é de ave. */
+  seen: { iris?: string; sclera?: string; beak?: boolean } = {},
   /** Tentar também as outras posições (arquivo deitado ou virado). */
   rotations = true,
 ): Promise<FaceLandmarks | null> {
@@ -341,15 +342,19 @@ export async function detectFaceLandmarks(
     const cartoon = paint && !tooLow(paint) ? paint : null
     if (first && !lost && firm && !(cartoon && ((wavers && sure) || missesMouth(first, cartoon)))) return first
     // Criatura: só o motor do app reconhece (réptil, felino, ave…). Demora, então só roda se alguém perguntar.
-    const guess: { likeness?: number; yaw?: number; face?: FaceLandmarks } = {}
+    const guess: { likeness?: number; yaw?: number; face?: FaceLandmarks; beak?: boolean } = {}
     let enough = Infinity
     let asked: Promise<FaceLandmarks | null> | null = null
-    const animal = () => (asked ??= IS_LOCAL ? import('./creature-face').then((m) => { enough = m.LEAST; return m.creatureFace(source, mesh.material, given, guess) }).catch((e) => {
+    const animal = () => (asked ??= IS_LOCAL ? import('./creature-face').then((m) => { enough = m.LEAST; return m.creatureFace(source, mesh.material, given, guess) }).then((face) => { if (guess.beak) seen.beak = true; return face }).catch((e) => {
       console.warn('Reconhecimento de criatura indisponível.', e)
       return null
     }) : Promise.resolve(null))
     if (cartoon && (!first || lost || (wavers && sure) || missesMouth(first, cartoon))) {
-      await animal()
+      const creature = await animal()
+      // Ave: a pintura só vale se viu o bico inteiro (águia de bico aberto); lida como cara chata ou com um canto mais alto
+      // que o outro, a coruja ganhava olho de gente e o papagaio não abria o bico.
+      const level = Math.abs(cartoon.mouthLeft[1] - cartoon.mouthRight[1]) < 0.15 * Math.hypot(...[0, 1, 2].map((k) => cartoon.mouthLeft[k] - cartoon.mouthRight[k]))
+      if (creature && guess.beak && !(level && muzzleFrame(cartoon))) return creature
       if (!guess.face || !(guess.likeness! >= enough) || !onBrows(cartoon, guess.face, given)) return cartoon
       return drawn(true, given, [guess.face.eyeLeft as V3, guess.face.eyeRight as V3]) ?? cartoon
     }

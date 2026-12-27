@@ -321,7 +321,10 @@ export default function FaceRigPanel({
       scleraSeen.current = g.sclera
       const iris = irisChosen() || !g.iris ? {} : { irisColor: g.iris, irisSeen: true }
       if (iris.irisColor) setIrisColor(iris.irisColor)
-      await applyAndSave({ landmarks: g.landmarks, gain, mouth: true, eyes: true, hair, presetId, ...iris, scleraColor: g.sclera })
+      // Ave reconhecida nasce com bico; quem já escolheu outro tipo fica com o seu.
+      const pid = g.beak && presetId === 'human' ? 'bird' : presetId
+      if (pid !== presetId) setPresetId(pid)
+      await applyAndSave({ landmarks: g.landmarks, gain, mouth: true, eyes: true, hair, presetId: pid, ...iris, scleraColor: g.sclera })
       setInterior(true)
       setEyes(true)
       setBuilt(true)

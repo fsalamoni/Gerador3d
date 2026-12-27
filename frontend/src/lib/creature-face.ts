@@ -134,6 +134,25 @@ class Stage {
   }
 }
 
+/** O bico de uma ave de cara chata (coruja): a crista estreita que desce do meio dos olhos. `deep(x, y)` é a frente da pele a `x` do
+ *  meio e `y` acima dos olhos, tudo em distâncias entre os olhos. Devolve a ponta, [x, y, z]. */
+export function beakTip(deep: (x: number, y: number) => number | null): V3 | null {
+  const rows: { tip: V3; rise: number }[] = []
+  for (let y = -0.05; y > -1; y -= 0.05) {
+    let row = { tip: [0, y, 0] as V3, rise: 0 }
+    for (let x = -0.15; x < 0.16; x += 0.05) {
+      const [z, a, b] = [deep(x, y), deep(x - 0.2, y), deep(x + 0.2, y)]
+      if (z !== null && a !== null && b !== null && z - (a + b) / 2 > row.rise) row = { tip: [x, y, z], rise: z - (a + b) / 2 }
+    }
+    rows.push(row)
+  }
+  const top = rows.reduce((p, q) => (q.rise > p.rise ? q : p))
+  if (top.rise < 0.12) return null
+  let k = rows.indexOf(top)
+  while (rows[k + 1]?.rise > 0.75 * top.rise) k++
+  return rows[k].tip
+}
+
 /** Quadro da cabeça a partir dos pontos: o mesmo enquadramento nas referências e no modelo novo. */
 function headFrame(at: Record<Name, THREE.Vector3>): Frame {
   const eyes = at.eyeLeft.clone().add(at.eyeRight).multiplyScalar(0.5)
@@ -167,7 +186,7 @@ async function references() {
   return out
 }
 
-async function peaks(images: string[]): Promise<Peaks[] | null> {
+async function peaks(images: string[]): Promise<(Peaks & { bird: number })[] | null> {
   const ask = (refs: unknown[]) => fetch('/api/local/face-points', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ images, key: KEY, refs }) })
   let r = await ask([])
   if (r.status === 409) r = await ask(await references())
@@ -176,8 +195,10 @@ async function peaks(images: string[]): Promise<Peaks[] | null> {
 
 /** Semelhança média abaixo disto não é rosto de bicho. Medido: objetos (barco, baú, casa, caminhão) até 0,35; bichos de 0,38 para cima. */
 export const LEAST = 0.37
+/** Média das cinco vistas acima disto é cabeça de ave. Medido na biblioteca do dono: as duas aves, 0,79 e 0,83; o resto, até 0,38. */
+const BIRD = 0.6
 
-export async function creatureFace(source: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], given: THREE.Matrix4, seen: { likeness?: number; yaw?: number; accord?: number; face?: FaceLandmarks } = {}): Promise<FaceLandmarks | null> {
+export async function creatureFace(source: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], given: THREE.Matrix4, seen: { likeness?: number; yaw?: number; accord?: number; face?: FaceLandmarks; beak?: boolean } = {}): Promise<FaceLandmarks | null> {
   const stage = new Stage()
   try {
     stage.show(source, material, given)
@@ -210,6 +231,7 @@ export async function creatureFace(source: THREE.BufferGeometry, material: THREE
       const frame = headFrame(at as Record<Name, THREE.Vector3>)
       const near = await peaks(TURNS.map((w) => stage.photo(yaw + w, frame)))
       if (!near) return null
+      seen.beak = near.reduce((sum, v) => sum + v.bird, 0) / near.length > BIRD
       const heard = new Map<Name, { p: THREE.Vector3; s: number }[]>(NAMES.map((n) => [n, []]))
       TURNS.forEach((w, i) => {
         for (const n of seenAt(w)) {
@@ -301,14 +323,30 @@ export async function creatureFace(source: THREE.BufferGeometry, material: THREE
     }
     if (!likeness) return null
     Object.assign(at!, { eyeLeft: hearts[0], eyeRight: hearts[1] })
-    const face = Object.fromEntries(NAMES.map((n) => [n, stage.toMesh(at![n]!)])) as unknown as FaceLandmarks
+    const read = () => Object.fromEntries(NAMES.map((n) => [n, stage.toMesh(at![n]!)])) as unknown as FaceLandmarks
+    let face = read()
+    // Ave de cara chata: os cantos lidos caem na pena. Só no fim, porque nas voltas isso desviava a águia.
+    if (seen.beak && !muzzleFrame(face)) {
+      const mid = hearts[0].clone().add(hearts[1]).multiplyScalar(0.5)
+      const across = hearts[1].clone().sub(hearts[0]).setY(0)
+      const eye = across.length()
+      const ahead = new THREE.Vector3(-across.z, 0, across.x).divideScalar(eye)
+      const spot = (x: number, y: number, z = 0) => mid.clone().addScaledVector(across, x).addScaledVector(ahead, z * eye).setY(mid.y + y * eye)
+      const end = beakTip((x, y) => { const p = stage.onto(yaw, spot(x, y)); return p && p.sub(mid).dot(ahead) / eye })
+      if (end) {
+        const [x, y, z] = end
+        Object.assign(at!, { mouthLeft: spot(x - 0.16, y, z - 0.2), mouthRight: spot(x + 0.16, y, z - 0.2), upperLip: spot(x, y + 0.03, z), lowerLip: spot(x, y - 0.05, z - 0.06) })
+        face = read()
+      }
+    }
     Object.assign(seen, { likeness, yaw, accord, face })
     // Só focinho: com cara chata ou bocarra aberta os pontos iriam para o rig de gente, que rasga a cabeça
     // (visto num dragão de corpo inteiro). Aí é melhor pedir os cliques, como antes.
-    // Com a bocarra aberta os dois lábios caem no beiço de cima, e a fala esticaria uma cortina de pele.
+    // Com a bocarra aberta os dois lábios caem no beiço de cima, e a fala esticaria uma cortina de pele. Embaixo de um bico curvo
+    // há sempre um vão, e não é boca (visto num papagaio).
     const tip = at!.upperLip!.clone().add(at!.lowerLip!).multiplyScalar(0.5)
     const eyes = at!.eyeLeft!.clone().add(at!.eyeRight!).multiplyScalar(0.5)
-    return likeness < LEAST || !muzzleFrame(face) || stage.gaping(yaw, tip, eyes) ? null : face
+    return likeness < LEAST || !muzzleFrame(face) || (!seen.beak && stage.gaping(yaw, tip, eyes)) ? null : face
   } finally {
     stage.close()
   }
