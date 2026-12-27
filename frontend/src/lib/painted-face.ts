@@ -123,7 +123,8 @@ export function openBeak(depth: (x: number, y: number) => number, eyes: PaintedF
     return best
   }
   const [top, step] = drop(tip[0], tip[1] - 2, tip[1] + 0.3 * N)
-  if (step < 0.08 * N) return null
+  // O bico cai de uma vez (0,39 da distância entre os olhos); o narigão de um desenho, sobre o bigode, desce 0,14.
+  if (step < 0.25 * N) return null
   // A mandíbula: depois do fundo do vão a superfície volta a avançar.
   let [low, floor, rise] = [0, Infinity, 0]
   for (let v = top + 2; v < top + 0.5 * N; v++) {
@@ -368,7 +369,10 @@ export function eyeRim(view: View, c: P2, apart: number): P2[] | null {
   // Só a cor, sem o claro-escuro: sombra e brilho do pelo não contam.
   const gap = tone.map((q) => (q ? Math.hypot(q[1] - fur[0], q[2] - fur[1]) : 0))
   const high = at(gap.filter((_, k) => far(k) < 0.12), 0.8)
-  if (high < Math.max(14, 2 * at(gap.filter((_, k) => tone[k] && far(k) > 0.24 && far(k) < 0.33), 0.75))) return null
+  const vivid = high >= Math.max(14, 2 * at(gap.filter((_, k) => tone[k] && far(k) > 0.24 && far(k) < 0.33), 0.75))
+  // Olho claro no pelo malhado (onça): a cor não separa, mas o traço preto em volta dele sim.
+  const shine = at(tone.filter((q, k): q is Rgb => !!q && far(k) < 0.12).map((q) => q[0]), 0.8)
+  if (!vivid && !(shine > 40)) return null
   /** Engorda (ou, com `on` falso, emagrece) a mancha em `r` células. */
   const grow = (m: boolean[], r: number, on: boolean) => m.map((x, k) => {
     if (x === on) return x
@@ -376,20 +380,38 @@ export function eyeRim(view: View, c: P2, apart: number): P2[] | null {
     for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) if (u * u + v * v <= r * r && i + u >= 0 && i + u < N && j + v >= 0 && j + v < N && m[k + v * N + u] === on) return on
     return x
   })
+  /** A maior mancha com alguma célula a menos de `reach` do centro. */
+  const blob = (mark: boolean[], reach: number, ok = (_: number[]) => true) => {
+    let top: number[] = []
+    for (let s = 0; s < N * N; s++) {
+      if (!mark[s]) continue
+      mark[s] = false
+      const list = [s]
+      for (let q = 0; q < list.length; q++) {
+        const [i, j] = [list[q] % N, Math.floor(list[q] / N)]
+        for (const [k, inside] of [[list[q] - 1, i > 0], [list[q] + 1, i < N - 1], [list[q] - N, j > 0], [list[q] + N, j < N - 1]] as const) if (inside && mark[k]) { mark[k] = false; list.push(k) }
+      }
+      if (list.length > top.length && list.some((k) => far(k) < reach) && ok(list)) top = list
+    }
+    return top
+  }
+  const edge = (k: number) => k % N === 0 || k % N === N - 1 || k < N || k >= N * (N - 1)
   // Fecha a pupila e o brilho; solta fio de pelo encostado.
   let mark = gap.map((g) => g > 0.45 * high)
-  for (const [r, on] of [[3, true], [3, false], [2, false], [2, true]] as const) mark = grow(mark, r, on)
-  let eye: number[] = []
-  for (let s = 0; s < N * N; s++) {
-    if (!mark[s]) continue
-    mark[s] = false
-    const list = [s]
-    for (let q = 0; q < list.length; q++) {
-      const [i, j] = [list[q] % N, Math.floor(list[q] / N)]
-      for (const [k, inside] of [[list[q] - 1, i > 0], [list[q] + 1, i < N - 1], [list[q] - N, j > 0], [list[q] + N, j < N - 1]] as const) if (inside && mark[k]) { mark[k] = false; list.push(k) }
+  if (vivid) for (const [r, on] of [[3, true], [3, false]] as const) mark = grow(mark, r, on)
+  else {
+    // A parte clara que o traço preto cerca, mais o que ela cerca: a pupila.
+    const light = new Set(blob(tone.map((q) => !!q && q[0] > 0.45 * shine), 0.12, (l) => !l.some(edge)))
+    if (!light.size) return null
+    mark = tone.map((_, k) => light.has(k))
+    for (;;) {
+      const hole = blob(mark.map((m, k) => !m && !light.has(k)), 1, (l) => !l.some(edge))
+      if (!hole.length) break
+      for (const k of hole) { mark[k] = true; light.add(k) }
     }
-    if (list.length > eye.length && list.some((k) => far(k) < 0.05)) eye = list
   }
+  for (const [r, on] of [[2, false], [2, true]] as const) mark = grow(mark, r, on)
+  const eye = blob(mark, 0.05)
   const [xs, ys] = [eye.map((k) => k % N), eye.map((k) => Math.floor(k / N))]
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
   // Encostou na beira da janela: emendou no pelo claro em volta do olho.

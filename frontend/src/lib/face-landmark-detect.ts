@@ -208,8 +208,8 @@ export async function detectFaceLandmarks(
       const lips = [left, right, upper, lower].map(on)
       if (!a || !b || lips.some((p) => !p)) return null
       sure = !!animal && animal.alike > SURE
-      if (toon?.muzzle) {
-        const placed = toon.eyes
+      if (animal || toon?.muzzle) {
+        const placed = face.eyes
         // De perto o contorno do olho aparece: com ele o rig guarda a íris pintada em vez de pôr um olho de gente.
         const apart = Math.hypot(placed[1][0] - placed[0][0], placed[1][1] - placed[0][1])
         const zoom = SIZE / (1.8 * apart)
