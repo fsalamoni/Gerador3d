@@ -817,10 +817,6 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
     if (q.getZ(v) > 0.7 && q.getY(v) < -0.45 && Math.abs(q.getX(v)) < 0.3) chest = Math.max(chest, go)
   }
   ok('focinho sobre o peito: o queixo desce e o peito fica', chin > 0.3 && chest < 0.25 * chin, { chin, chest })
-  // Dente de herbívoro: o mesmo dente com um tampo (6 vértices a mais em cada um dos 60), sem número quebrado.
-  const teeth = (kind: 'normal' | 'flat') => buildMuzzleRig(geo, muzzleFrame(lm)!, { gain: 1, mouth: true, eyes: false, look: { teeth: { kind } } }, [lm.eyeLeft as V3, lm.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l').mouth!.geometry.getAttribute('position')
-  const [sharp, blunt] = [teeth('normal'), teeth('flat')]
-  ok('focinho: dente de herbívoro tem tampo', blunt.count === sharp.count + 360 && [...blunt.array].every(Number.isFinite), [sharp.count, blunt.count])
 }
 
 // ── Focinho com olhos: sem buraco no fundo da garganta, e a marca na borda do olho ainda acha o globo ──
@@ -977,6 +973,39 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
   let close = Infinity
   for (let i = 0; i < at.count; i++) close = Math.min(close, Math.hypot(...front.map((q, k) => at.getComponent(i, k) + d.getComponent(i, k) - q)))
   ok('focinho: pupila em fenda, e a pálpebra ainda cobre o olho inteiro', close < 0.25 * r, close / r)
+}
+
+// ── Minotauro: sem globo esculpido, a esfera assentava na bochecha e a pálpebra saía três vezes maior que o olho ──
+{
+  const geo = new THREE.SphereGeometry(1, 240, 180).scale(0.6, 0.5, 1.5)
+  const side = (s: number): V3 => [0.48 * s, 0.25, 0.5]
+  const m = { eyeLeft: side(-1), eyeRight: side(1), mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
+  const { lids } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
+  const wide = (name: string) => {
+    const [at, d] = [lids!.geometry.getAttribute('position'), lids!.geometry.morphAttributes.position[lids!.morphTargetDictionary![name]]]
+    let far = 0
+    for (let i = 0; i < at.count; i++) if (d.getX(i) || d.getY(i) || d.getZ(i)) far = Math.max(far, Math.hypot(...side(name.endsWith('Left') ? -1 : 1).map((q, k) => at.getComponent(i, k) + d.getComponent(i, k) - q)))
+    return far
+  }
+  const far = lids ? [wide('eyeBlinkLeft'), wide('eyeBlinkRight')] : []
+  ok('focinho: olho que é só uma fenda ganha pálpebra do tamanho de um olho, nos dois lados', far.length === 2 && far.every((q) => q > 0.05 && q < 0.25), far)
+}
+
+// ── Minotauro: o focinho afina logo abaixo da boca, e o dente de cima furava o beiço de boca fechada ──
+{
+  const geo = new THREE.SphereGeometry(1, 240, 180).scale(0.6, 0.5, 1.5)
+  const q = geo.getAttribute('position')
+  const slim = (y: number) => 1 - 0.3 * Math.min(1, Math.max(0, -y / 0.06))
+  for (let i = 0; i < q.count; i++) q.setXYZ(i, q.getX(i) * slim(q.getY(i)), q.getY(i), q.getZ(i) * slim(q.getY(i)))
+  const m = { eyeLeft: [-0.48, 0.25, 0.5], eyeRight: [0.48, 0.25, 0.5], mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
+  const teeth = (kind?: 'flat') => {
+    const { mouth } = buildMuzzleRig(geo.clone(), muzzleFrame(m)!, { gain: 1, mouth: true, eyes: false, look: kind && { teeth: { kind } } }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
+    const [at, tone] = [mouth!.geometry.getAttribute('position'), mouth!.geometry.getAttribute('color')]
+    return Array.from({ length: at.count }, (_, i) => i).filter((i) => tone.getZ(i) > 0.5).map((i) => [at.getX(i), at.getY(i), at.getZ(i)])
+  }
+  const out = (list: number[][]) => list.filter(([x, y, z]) => Math.hypot(x / 0.6, y / 0.5, z / 1.5) > 1.01 * Math.hypot(slim(y) * Math.sqrt(1 - (y / 0.5) ** 2), y / 0.5)).length
+  const [cones, flats] = [teeth(), teeth('flat')]
+  ok('focinho: de boca fechada, dente nenhum fura o beiço', cones.length > 100 && flats.length > 100 && out(cones) === 0 && out(flats) === 0, [cones.length, out(cones), flats.length, out(flats)])
 }
 
 // ── Boca larga (macaco): cantos na lateral de um focinho, com vinco e queixo que recua ──
