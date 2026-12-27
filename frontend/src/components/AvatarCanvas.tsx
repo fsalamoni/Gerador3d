@@ -724,7 +724,8 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       if (vrm) {
         // applyFaceToVrm owns BOTH expressions AND head/neck pose (single owner —
         // don't rotate the head bones here too, or the two fight and jitter).
-        if (frame) applyFaceToVrm(vrm, frame, 0.5)
+        // Mesmo passo de antes a 60 quadros (0,5), agora igual em qualquer taxa.
+        if (frame) applyFaceToVrm(vrm, frame, 1 - Math.exp(-delta / 0.024))
         vrm.update(delta)
         // Also drive raw ARKit morphs directly (works when VRM expression binds
         // are missing, e.g. procedurally-rigged meshes). No-op without them.

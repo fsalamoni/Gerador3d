@@ -1294,6 +1294,83 @@ for (const deep of [2, 4]) {
   ok('desenho: o meio do globo é redondo', side(1) - side(-1) > 0.25, side(1) - side(-1))
 }
 
+// ── Sorriso de uma cabeça de casca dupla: nem a folha de trás no olho, nem fresta entre os lábios ──
+{
+  const e = marks(false).eyeLeft
+  const almond = (x: number, y: number) => eyeAt(2.3, 0.9, 0.42)(x, y - 0.07 + 0.25 * x)
+  const smile = { mouthSmileLeft: 0.7, mouthSmileRight: 0.7, cheekSquintLeft: 0.4, cheekSquintRight: 0.4, eyeSquintLeft: 0.5, eyeSquintRight: 0.5 }
+  /** Só a pele, já com o sorriso: a folha da frente e a de trás. */
+  const smiling = (m: THREE.Mesh) => {
+    const g = m.geometry
+    const [at, tone] = [g.getAttribute('position'), g.getAttribute('color')]
+    const pos = Float32Array.from({ length: at.count * 3 }, (_, i) => at.array[i] + Object.entries(smile).reduce((a, [n, w]) => a + w * g.morphAttributes.position[m.morphTargetDictionary![n]].array[i], 0))
+    const ids = [...g.index!.array]
+    const sheet = (dark: boolean) => front(new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3))
+      .setIndex(ids.filter((_, i) => { const t = ids.slice(i - (i % 3), i - (i % 3) + 3); return pos[t[0] * 3 + 2] > 0 && t.every((v) => tone.getX(v) < 0.02) === dark }))), '')
+    return [sheet(false), sheet(true)]
+  }
+  const [skin, back] = smiling(rig(almond, true, 0, undefined, undefined, 0.1).mesh)
+  let [bad, all] = [0, 0]
+  for (let x = -1; x <= 1; x += 0.05) for (let y = -1.2; y <= 0.1; y += 0.05) {
+    const [s, b] = [skin(e[0] + x, e[1] + y), back(e[0] + x, e[1] + y)]
+    if (s > 0) { all++; if (b > s) bad++ }
+  }
+  ok('sorriso na casca dupla: a folha de trás fica atrás da pálpebra de baixo', all > 300 && bad === 0, [bad, all])
+
+  // Pares da borda do corte: mesmo lugar, um vértice de cada lábio (o de baixo é o que desce com a mandíbula).
+  const m = rig(almond, true).mesh
+  const at = m.geometry.getAttribute('position')
+  const up = (n: string, v: number) => m.geometry.morphAttributes.position[m.morphTargetDictionary![n]].getY(v)
+  const [l, r] = [marks(true).mouthLeft, marks(true).mouthRight]
+  const spots = new Map<string, number[]>()
+  for (let v = 0; v < at.count; v++) if (at.getZ(v) > 0 && at.getX(v) > l[0] && at.getX(v) < r[0] && Math.abs(at.getY(v) - l[1]) < 1.5) {
+    const key = [0, 1, 2].map((c) => at.getComponent(v, c).toFixed(4)).join()
+    spots.set(key, [...(spots.get(key) ?? []), v])
+  }
+  const pairs = [...spots.values()].map((q) => q.sort((a, b) => up('jawOpen', a) - up('jawOpen', b))).filter((q) => q.length > 1 && up('jawOpen', q[q.length - 1]) - up('jawOpen', q[0]) > 0.3)
+  const gap = Math.max(...pairs.map((q) => ['mouthSmileLeft', 'mouthSmileRight'].reduce((a, n) => a + up(n, q[q.length - 1]) - up(n, q[0]), 0)))
+  ok('sorriso de boca fechada: o lábio de baixo sobe junto com o de cima', pairs.length > 10 && gap < 0.001, [pairs.length, gap])
+}
+
+// ── Olho na sombra: o branco de fábrica acompanha a pintura ──
+{
+  // Pintura sem íris legível, quase da cor da pele em volta: o olho é o de fábrica.
+  const white = (skin: Rgb, paint: Rgb) => {
+    const drawn = eyeAt(2.8, 1.1, 0)
+    const part = rig((x, y) => (drawn(x, y) === SKIN ? skin : paint), true).parts.find((m) => /Left_eyeball$/.test(m.name))
+    return part ? (part.material as THREE.MeshStandardMaterial).color.r : NaN
+  }
+  const [day, night] = [white(SKIN, [150, 140, 130]), white([40, 30, 25], [30, 24, 21])]
+  ok('olho na sombra: o branco de fábrica não brilha', night < 0.6 * day, [day, night])
+}
+
+// ── Focinho de queixo raso sobre o peito: a pele logo abaixo da boca desce inteira com a mandíbula ──
+{
+  const side: [number, number][] = [[-2, 1.2], [0, 1], [1.2, 0.2], [1.2, -0.1], [0.3, -0.18], [0.2, -0.5], [0.8, -0.7], [1, -2.5], [-2, -2.5]]
+  const dense = side.flatMap(([z, y], i) => {
+    const [z2, y2] = side[(i + 1) % side.length]
+    const n = Math.ceil(Math.hypot(z2 - z, y2 - y) / 0.06)
+    return Array.from({ length: n }, (_, k) => new THREE.Vector2(z + ((z2 - z) * k) / n, y + ((y2 - y) * k) / n))
+  })
+  const geo = new THREE.ExtrudeGeometry(new THREE.Shape(dense), { depth: 1, steps: 16, bevelEnabled: false }).translate(0, 0, -0.5).rotateY(-Math.PI / 2)
+  const lm = { eyeLeft: [-0.5, 0.8, 0], eyeRight: [0.5, 0.8, 0], mouthLeft: [-0.5, 0, 0], mouthRight: [0.5, 0, 0], upperLip: [0, 0.02, 1.2], lowerLip: [0, -0.02, 1.2] } as FaceLandmarks
+  const { geometry, mouth } = buildMuzzleRig(geo, muzzleFrame(lm)!, { gain: 1, mouth: true, eyes: false }, [lm.eyeLeft as V3, lm.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
+  /** De cima para baixo, a primeira superfície de baixo da boca: assoalho e língua, ou a pele do queixo. */
+  const from = (g: THREE.BufferGeometry, keep: (y: number) => boolean) => {
+    const [q, d] = [g.getAttribute('position'), g.morphAttributes.position.find((a) => a.name === 'jawOpen')!]
+    const ids = g.index ? [...g.index.array] : Array.from({ length: q.count }, (_, i) => i)
+    const pos = Float32Array.from({ length: q.count * 3 }, (_, i) => { const [v, c] = [Math.floor(i / 3), [0, 2, 1][i % 3]]; return q.getComponent(v, c) + d.getComponent(v, c) })
+    return front(new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)).setIndex(ids.filter((_, i) => ids.slice(i - (i % 3), i - (i % 3) + 3).every((v) => keep(q.getY(v)))))), '')
+  }
+  const [floor, chin] = [from((mouth as THREE.Mesh).geometry, (y) => y < -0.03), from(geometry, (y) => y < -0.05 && y > -0.4)]
+  let [bad, all] = [0, 0]
+  for (let x = -0.2; x <= 0.2; x += 0.05) for (let z = 0.3; z <= 0.48; z += 0.02) {
+    const [f, c] = [floor(x, z), chin(x, z)]
+    if (f > -9 && c > -9) { all++; if (c > f) bad++ }
+  }
+  ok('queixo raso, boca aberta: a pele não aparece por cima da língua', all > 30 && bad === 0, [bad, all])
+}
+
 // ── Montar fora da linha principal dá o mesmo que na página, também ao remontar ──
 import { applyRecipe, DEFAULT_RECIPE, type AvatarRecipe } from '../src/lib/avatar-recipe'
 import { applyRecipeOffthread, runRigJob, type RigJob } from '../src/lib/rig-offthread'

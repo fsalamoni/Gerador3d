@@ -305,7 +305,24 @@ export function buildMuzzleRig(
       if (z < deepest) [throat, deepest] = [d, z]
       else if (z > deepest + 0.15) { out = true; break }
     }
-    if (out && throat > 0) for (let i = 0; i < n; i++) lower[i] *= 1 - smooth((far[i] - 0.8 * throat) / (0.4 * throat))
+    if (out && throat > 0) {
+      // Logo abaixo da boca, a pele virada para baixo é o queixo, por mais longe que esteja pela malha: esticada, ela descia
+      // menos que o assoalho da boca e aparecia por cima da língua como uma folha da cor da pele (visto no lagarto).
+      // O peito encostado ali (raposa) olha para a frente ou para cima.
+      const up = new Float32Array(n)
+      const size = new Float32Array(n)
+      for (let t = 0; t < nt; t++) {
+        const [a, b, c] = [0, 1, 2].map((k) => edit.tri[t * 3 + k] * 3)
+        const [ux, uy, uz, wx, wy, wz] = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2], P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]]
+        const ny = (uz * wx - ux * wz) * (m.mirrored ? -1 : 1)
+        const area = Math.hypot(uy * wz - uz * wy, ny, ux * wy - uy * wx)
+        for (const q of [a, b, c]) { up[q / 3] += ny; size[q / 3] += area }
+      }
+      for (let i = 0; i < n; i++) {
+        const chin = smooth((0.35 + P[i * 3 + 1]) / 0.15) * smooth((0.5 - Math.abs(P[i * 3])) / 0.15) * smooth(-up[i] / (size[i] || 1) / 0.3)
+        lower[i] *= 1 - smooth((far[i] - 0.8 * throat) / (0.4 * throat)) * (1 - chin)
+      }
+    }
   }
 
   /** Distância pela superfície, em larguras de boca, do ponto da malha mais perto de `from` (ou dos vértices dados); ∞ além de `limit`. */
@@ -1092,7 +1109,8 @@ export function buildMuzzleRig(
     a.name = name
     return a
   })
-  const mouth = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, side: THREE.DoubleSide }))
+  // Fosco: liso, o interior quase preto refletia a luz e virava cinza de plástico.
+  const mouth = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }))
   mouth.name = `${groupName}_muzzle`
   mouth.updateMorphTargets()
   return { geometry, mouth, lids, names, eyes: eyes.length }
