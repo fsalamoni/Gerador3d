@@ -2085,7 +2085,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
             const r = Math.hypot(p[0], p[1], p[2])
             const toward = (m[v * 3] * p[0] + m[v * 3 + 1] * p[1] + m[v * 3 + 2] * p[2]) / r
             // Cada expressão gasta no máximo metade da folga até o globo: duas somadas ainda cabem.
-            const cut = Math.min(0, toward + Math.max(0, r - 1.1 * R) / 2)
+            // No olho humano isso vale para a pálpebra: parada mais embaixo, a pele dobraria sob a bochecha que sobe.
+            const cut = Math.min(0, toward + Math.max(0, r - 1.1 * R) / 2) * (eye.drawn ? 1 : 1 - smooth(polygonDistance(eye.rim, P[v * 3], P[v * 3 + 1]) / (0.5 * eye.radius)))
             if (cut < 0) for (let c = 0; c < 3; c++) m[v * 3 + c] -= (cut * p[c]) / r
           }
           const q = [0, 1, 2].map((c) => P[v * 3 + c] + m[v * 3 + c] - eye.center[c])
@@ -2874,12 +2875,12 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
           deltas.set(`eyeLook${dir}${eye.side}`, d)
         }
         if (sink) deltas.set(`eyeBlink${eye.side}`, Float32Array.from(pos, (_, i) => (i % 3 === 2 ? -sink : 0)))
-        // Do globo de desenho, que é grande, fica só o que o olhar mais virado mostra: o resto apareceria na boca aberta.
-        const shown = !eye.drawn ? tri : tri.filter((_, i) => [0, 1, 2].some((k) => {
+        // Do globo fica só o que o olhar mais virado mostra: o resto furaria a bochecha que sobe, ou apareceria na boca aberta.
+        const shown = tri.filter((_, i) => [0, 1, 2].some((k) => {
           const q = tri[i - (i % 3) + k] * 3
           const [x, y] = [pos[q] + eye.center[0], pos[q + 1] + eye.center[1]]
           const out = polygonDistance(eye.rim, x, y)
-          return out < 0.05 || (out < 0.55 * R && !(gap && x > gap.x0 && x < gap.x1 && y < gap.upper(x) + 0.1 * gap.width))
+          return out < 0.05 || (out < 0.55 * R && !(eye.drawn && gap && x > gap.x0 && x < gap.x1 && y < gap.upper(x) + 0.1 * gap.width))
         }))
         addPart(group, `${eye.side}_${name}`, pos.map((x, i) => x + eye.center[i % 3]), shown, mat, deltas, paint ? (k) => {
           const c = new THREE.Color().setRGB(...(paint(pos[k * 3] + eye.center[0], pos[k * 3 + 1] + eye.center[1]).map((q) => q / 255) as V3), THREE.SRGBColorSpace)

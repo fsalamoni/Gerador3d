@@ -2,6 +2,20 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.56 — 2026-12-27 (risada sem mancha sob o olho; lagarto e hobgoblin)
+
+- Risada (`face-rig.ts`): a trava que impede a pele de entrar no globo segurava também a olheira, e a bochecha
+  subia por cima dela numa dobra escura. A trava vale só na borda da pálpebra e some em meio raio; o globo
+  humano perde o que o olhar nunca mostra, senão furava a bochecha. Em fotos de 8 cabeças a dobra sumiu em 2
+  e as outras 6 ficaram iguais ou melhores.
+- Lagarto (`painted-face.ts`: `onJaw`, `seamMouth` com `flat`): boca lida na beira do focinho, onde o relevo cai
+  para o pescoço, é trocada pelo traço pintado; o olho guarda a íris pintada. Monta sozinho.
+- Hobgoblin (`eye-color.ts`): olho aberto na sombra da testa não é mais tomado por olho fechado, e deixa de
+  receber o branco de fábrica.
+- Nos 60 modelos relidos, só o lagarto e o hobgoblin mudaram.
+- Em aberto: onça (boca lida na beira do nariz, olhos de gente); bigode em placa do tabaxi preto gerado de novo
+  (o gerador o inventa; não se separa de correntes e mechas no volume); homem ruivo de desenho com a boca no nariz.
+
 ## 0.7.55 — 2026-12-27 (cabeça maciça na geração; gato preto reconhecido)
 
 - Geração (`worker-3dgen/backends.py`, `_encher`): a rede de forma entregava a cabeça oca em 7 de 8 bustos, uma
