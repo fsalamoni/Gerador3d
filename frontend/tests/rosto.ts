@@ -13,7 +13,7 @@ import { computeFaceFrame, restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
 import { crooked, facing, missesMouth, sameFace, samePlace, sunk, tooLow } from '../src/lib/face-landmark-detect'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
-import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, openBeak, paintedFace, seamMouth, underMoustache } from '../src/lib/painted-face'
+import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, paintedFace, seamMouth, underMoustache } from '../src/lib/painted-face'
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
 
 let failed = 0
@@ -178,6 +178,8 @@ const asleep = ({ x, y }: { x: number; y: number }): Rgb => (Math.abs(y - 40 - 0
 const drop = closedLash(lids[0], asleep)
 ok('olho pintado fechado: a pálpebra desce até o cílio', !!drop && near(drop(0), 11, 2) && near(drop(0.4) - drop(-0.4), 8, 1.5), drop && [drop(-0.4), drop(0), drop(0.4)])
 ok('olho aberto ou pele sem cílio não conta como fechado', closedLash(lids[0], human([90, 120, 140], [225, 215, 215])) === null && closedLash(lids[0], () => SKIN) === null)
+// O mesmo traço, com o miolo bem mais escuro que a bochecha: é olho aberto na sombra da testa.
+ok('olho no escuro da testa não conta como fechado', closedLash(lids[0], (p) => (p.y > 45 ? SKIN : asleep(p)[0] === 50 ? [0, 0, 0] : [22, 20, 20])) === null)
 
 // ── Boca de desenho: vale a pintura quando os lábios lidos caem fora dela ──
 const lips = (upper: number, lower: number) => ({ eyeLeft: [-1, 2, 0], eyeRight: [1, 2, 0], upperLip: [0, upper, 0], lowerLip: [0, lower, 0] }) as unknown as FaceLandmarks
@@ -328,6 +330,14 @@ if (gap) {
   const rims = [206, 306].map((x) => eyeRim(cat, [x, 200], 100))
   ok('contorno do olho amarelo no pelo preto', rims.every((r, k) => !!r && near(r[0][0], 189 + 100 * k, 3) && near(r[3][0], 223 + 100 * k, 3) && near(r[1][1], 191, 3) && near(r[5][1], 209, 3)), rims)
   ok('olho da cor do pelo não tem contorno', eyeRim(() => [52, 53, 60], [206, 200], 100) === null)
+  // Lagarto: a boca é um traço pintado no focinho liso, que logo abaixo cai para o pescoço.
+  const [muzzle, lip] = [(_: number, y: number) => (y > 320 ? -70 : 20), (_: number, y: number): Rgb => (Math.abs(y - 262) < 3 ? [60, 50, 40] : [180, 170, 120])]
+  const eyes: [[number, number], [number, number]] = [[206, 200], [306, 200]]
+  const drawn = seamMouth(lip, muzzle, eyes, true)
+  ok('boca só pintada no focinho do lagarto', !!drawn && near((drawn.upper[1] + drawn.lower[1]) / 2, 262, 5) && seamMouth(lip, muzzle, eyes) === null, drawn)
+  const lipsAt = (y: number) => ({ left: [220, y], right: [290, y], upper: [256, y - 3], lower: [256, y + 3] }) as NonNullable<typeof drawn>
+  ok('boca na beira do focinho é o pescoço; no meio dele, não', onJaw(muzzle, eyes, lipsAt(320)) && !onJaw(muzzle, eyes, lipsAt(262)))
+  ok('boca pintada já aberta não é beira de focinho', !onJaw(muzzle, eyes, { ...lipsAt(320), upper: [256, 290] }))
   const all = beastPoints(rims as [[number, number][], [number, number][]], line!)
   ok('os 68 pontos do gato: olhos do contorno, nariz acima da boca, queixo abaixo', all.length === 68 && all[36] === rims[0]![0] && all[45] === rims[1]![3] && all[30][1] < line!.upper[1] && all[8][1] > line!.lower[1] && near(all[30][0], 256, 4), all[30])
   ok('para onde a linha dos olhos olha', near(facing(turned(40).eyeLeft, turned(40).eyeRight, new THREE.Matrix4()), 40, 0.1))
@@ -1206,6 +1216,23 @@ for (const deep of [2, 4]) {
     }
     ok(`olho fechado com ${what}: a pálpebra de cima não atravessa a de baixo`, torn === 0, torn)
   }
+}
+
+// ── Risada com olheira funda: a pele rente ao globo sobe junto com a bochecha, senão ela dobra numa mancha escura ──
+{
+  const e = marks(false).eyeLeft
+  const face = rig(eyeAt(2.8, 1.1, 0.55), true, 0, undefined, (p) => [p[0], p[1], p[2] - 2.2 * Math.exp(-(((p[0] - e[0]) / 1.6) ** 2) - ((p[1] - e[1] + 1.8) / 1.2) ** 2)])
+  const g = face.mesh.geometry
+  const [at, dict] = [g.getAttribute('position'), face.mesh.morphTargetDictionary!]
+  const laugh = Object.entries({ mouthSmileLeft: 0.8, cheekSquintLeft: 0.5, eyeSquintLeft: 0.6, mouthUpperUpLeft: 0.5 })
+  // Quanto a pele sobe, da pálpebra de baixo até a bochecha.
+  const rise = Array.from({ length: 9 }, (_, k) => {
+    const list = Array.from({ length: at.count }, (_, v) => v).filter((v) => Math.abs(at.getX(v) - e[0]) < 0.5 && at.getZ(v) > 0 && Math.abs(at.getY(v) - (e[1] - 0.8 - 0.3 * k)) < 0.2)
+    return list.reduce((s, v) => s + laugh.reduce((q, [n, w]) => q + w * g.morphAttributes.position[dict[n]].getY(v), 0), 0) / list.length
+  })
+  ok('risada: a olheira sobe junto com a bochecha', Math.min(...rise.slice(1)) > rise[0], rise)
+  const globe = face.parts.find((m) => /Left_painted/.test(m.name))!.geometry
+  ok('globo humano: o que o olhar nunca mostra fica de fora', new Set(globe.index!.array).size < globe.getAttribute('position').count)
 }
 
 // Reflexo do olho de desenho: no meio do globo a superfície é redonda; achatada, a luz virava névoa.

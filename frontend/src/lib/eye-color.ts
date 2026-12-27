@@ -26,6 +26,9 @@ export function closedLash([a, b, top, low]: EyeCorners, texel: (p: P2) => Rgb |
   if (inside.length < 80) return null
   const skin = median(inside)
   if (inside.filter((c) => gapOf(c, skin) < 16).length < 0.85 * inside.length) return null
+  // Pálpebra tem o claro da bochecha; bem mais escura que ela é olho aberto na sombra da testa (hobgoblin: 3 contra 42).
+  const cheek = Math.max(...[0.5, 0.7, 0.9].map((v) => tone(0, under + v)?.[0] ?? 0))
+  if (skin[0] < 0.5 * cheek) return null
   const lash: [number, number][] = []
   for (let i = -8; i <= 8; i++) {
     for (let v = (up + under) / 2; v < under + 0.45; v += 0.01) {

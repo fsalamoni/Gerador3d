@@ -272,8 +272,9 @@ const SEAM = 1.5
  * Boca de bicho de cara chata (gato, lagarto, macaco) com os olhos já achados: a linha, de um lado ao outro, em que a
  * sombra coincide com o degrau do beiço de cima sobre o queixo. Em pelo preto a sombra sozinha não basta. Acaba no
  * queixo, onde o rosto cai para trás dos olhos, e assim não desce para o lenço ou a armadura.
+ * `flat`: a boca é só um traço pintado, sem degrau (focinho de lagarto).
  */
-export function seamMouth(view: View, depth: (x: number, y: number) => number, [a, b]: [P2, P2]): PaintedFace['mouth'] {
+export function seamMouth(view: View, depth: (x: number, y: number) => number, [a, b]: [P2, P2], flat = false): PaintedFace['mouth'] {
   const K = 40 // células por distância entre os olhos
   const R = Math.round(0.4 * K)
   const N = 2 * R + 1
@@ -303,7 +304,8 @@ export function seamMouth(view: View, depth: (x: number, y: number) => number, [
     const tone = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => mean([-1, 0, 1].map((n) => light(i + n, j + from + k))))
     const shade = Math.min(Math.max(...tone(-5, -1)), Math.max(...tone(2, 6))) - tone(0, 1)[0]
     const step = mean([-4, -3, -2].map((k) => row(i, j + k))) - mean([2, 3, 4].map((k) => row(i, j + k)))
-    return Number.isNaN(shade) ? -1e3 : Math.min(Math.max(shade, 0) / 25, 1) + Math.min(Math.max(step, 0) / 0.08, 1)
+    const dark = Math.min(Math.max(shade, 0) / 25, 1)
+    return Number.isNaN(shade) ? -1e3 : dark + (flat ? dark : Math.min(Math.max(step, 0) / 0.08, 1))
   }
   // O melhor caminho da esquerda para a direita, que sobe ou desce no máximo uma célula por coluna.
   let sum = Array.from({ length: H }, (_, j) => score(-R, top + j))
@@ -319,6 +321,18 @@ export function seamMouth(view: View, depth: (x: number, y: number) => number, [
   for (const back of from.reverse()) path.push((j = back[j]))
   const [left, mid, right] = [path[N - 1], path[R], path[0]].map((k) => top + k)
   return { left: on(-R, left), right: on(R, right), upper: on(0, mid - 1), lower: on(0, mid + 1) }
+}
+
+/**
+ * "Boca" lida na beira de baixo de um focinho: logo depois dela o relevo cai para o pescoço. Num rosto ainda há o queixo.
+ * Boca pintada já aberta (0,33 da distância entre os olhos; a do lagarto, 0,15) é boca mesmo.
+ */
+export function onJaw(depth: (x: number, y: number) => number, [a, b]: [P2, P2], mouth: NonNullable<PaintedFace['mouth']>): boolean {
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+  const at = (v: number) => depth(mouth.lower[0] - v * dy, mouth.lower[1] + v * dx)
+  const apart = Math.hypot(dx, dy)
+  if (Math.hypot(mouth.lower[0] - mouth.upper[0], mouth.lower[1] - mouth.upper[1]) > 0.24 * apart) return false
+  return depth(...mouth.upper) - Math.max(at(0.15), at(0.2)) > 0.3 * apart
 }
 
 /** Os 68 pontos iBUG de um gato lido certo, em distâncias entre os olhos a partir do meio deles (v para baixo), com os dois lados iguais. */

@@ -9,7 +9,7 @@ import * as THREE from 'three'
 import { createImageLandmarker } from './face-tracking'
 import { IS_LOCAL } from './runtime'
 import type { FaceLandmarks, LandmarkKey, V3 } from './face-frame'
-import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, openBeak, paintedFace, seamMouth, SURE, underMoustache } from './painted-face'
+import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, paintedFace, seamMouth, SURE, underMoustache } from './painted-face'
 import { DepthMap } from './face-rig'
 import { lab } from './painted-eye'
 import { closedLash, readEyes, type EyeCorners } from './eye-color'
@@ -184,11 +184,14 @@ export async function detectFaceLandmarks(
       const row = (y: number) => (0.5 - (y - mid.y) / (2 * half)) * SIZE
       const cartoon = () => {
         const face = paintedFace(view, SIZE, depth)
-        const mouth = face && (openBeak(depth, face.eyes) ?? (behindBeak(depth, face) ? null : face.mouth))
+        const beak = face && openBeak(depth, face.eyes)
+        const mouth = face && (beak ?? (behindBeak(depth, face) ? null : face.mouth))
         // Mancha de onça também faz par de olhos: com boca embaixo, só rosto. E num personagem de pé
         // os olhos não ficam no terço de baixo (as manchas do peito da onça, sim).
         if (!mouth || face.eyes.some((e) => -e.look[1] > row(bb.min.y + 0.33 * size.y))) return null
-        return { eyes: face.eyes.map((e): [number, number] => [e.look[0], -e.look[1]]), mouth }
+        const eyes = face.eyes.map((e): [number, number] => [e.look[0], -e.look[1]]) as [[number, number], [number, number]]
+        const seam = !beak && onJaw(depth, eyes, mouth) && seamMouth(view, depth, eyes, true)
+        return { eyes, mouth: seam || mouth, muzzle: !!seam }
       }
       const seat = (e: V3): [number, number] => {
         const q = new THREE.Vector3(...e).applyMatrix4(upright)
@@ -196,7 +199,7 @@ export async function detectFaceLandmarks(
       }
       const placed = eyes?.map(seat) as [[number, number], [number, number]] | undefined
       const seam = placed && seamMouth(view, depth, placed)
-      const toon = placed ? seam && { eyes: placed, mouth: seam } : cartoon()
+      const toon = placed ? seam && { eyes: placed, mouth: seam, muzzle: true } : cartoon()
       const animal = !toon && !placed && beast ? beastFace(view, depth, SIZE, [row(bb.max.y), row(bb.min.y)]) : null
       const face = toon ?? animal
       if (!face) return null
@@ -205,7 +208,8 @@ export async function detectFaceLandmarks(
       const lips = [left, right, upper, lower].map(on)
       if (!a || !b || lips.some((p) => !p)) return null
       sure = !!animal && animal.alike > SURE
-      if (placed) {
+      if (toon?.muzzle) {
+        const placed = toon.eyes
         // De perto o contorno do olho aparece: com ele o rig guarda a íris pintada em vez de pôr um olho de gente.
         const apart = Math.hypot(placed[1][0] - placed[0][0], placed[1][1] - placed[0][1])
         const zoom = SIZE / (1.8 * apart)
@@ -215,6 +219,8 @@ export async function detectFaceLandmarks(
         const close = painting(near)
         const rims = placed.map(([x, y]) => eyeRim(close, [(x - ox) * zoom, (y - oy) * zoom], apart * zoom)?.map(([u, v]): [number, number] => [ox + u / zoom, oy + v / zoom]))
         const points = rims[0] && rims[1] ? beastPoints([rims[0], rims[1]], face.mouth).map(on) : []
+        // Cabeça mais estreita que a do gato: ponta de sobrancelha que cai fora dela fica onde ela começa.
+        for (let i = 17; i < 27 && points.length; i++) points[i] ??= points[i < 22 ? 21 : 22]
         if (points.length && points.every((p, i) => p || i < 17)) {
           const avg = (...ids: number[]): V3 => [0, 1, 2].map((k) => ids.reduce((s, i) => s + points[i]![k], 0) / ids.length) as V3
           const pts = points.map((p) => p ?? lips[3]!)
