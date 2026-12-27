@@ -15,7 +15,7 @@ import { crooked, facing, missesMouth, onBrows, sameFace, samePlace, snouted, su
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
 import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, paintedFace, seamMouth, underMoustache } from '../src/lib/painted-face'
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
-import { beakTip, lipLine } from '../src/lib/creature-face'
+import { beakTip, lipLine, longBeak } from '../src/lib/creature-face'
 
 let failed = 0
 const ok = (name: string, good: boolean, seen?: unknown) => { console.log(good ? 'PASS' : 'FAIL', name, good ? '' : seen); if (!good) failed++ }
@@ -134,6 +134,10 @@ const crest = (x: number, y: number) => 0.3 + (y > -0.62 && Math.abs(x + 0.1) < 
 const nib = beakTip(crest)
 ok('coruja: a ponta do bico é o fim da crista', !!nib && Math.abs(nib[0] + 0.1) < 0.06 && Math.abs(nib[1] + 0.6) < 0.03 && nib[2] === 0.5, nib)
 ok('coruja: cara lisa não tem bico', beakTip((x) => 0.3 - x * x) === null)
+// Tucano: ponta em -0,75 e 1,07 à frente. A boca lida era a ponta; o corte sobe para o meio, com os cantos na raiz. Bico curto fica como estava.
+const long = longBeak([-0.75, 1.07], (y) => 1.3 + 0.3 * y)
+ok('tucano: a boca sobe da ponta para o meio do bico', !!long && near(long.upper[0], -0.37, 0.02) && long.lower[0] < long.upper[0] && near(long.upper[1], 1.18, 0.02) && long.corner[0] > long.upper[0] && long.corner[1] < 0.3, long)
+ok('coruja, papagaio e gavião: bico curto não muda', [[-0.66, 0.38], [-0.91, 0.33], [-0.73, 0.63]].every(([y, z]) => longBeak([y, z], () => 0.9) === null))
 
 // ── Boca do focinho: claridade medida a cada 0,02 distância entre os olhos, de 0,16 acima do ponto lido para baixo ──
 const skinRow = (list: number[]) => (v: number) => list[Math.round((v + 0.16) / 0.02)] ?? null
@@ -1027,7 +1031,8 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
 
 // ── Lobo: focinho médio com o olho só pintado virava rosto de gente, e a pálpebra lida na beira da íris fechava dourada ──
 // Hiena: um caroço da sobrancelha passava por globo, e a íris marrom, preta na metade de cima, fechava só embaixo.
-for (const what of ['lobo', 'hiena']) {
+// Coruja: com a pupila enorme, a procura da íris parava antes do dourado.
+for (const what of ['lobo', 'hiena', 'coruja']) {
   const hyena = what === 'hiena'
   const side = (s: number): V3 => [0.3 * s, 0.25, 0.75 * Math.SQRT1_2]
   const lump = (s: number) => new THREE.SphereGeometry(0.04, 60, 40).translate(0.27 * s, 0.33, 0.47)
@@ -1037,8 +1042,9 @@ for (const what of ['lobo', 'hiena']) {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => {
     const at = side(Math.sign(q.getX(i)) || 1)
     const far = Math.hypot(q.getX(i) - at[0], q.getY(i) - at[1], q.getZ(i) - at[2])
-    if (far < 0.06 && q.getX(i) > 0) iris.push(i)
+    if (far < (what === 'coruja' ? 0.11 : 0.06) && q.getX(i) > 0) iris.push(i)
     // Pupila, íris, o dourado dela na sombra, contorno preto e pelo cinza.
+    if (what === 'coruja' && far < 0.11) return far < 0.08 ? [0.01, 0.01, 0.01] : [0.6, 0.3, 0.02]
     if (hyena && far < 0.05) return q.getY(i) > 0.255 ? [0.01, 0.01, 0.01] : [0.09, 0.03, 0.006]
     return far < 0.018 ? [0.01, 0.01, 0.01] : far < 0.05 ? [0.6, 0.3, 0.02] : far < 0.06 ? [0.2, 0.1, 0.007] : far < 0.075 ? [0.01, 0.01, 0.01] : [0.2, 0.19, 0.18]
   }).flat(), 3))

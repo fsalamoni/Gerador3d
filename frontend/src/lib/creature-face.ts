@@ -190,6 +190,15 @@ export function beakTip(deep: (x: number, y: number) => number | null): V3 | nul
   return rows[k].tip
 }
 
+/** A boca de um bico comprido (tucano, corvo): os lábios lidos caem na ponta dele, e só ela abria. O corte fica no meio da altura, e os
+ *  cantos na raiz do bico. `tip` = [y, z] da ponta e `front(y)` = frente da pele no meio, a partir dos olhos e em distâncias entre eles.
+ *  Bico que não avança (coruja, papagaio, gavião: até 0,63) devolve null: ali o corte partiria o bico de cima. */
+export function longBeak([y, z]: [number, number], front: (y: number) => number | null): Record<'corner' | 'upper' | 'lower', [number, number]> | null {
+  const ahead = front(0.53 * y)
+  if (z < 0.7 || y > -0.3 || ahead === null || ahead < 0.7) return null
+  return { corner: [0.28 * y, 0.15], upper: [0.53 * y + 0.03, ahead], lower: [0.53 * y - 0.04, ahead] }
+}
+
 /** Quadro da cabeça a partir dos pontos: o mesmo enquadramento nas referências e no modelo novo. */
 function headFrame(at: Record<Name, THREE.Vector3>): Frame {
   const eyes = at.eyeLeft.clone().add(at.eyeRight).multiplyScalar(0.5)
@@ -379,6 +388,20 @@ export async function creatureFace(source: THREE.BufferGeometry, material: THREE
       if (end) {
         const [x, y, z] = end
         Object.assign(at!, { mouthLeft: spot(x - 0.16, y, z - 0.2), mouthRight: spot(x + 0.16, y, z - 0.2), upperLip: spot(x, y + 0.03, z), lowerLip: spot(x, y - 0.05, z - 0.06) })
+        face = read()
+      }
+    }
+    if (seen.beak) {
+      const mid = hearts[0].clone().add(hearts[1]).multiplyScalar(0.5)
+      const eye = hearts[0].distanceTo(hearts[1])
+      const tip = at!.upperLip!.clone().add(at!.lowerLip!).multiplyScalar(0.5).sub(mid)
+      // Para a frente é para onde o bico aponta: pelos olhos, um pouco tortos, o interior da boca saía por um lado dele.
+      const ahead = tip.clone().setY(0).normalize()
+      const across = new THREE.Vector3(ahead.z, 0, -ahead.x)
+      const spot = ([y, z]: [number, number], side = 0) => mid.clone().addScaledVector(across, side * eye).addScaledVector(ahead, z * eye).setY(mid.y + y * eye)
+      const cut = longBeak([tip.y / eye, tip.dot(ahead) / eye], (y) => { const p = stage.onto(yaw, spot([y, 0])); return p && p.sub(mid).dot(ahead) / eye })
+      if (cut) {
+        Object.assign(at!, { mouthLeft: spot(cut.corner, -0.33), mouthRight: spot(cut.corner, 0.33), upperLip: spot(cut.upper), lowerLip: spot(cut.lower) })
         face = read()
       }
     }
