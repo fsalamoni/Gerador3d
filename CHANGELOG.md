@@ -2,6 +2,16 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.71 — 2026-12-27 (pálpebra do lobo não parece olho branco)
+
+- Pálpebra de olho pintado com contorno escuro em pelo claro (`muzzle-rig.ts`, `lidHide` devolve `brink`): a pálpebra
+  fechada herda o escuro do contorno do olho, por cor de vértice. Sem isso era um disco claro recortado e parecia olho
+  branco (lobisomem). A textura não muda; a pálpebra que já é escura fica como está.
+- Medido no PC do dono, 392 fotos dos 56 personagens com rosto, montados pelo Worker: mudam só o lobisomem e o draconato
+  de bronze, nas fotos de piscar e sorrir.
+- Testes: rosto 267, painel 14, mesa 19, olhar 59, resposta 10.
+- Limites: os da 0.7.70; nada visto com câmera.
+
 ## 0.7.70 — 2026-12-27 (pálpebra com o couro do bicho; dentes e sorriso de focinho; tartaruga e lagarto num clique)
 
 - Pálpebra dos bichos (`muzzle-rig.ts`, `lidHide`, `PELT_BAND`): a pálpebra fechada leva a escama ou o pelo lido em volta do

@@ -908,10 +908,11 @@ export function buildMuzzleRig(
 
   /** A pele de verdade logo abaixo do olho, vista de frente, que cobre as duas pálpebras: numa cor só elas pareciam de plástico, e a
    *  média de um pelo malhado é cinza. Um quadro por olho, lado a lado. `null` se quase não há pele ali. */
-  function lidHide(look: NonNullable<ReturnType<typeof skinAround>>): THREE.DataTexture | null {
+  function lidHide(look: NonNullable<ReturnType<typeof skinAround>>): { map: THREE.DataTexture; brink: number[] } | null {
     const [W, H] = [64, 48]
     const px = new Uint8Array(W * eyes.length * H * 4).fill(255)
     let seen = 1
+    const brink: number[] = []
     eyes.forEach((ball, e) => {
       const eye = { ...ball, ...ball.paint }
       const read = Array.from({ length: W * H }, (_, i) => {
@@ -932,6 +933,9 @@ export function buildMuzzleRig(
       const light = (q: THREE.Color) => 0.21 * q.r + 0.72 * q.g + 0.07 * q.b
       const own = found.reduce((sum, i) => sum + light(spots[i]!), 0) / (found.length || 1)
       const dim = ball.paint ? Math.min(1, Math.sqrt(light(ball.paint.color) / (own || 1))) : 1
+      // O contorno escuro do olho continua na pálpebra: sem isso ela era um disco claro recortado (lobo). A que já é escura fica como está (bronze).
+      const ring = Array.from({ length: 24 }, (_, k) => look(eye, (k * Math.PI) / 12, 0, 1.04)).filter((q): q is THREE.Color => !!q).map(light).sort((x, y) => x - y)
+      brink.push(ball.paint && ring.length ? Math.min(1, Math.max(0.04, ring[ring.length >> 1]) / (own * dim || 1)) : 1)
       spots.forEach((_, i) => {
         const sum = new THREE.Color(0, 0, 0)
         for (const y of [-1, 0, 1]) for (const x of [-1, 0, 1]) {
@@ -949,7 +953,7 @@ export function buildMuzzleRig(
     map.minFilter = THREE.LinearMipmapLinearFilter
     map.generateMipmaps = true
     map.needsUpdate = true
-    return map
+    return { map, brink }
   }
 
   /** Pálpebras: duas cascas sobre o globo; a de cima desce a maior parte, a de baixo sobe o resto. */
@@ -996,7 +1000,8 @@ export function buildMuzzleRig(
           to.push(spot(az, el, paint.skin(az, el) + (upper ? 0.04 : 0.03) * eye.R))
           // Linha escura onde a de cima encontra a de baixo.
           uvs.push(...grainAt((az - paint.az[0]) / (paint.az[1] - paint.az[0]), Math.abs(el - start)))
-          dye.push(((pelt && new THREE.Color(1, 1, 1)) ?? paint.fold?.(az, el) ?? paint.color.clone()).multiplyScalar(upper && j > ROWS - 2 && (pelt || paint.fold) ? 0.35 : 1))
+          const inside = smooth((1 - Math.abs((2 * k) / COLS - 1)) / 0.6) * smooth(Math.abs(el - start) / (0.45 * (high - low)))
+          dye.push(((pelt && new THREE.Color(1, 1, 1).multiplyScalar(pelt.brink[eyes.indexOf(ball)] ** (1 - 0.25 * inside))) ?? paint.fold?.(az, el) ?? paint.color.clone()).multiplyScalar(upper && j > ROWS - 2 && (pelt || paint.fold) ? 0.35 : 1))
         }
         // O morph anda em reta e a pele é redonda: a partida, uma linha sem área, sobe o que faltar no caminho.
         for (let k = 0; k <= COLS; k++) {
@@ -1087,7 +1092,7 @@ export function buildMuzzleRig(
     const varied = !!pelt || !!hide || eyes.some((eye) => eye.paint?.fold)
     if (varied) geo.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(tint.flatMap((q) => (q ?? flat).toArray())), 3))
     if (pelt) geo.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(uvs), 2))
-    const lidMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: varied ? 0xffffff : flat, map: pelt, vertexColors: varied, roughness: 0.8, metalness: 0 }))
+    const lidMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: varied ? 0xffffff : flat, map: pelt?.map ?? null, vertexColors: varied, roughness: 0.8, metalness: 0 }))
     lidMesh.name = lidName
     lidMesh.updateMorphTargets()
     return lidMesh
