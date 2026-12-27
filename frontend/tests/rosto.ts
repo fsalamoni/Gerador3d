@@ -386,8 +386,7 @@ const marks = (points: boolean): FaceLandmarks => ({
 }) as FaceLandmarks
 
 /** `shell` = distância de uma segunda folha, preta e virada para dentro, atrás da pele. `brow` = altura de um osso da sobrancelha logo acima dos olhos; `dent` = quanto a pele afunda na altura y; `warp` = leva cada ponto da frente a outro lugar. */
-function rig(paint: (x: number, y: number, side: number) => Rgb, points = false, brow = 0, dent?: (y: number) => number, warp?: (p: V3) => V3, shell = 0) {
-  const lm = marks(points)
+function rig(paint: (x: number, y: number, side: number) => Rgb, points = false, brow = 0, dent?: (y: number) => number, warp?: (p: V3) => V3, shell = 0, lm = marks(points)) {
   const geo = new THREE.SphereGeometry(1, 180, 180).rotateY(Math.PI / 2).scale(RX, RY, RZ).translate(heart[0], heart[1], 0)
   const pos = geo.getAttribute('position')
   const tone = new Float32Array(pos.count * 3)
@@ -466,6 +465,19 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
   ok('olho de desenho que desce além do contorno: a pálpebra vai até o fim dele', near(clown, 0.8, 0.1), clown)
   const bare = opening((x, y) => (Math.hypot(x, y) < 3 ? [200, 120, 70] : [225, 225, 228]))
   ok('sem olho pintado, o contorno não cresce', near(bare, 0.34, 0.05), bare)
+}
+
+{
+  // Presas põem a boca lida à frente do rosto, que é montado inclinado: a altura da fresta entre as pálpebras encolhe.
+  const lm = marks(true)
+  for (const e of [36, 42]) {
+    const c = mid(...lm.points!.slice(e, e + 6))
+    const wide = dist2(lm.points![e], lm.points![e + 3])
+    for (const i of [1, 2, 4, 5]) lm.points![e + i] = [lm.points![e + i][0], c[1] + (i < 3 ? 0.11 : -0.11) * wide, c[2] + (i < 3 ? 0.06 : -0.06) * wide]
+  }
+  for (const k of ['mouthLeft', 'mouthRight', 'upperLip', 'lowerLip'] as const) lm[k] = [lm[k][0], lm[k][1], lm[k][2] + 2]
+  const { parts } = rig(eyeAt(2.8, 0.7, 0.55), true, 0, undefined, undefined, 0, lm)
+  ok('olho semicerrado num rosto inclinado guarda a pintura', parts.some((m) => /Left_painted/.test(m.name)), parts.map((m) => m.name))
 }
 
 for (const points of [false, true]) {

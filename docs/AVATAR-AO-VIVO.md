@@ -176,7 +176,8 @@ desenho, o que tirou o rosto duplicado do nobre; a 0.7.55 gera a cabeça maciça
 lê o gato preto sozinho; a 0.7.56 tira a mancha sob o olho ao rir, monta o lagarto sozinho e deixa o olho do
 hobgoblin escuro como na pintura; a 0.7.57 dá à onça os próprios olhos) boca da onça ainda um pouco alta; rosto de
 criatura muito de lado pode errar um olho (a 0.7.58 monta o lagarto com olhos e boca de bicho; a 0.7.59 abre a boca
-dele com língua e fundo, fecha os lábios no sorriso e tira o fio claro sob o olho fechado); tabaxi preto gerado de novo nasce com bigode em placa; o detector falhou
+dele com língua e fundo, fecha os lábios no sorriso e tira o fio claro sob o olho fechado); a 0.7.60 reconhece a águia (os olhos dela ainda
+não fecham) e não trata mais olho semicerrado de rosto inclinado como fechado; vaca e robô de teste seguem sem rosto; tabaxi preto gerado de novo nasce com bigode em placa; o detector falhou
 1 vez em 4 no hobgoblin com duas detecções ao mesmo tempo; um olho do meio-orc fecha menos que o outro; olhos
 do hobgoblin saem escuros em vez de laranja. Nada disso foi visto ainda com a câmera real.
 

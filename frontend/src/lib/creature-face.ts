@@ -264,12 +264,21 @@ export async function creatureFace(source: THREE.BufferGeometry, material: THREE
       const snout = tip.clone().sub(eyes).dot(new THREE.Vector3(-across.z, 0, across.x)) > 0.6 * eye
       // Canto lá embaixo, no peito (visto num lagarto de armadura), não conta: o limite é a distância dos olhos à boca.
       const deep = tip.distanceTo(eyes)
-      const corner = vote([...heard.get('mouthLeft')!, ...heard.get('mouthRight')!.map((h) => ({ p: mirror(h.p), s: h.s }))]
-        .filter((h) => tip.y - h.p.y < deep && h.p.clone().sub(eyes).dot(across) < 0 && !(snout && h.p.distanceTo(tip) < 0.6 * eye)))
-      if (!corner) return null
       const turned = THREE.MathUtils.radToDeg(Math.atan2(across.z, across.x))
-      const [left, right] = [stage.onto(turned + 60, corner.p), stage.onto(turned - 60, mirror(corner.p))]
-      if (!left || !right) return null
+      const corners = (far: boolean) => {
+        const corner = vote([...heard.get('mouthLeft')!, ...heard.get('mouthRight')!.map((h) => ({ p: mirror(h.p), s: h.s }))]
+          .filter((h) => tip.y - h.p.y < deep && h.p.clone().sub(eyes).dot(across) < 0 && !(far && h.p.distanceTo(tip) < 0.6 * eye)))
+        const [left, right] = corner ? [stage.onto(turned + 60, corner.p), stage.onto(turned - 60, mirror(corner.p))] : []
+        return corner && left && right ? { corner, left, right } : null
+      }
+      const snoutLike = (c: ReturnType<typeof corners>) => !!c && !!muzzleFrame(Object.fromEntries(
+        [['eyeLeft', eyeL.p], ['eyeRight', eyeR.p], ['mouthLeft', c.left], ['mouthRight', c.right], ['upperLip', upper.p], ['lowerLip', lower.p]]
+          .map(([n, p]) => [n, stage.toMesh(p as THREE.Vector3)])) as unknown as FaceLandmarks)
+      let sides = corners(snout)
+      // Bico curto para baixo (águia): a boca vai até o lado da cabeça, e o palpite colado na ponta esconde o canto de verdade.
+      if (!snout && ahead.length() > 0.4 * eye && !snoutLike(sides)) { const wide = corners(true); if (snoutLike(wide)) sides = wide }
+      if (!sides) return null
+      const { corner, left, right } = sides
       accord = (eyeL.agree + eyeR.agree + corner.agree + upper.agree + lower.agree) / 5
       const pick = [eyeL, eyeR, { p: left, s: corner.s }, { p: right, s: corner.s }, upper, lower]
       at = Object.fromEntries(NAMES.map((n, k) => [n, pick[k].p])) as Record<Name, THREE.Vector3>

@@ -948,6 +948,14 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   // ── Auxiliares (usam o encaixe acima) ─────────────────────────────────────
 
   /**
+   * Abertura do olho (seis pontos, de canto a canto) em larguras dele; até 0,2 está fechado. Vale a distância no
+   * espaço: num rosto montado inclinado, só a altura fazia de um olho semicerrado um olho fechado.
+   */
+  function lidGape(p: V3[]): number {
+    return dist(mid(p[1], p[2]), mid(p[4], p[5])) / (dist(p[0], p[3]) || 1e-3)
+  }
+
+  /**
    * Pálpebras ou lábios esculpidos fechados dão pontos de cima e de baixo quase iguais, e o
    * encaixe dobraria a referência ali. Usa os cantos do olho e o meio dos lábios, com a
    * abertura da própria referência.
@@ -958,8 +966,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const [a, b] = [at(e), at(e + 3)]
       const ids = [e + 1, e + 2, e + 4, e + 5].map(at)
       const wide = Math.abs(to[b][0] - to[a][0]) || 1e-3
-      const gap = (to[ids[0]][1] + to[ids[1]][1] - to[ids[2]][1] - to[ids[3]][1]) / 2
-      if (gap > 0.2 * wide) continue
+      if (lidGape(to.slice(a, a + 6)) > 0.2) continue
       const k = wide / (Math.abs(from[b][0] - from[a][0]) || 1)
       const [fm, tm] = [mid(from[a], from[b]), mid(to[a], to[b])]
       const slope = (p: V3[]) => (p[b][1] - p[a][1]) / (p[b][0] - p[a][0] || 1)
@@ -1195,8 +1202,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   function keepOwn(fits: EyeFit[]): EyeFit[] {
     if (!lm.points || !paintOn) return fits
     for (const k of [36, 42]) {
-      const pt = (i: number) => here(lm.points![k + i])
-      if (pt(1)[1] + pt(2)[1] - pt(4)[1] - pt(5)[1] < 0.4 * dist(pt(0), pt(3))) return fits // olho fechado
+      if (lidGape(lm.points.slice(k, k + 6).map(here)) < 0.2) return fits // olho fechado
     }
     const rims = fits.map((e) => e.rim.map(([x, y]): [number, number] => [x, y]))
     const wide = rims.map((r) => Math.max(...r.map((p) => p[0])) - Math.min(...r.map((p) => p[0])))
@@ -1917,7 +1923,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const seen = (pt(1)[1] + pt(2)[1] - pt(4)[1] - pt(5)[1]) / 2
       const mine = (along(up, pt(1)[0])[1] + along(up, pt(2)[0])[1] - along(lo, pt(4)[0])[1] - along(lo, pt(5)[0])[1]) / 2
       // Olho esculpido fechado (mesma régua de openShut) segue abrindo até a proporção humana.
-      if (seen > 0.2 * Math.abs(pt(3)[0] - pt(0)[0]) && mine > 1e-3) open = Math.min(1.5, Math.max(0.5, seen / mine))
+      if (lidGape(lm.points.slice(k, k + 6).map(here)) > 0.2 && seen > 0 && mine > 1e-3) open = Math.min(1.5, Math.max(0.5, seen / mine))
     }
     rim = rim.map((p) => [c[0] + (p[0] - c[0]) * size, c[1] + (p[1] - c[1]) * size * open, p[2]])
     const radius = 0.62 * width * size
