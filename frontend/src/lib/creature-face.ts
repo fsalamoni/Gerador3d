@@ -70,6 +70,26 @@ class Stage {
     return this.renderer.domElement.toDataURL('image/jpeg', 0.95)
   }
 
+  /** Claridade (0 a 100) de cada lugar da vista, em volta de (x, y) de 0 a 1. */
+  light(turn: number, frame: Frame): (x: number, y: number) => number | null {
+    this.aim(turn, frame)
+    this.renderer.render(this.scene, this.camera)
+    const sheet = Object.assign(document.createElement('canvas'), { width: SIDE, height: SIDE }).getContext('2d')!
+    sheet.drawImage(this.renderer.domElement, 0, 0)
+    const { data } = sheet.getImageData(0, 0, SIDE, SIDE)
+    return (x, y) => {
+      const [i, j] = [Math.round(x * SIDE), Math.round(y * SIDE)]
+      if (i < 2 || j < 2 || i > SIDE - 3 || j > SIDE - 3) return null
+      let sum = 0
+      for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) {
+        const k = 4 * ((j + b) * SIDE + i + a)
+        const [red, green, blue] = [data[k], data[k + 1], data[k + 2]].map((q) => (q / 255) ** 2.2)
+        sum += 0.2126 * red + 0.7152 * green + 0.0722 * blue
+      }
+      return Math.max(0, 116 * Math.cbrt(sum / 25) - 16)
+    }
+  }
+
   /** Quadro da parte de cima: em corpo inteiro a cabeça some na vista de longe. */
   top(): Frame {
     const pos = this.mesh.geometry.getAttribute('position')
@@ -132,6 +152,23 @@ class Stage {
     this.renderer.dispose()
     this.renderer.forceContextLoss()
   }
+}
+
+/**
+ * A boca lida no meio do beiço de cima desce até a linha dela (dragão: abria um dedo acima dos dentes). Quanto descer, em
+ * distâncias entre os olhos (0 = já está certa). `row(v)` é a claridade da pele a `v` abaixo do ponto lido. Só vale uma linha
+ * bem mais escura (15 pontos; medido: 18 e 23 nos errados, até 11 nos certos) que o ponto lido, a pele de cima e a de baixo: a sombra do queixo não clareia depois (kobold, minotauro).
+ */
+export function lipLine(row: (v: number) => number | null): number {
+  const list = (from: number, to: number) => Array.from({ length: Math.round((to - from) / 0.02) + 1 }, (_, k) => row(from + 0.02 * k)).filter((q) => q !== null)
+  const here = Math.min(...list(-0.04, 0.04))
+  let best = [0, Infinity]
+  for (let v = 0.08; v < 0.25; v += 0.02) {
+    const q = row(v)
+    const above = list(-0.16, v - 0.06).sort((x, y) => x - y)
+    if (q !== null && q < best[1] && Math.min(here, above[above.length >> 1], Math.max(...list(v + 0.04, v + 0.1))) - q > 15) best = [v, q]
+  }
+  return best[0]
 }
 
 /** O bico de uma ave de cara chata (coruja): a crista estreita que desce do meio dos olhos. `deep(x, y)` é a frente da pele a `x` do
@@ -342,6 +379,20 @@ export async function creatureFace(source: THREE.BufferGeometry, material: THREE
       if (end) {
         const [x, y, z] = end
         Object.assign(at!, { mouthLeft: spot(x - 0.16, y, z - 0.2), mouthRight: spot(x + 0.16, y, z - 0.2), upperLip: spot(x, y + 0.03, z), lowerLip: spot(x, y - 0.05, z - 0.06) })
+        face = read()
+      }
+    }
+    if (!seen.beak && muzzleFrame(face)) {
+      const eye = hearts[0].distanceTo(hearts[1])
+      const lips = at!.upperLip!.clone().add(at!.lowerLip!).multiplyScalar(0.5)
+      const light = stage.light(yaw, { center: lips, half: 0.5 * eye })
+      const drop = lipLine((v) => {
+        const line = [-0.2, -0.1, 0, 0.1, 0.2].map((u) => light(0.5 + u, 0.5 + v)).filter((q) => q !== null).sort((x, y) => x - y)
+        return line.length ? line[line.length >> 1] : null
+      })
+      const [upper, lower] = [at!.upperLip!, at!.lowerLip!].map((p) => drop && stage.onto(yaw, p.clone().setY(p.y - drop * eye)))
+      if (upper && lower) {
+        Object.assign(at!, { upperLip: upper, lowerLip: lower })
         face = read()
       }
     }
