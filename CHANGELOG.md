@@ -2,6 +2,20 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.62 — 2026-12-27 (gancho do bico, branco do olho na sombra, casca dupla no queixo)
+
+- Ave de rapina (`muzzle-rig.ts`): a ponta do gancho desce abaixo da linha da boca, e o corte a prendia à mandíbula;
+  ela caía ao falar. Pedaço pequeno que só encosta no corte volta para o bico de cima, e a língua não passa mais
+  da mandíbula.
+- Olho fundo, na sombra (`face-rig.ts`): o branco que a pálpebra esconde segue o tom do branco pintado logo antes
+  da beira; sumiu o fio claro junto à pálpebra (anão, ladino, nobre).
+- Casca dupla em volta da boca (`lineMouth`): com a mandíbula aberta a folha de trás saía pelo queixo num pedaço
+  cinzento; agora copia o movimento da pele à frente (anão das correntes, meio-orc verde, os dois tabaxis).
+- Pálpebra de criatura: brilho pintado na escama ou na pena não vira mais risco claro solto no olho fechado.
+  Sem teste próprio; visto por fotos em 4 criaturas.
+- Limite: a pálpebra fechada do aarakocra ainda parece uma bola escura lisa; ave montada sozinha vem com dentes
+  até se escolher "Ave (bico)".
+
 ## 0.7.61 — 2026-12-27 (olhos de ave, sobrancelha lida como olho, boca do kobold, pupila em fenda)
 
 Seis personagens originais de D&D gerados no PC do dono (humana, gnomo de óculos, genasi, aarakocra, minotauro,

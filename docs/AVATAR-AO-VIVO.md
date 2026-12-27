@@ -179,7 +179,8 @@ criatura muito de lado pode errar um olho (a 0.7.58 monta o lagarto com olhos e 
 dele com língua e fundo, fecha os lábios no sorriso e tira o fio claro sob o olho fechado); a 0.7.60 reconhece a águia (os olhos dela ainda
 não fecham) e não trata mais olho semicerrado de rosto inclinado como fechado; vaca e robô de teste seguem sem rosto; a 0.7.61 fecha os olhos da águia,
 acha a boca do kobold e não lê sobrancelha como olho; minotauro sai com dentes de réptil até se escolher o tipo herbívoro nos
-dentes, e o bico de baixo do aarakocra aparece solto ao falar; tabaxi preto gerado de novo nasce com bigode em placa; o detector falhou
+dentes; a 0.7.62 prende a ponta do gancho do bico em cima, tira o fio claro do olho na sombra e a folha de trás
+que saía pelo queixo; a pálpebra fechada do aarakocra parece uma bola lisa e ave montada sozinha vem com dentes; tabaxi preto gerado de novo nasce com bigode em placa; o detector falhou
 1 vez em 4 no hobgoblin com duas detecções ao mesmo tempo; um olho do meio-orc fecha menos que o outro; olhos
 do hobgoblin saem escuros em vez de laranja. Nada disso foi visto ainda com a câmera real.
 

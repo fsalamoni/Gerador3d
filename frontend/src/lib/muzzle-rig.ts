@@ -275,6 +275,19 @@ export function buildMuzzleRig(
     const tri = [edit.tri[t * 3], edit.tri[t * 3 + 1], edit.tri[t * 3 + 2]].filter((i) => P[i * 3 + 2] > 0)
     for (let k = 1; k < tri.length; k++) join(tri[0], tri[k])
   }
+  // Gancho do bico: a ponta desce abaixo da linha da boca, e o corte a soltava da de cima; ela caía com a mandíbula. Pedaço
+  // pequeno que só encosta no corte volta para o lado de cima.
+  const bulk = new Map<number, number>()
+  for (let i = 0; i < n; i++) bulk.set(find(i), (bulk.get(find(i)) ?? 0) + 1)
+  const chunks = new Set([...lowerRim].map(find))
+  const most = Math.max(...[...chunks].map((r) => bulk.get(r)!))
+  const hook = new Set([...chunks].filter((r) => bulk.get(r)! < 0.1 * most))
+  const healed = new Set<number>()
+  if (hook.size) {
+    const back = new Map([...twin].filter(([, i]) => hook.has(find(i))).map(([top, i]) => [i, top]))
+    for (let k = 0; k < edit.tri.length; k++) edit.tri[k] = back.get(edit.tri[k]) ?? edit.tri[k]
+    for (const [i, top] of back) { twin.delete(top); lowerRim.delete(i); healed.add(top) }
+  }
   const jawRoots = new Set([...lowerRim].map(find))
   const topRoots = new Set([...twin.keys()].map(find))
   const leak = !opts.mouth || [...jawRoots].some((x) => topRoots.has(x))
@@ -291,6 +304,7 @@ export function buildMuzzleRig(
     const [x, y, z] = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]
     if (!(z > 0)) continue
     if (jaws) { lower[i] = Math.abs(x) < REACH ? jaws[i] : 0; continue }
+    if (healed.has(i) || hook.has(find(i))) continue
     // Malha com furos ou dobras pode ligar os dois lados por fora do corte: aí vale a posição.
     lower[i] = leak ? Number((y < seamAt(x, z) || lowerRim.has(i)) && !twin.has(i) && y > -1.2 && Math.abs(x) < REACH) : Number(jawRoots.has(find(i)))
   }
@@ -751,7 +765,10 @@ export function buildMuzzleRig(
     if (off(tones[typical], toLab(flat)) > 35) return () => null
     return (az, away) => {
       const q = hide(eye, az, eye.bottom - away)
-      return q && off(toLab(q), tones[typical]) < 18 ? q : edge[typical]
+      if (!q || off(toLab(q), tones[typical]) >= 18) return edge[typical]
+      // Um brilho pintado na escama virava um risco solto no meio da pálpebra: a claridade varia, mas pouco.
+      const far = Math.abs(toLab(q)[0] - tones[typical][0])
+      return far > 9 ? q.lerp(edge[typical], 1 - 9 / far) : q
     }
   }
 
@@ -1122,10 +1139,12 @@ export function buildMuzzleRig(
   // Língua: uma folha grossa sobre o assoalho, mais fina na ponta.
   const tongueAt: number[] = []
   const [LONG, AROUND] = [10, 8]
+  // Com gancho, Lz vai até a ponta dele; a mandíbula acaba antes, e a língua passava dela.
+  const tip = healed.size ? Math.min(Lz, Math.max(...rim.map((p) => p.z))) : Lz
   const grid: number[][] = []
   for (let i = 0; i <= LONG && opts.look?.tongue !== false; i++) {
     const t = i / LONG
-    const z = (0.08 + 0.66 * t) * Lz
+    const z = (0.08 + 0.66 * t) * tip
     const half = 0.3 * widthAt(z) * Math.sqrt(1 - Math.pow(t, 3) * 0.8)
     const floor = -0.8 * dome(z)
     const row: number[] = []

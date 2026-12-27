@@ -754,7 +754,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     // Dobra ou camada escondida atrás da pele não diz onde o olho está, nem sai do lugar.
     const inFront = (v: number) => P[v * 3 + 2] > depth.at(P[v * 3], P[v * 3 + 1]) - 0.35
     if (eye.drawn) restGlobe(eye, lidRim.filter((x) => x.eye === eye && inFront(x.v)).map(({ v }): V3 => [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]))
-    if (!eye.drawn) for (const v of backSheet(eye, inBand)) lining.add(v)
+    if (!eye.drawn) for (const v of backSheet(eye.radius, inBand)) lining.add(v)
     const R = eye.radius * LID_LIFT
     const fits: number[] = []
     for (const { v, eye: e } of lidRim) {
@@ -852,6 +852,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   }
   sealLips()
   easeTears()
+  if (opts.mouth) lineMouth()
   for (const eye of eyes) closeLid(eye)
 
   const skinTri = edit.tri.slice()
@@ -1559,6 +1560,28 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const bright = Math.max(...c) * light
       return c.map((q, i) => (q + ([1, 0.95, 0.9][i] * bright - q) * 0.85 * skinny * w) * p) as V3
     }
+    // Olho fundo, na sombra: o branco médio saltava como um fio claro junto à pálpebra. Em volta do olho, quanto o branco
+    // pintado logo antes da beira é mais escuro que ele (onde a íris encosta na pálpebra não há branco: vale o vizinho).
+    const SIDES = 48
+    const raws = Array.from({ length: SIDES }, (_, k) => {
+      const [ux, uy] = [Math.cos((k * 2 * Math.PI) / SIDES), Math.sin((k * 2 * Math.PI) / SIDES)]
+      for (let r = 4; r > 0; r -= 0.05) {
+        const q: [number, number] = [o[0] + r * eye.radius * ux, o[1] + r * eye.radius * uy]
+        if (inner(...q) < 0.3) continue
+        if (Math.hypot(q[0] - eye.look[0], q[1] - eye.look[1]) < 1.15 * eye.radius) return NaN
+        const c = see(...q)
+        return c ? Math.min(1, Math.max(0.35, Math.max(...c) / Math.max(1, ...eye.white))) : NaN
+      }
+      return NaN
+    })
+    const dims = raws.map((_, k) => {
+      for (let w = 2; w <= SIDES / 2; w++) {
+        const l = Array.from({ length: 2 * w + 1 }, (_, i) => raws[(k + i - w + SIDES) % SIDES]).filter((q) => !Number.isNaN(q)).sort((a, b) => a - b)
+        if (l.length > 2) return l[l.length >> 1]
+      }
+      return 1
+    })
+    const dim = (x: number, y: number) => { const f = ((Math.atan2(y - o[1], x - o[0]) / (2 * Math.PI) + 1) % 1) * SIDES, k = Math.floor(f) % SIDES; return dims[k] + (dims[(k + 1) % SIDES] - dims[k]) * (f % 1) }
     return (x, y) => clear(tone(x, y), Math.hypot(x - eye.look[0], y - eye.look[1]) / eye.radius)
     function tone(x: number, y: number): V3 {
       const [dx, dy] = [x - eye.look[0], y - eye.look[1]]
@@ -1569,7 +1592,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       if (mine && own >= 1) return mine
       // Do lado de fora: a íris pelo ponto oposto (ou pelo espelhado na altura); o branco escurece para o fundo.
       const far = Math.hypot(x - o[0], y - o[1]) / eye.radius
-      const white = eye.white.map((q) => q * (1 - 0.25 * smooth((far - 2) / 2))) as V3
+      const white = eye.white.map((q) => q * (1 - 0.25 * smooth((far - 2) / 2)) * dim(x, y)) as V3
       const twin = ([[-dx, -dy], [dx, -dy]] as const).map(([a, b]): [number, number] => [eye.look[0] + a, eye.look[1] + b]).find((q) => inner(...q) > 0.1)
       const seen = twin && see(...twin)
       // Nem o brilho nem o cílio do lado oposto se repetem deste lado.
@@ -2024,8 +2047,25 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     return { vert, bary, weight }
   }
 
-  /** Vértices da folha de trás de uma casca dupla em volta do olho. O avesso de uma dobra comum é estreito e não conta. */
-  function backSheet(eye: EyeFit, among: (v: number) => boolean): number[] {
+  /**
+   * Casca dupla em volta da boca: com a mandíbula aberta a folha de trás recuava menos que a pele da frente e saía por ela,
+   * num pedaço cinzento no queixo. Ela copia o movimento da pele logo à frente; rente aos lábios, cada lado segue o seu.
+   */
+  function lineMouth(): void {
+    const [wide, x0] = [xR - xL, (xL + xR) / 2]
+    const above = (v: number) => (P[v * 3 + 1] - along(seam, P[v * 3])[1]) / wide
+    const map = new DepthMap(P, edit.tri, x0 - 1.7 * wide, along(seam, x0)[1] - 2.2 * wide, 341, 301, wide / 100)
+    const near = (v: number) => v < n0 && Math.abs(P[v * 3] - x0) < 1.6 * wide && above(v) > -2 && above(v) < 0.4 && map.at(P[v * 3], P[v * 3 + 1]) - P[v * 3 + 2] < 0.15 * wide
+    const back = backSheet(0.16 * wide, near).flatMap((v) => { const hit = Math.abs(above(v)) > 0.03 && map.hit(P[v * 3], P[v * 3 + 1]); return hit && hit.v.every((q) => q < n0) ? [{ v, hit }] : [] })
+    const behind = new Set(back.map((b) => b.v))
+    for (const [name, m] of moves) {
+      if (EXACT.has(name)) continue
+      for (const { v, hit } of back) if (!hit.v.some((q) => behind.has(q))) for (let c = 0; c < 3; c++) m[v * 3 + c] = hit.v.reduce((s, q, j) => s + m[q * 3 + c] * hit.k[j], 0)
+    }
+  }
+
+  /** Vértices da folha de trás de uma casca dupla. O avesso de uma dobra comum é estreito e não conta. */
+  function backSheet(radius: number, among: (v: number) => boolean): number[] {
     const spot = (v: number) => [0, 1, 2].map((c) => Math.round(P[v * 3 + c] * 1e4)).join()
     const back = new Map<string, { near: Set<string>; ids: Set<number>; area: number }>()
     const front = new Set<string>()
@@ -2052,7 +2092,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const piece = [start]
       for (let i = 0; i < piece.length; i++) for (const q of back.get(piece[i])!.near) if (!seen.has(q) && !front.has(q)) { seen.add(q); piece.push(q) }
       const area = piece.reduce((s, k) => s + back.get(k)!.area, 0)
-      if (area < 4 * eye.radius ** 2) continue
+      if (area < 4 * radius ** 2) continue
       for (const k of piece) for (const v of back.get(k)!.ids) if (among(v) && P[v * 3 + 2] < depth.at(P[v * 3], P[v * 3 + 1]) - 0.03) out.push(v)
     }
     return out
