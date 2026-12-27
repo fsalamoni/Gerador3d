@@ -262,8 +262,10 @@ export async function creatureFace(source: THREE.BufferGeometry, material: THREE
       const mirror = (p: THREE.Vector3) => p.clone().addScaledVector(across, -2 * p.clone().sub(eyes).dot(across))
       // Num focinho o canto fica bem atrás da ponta; palpite colado nela é a frente do beiço.
       const snout = tip.clone().sub(eyes).dot(new THREE.Vector3(-across.z, 0, across.x)) > 0.6 * eye
+      // Canto lá embaixo, no peito (visto num lagarto de armadura), não conta: o limite é a distância dos olhos à boca.
+      const deep = tip.distanceTo(eyes)
       const corner = vote([...heard.get('mouthLeft')!, ...heard.get('mouthRight')!.map((h) => ({ p: mirror(h.p), s: h.s }))]
-        .filter((h) => h.p.clone().sub(eyes).dot(across) < 0 && !(snout && h.p.distanceTo(tip) < 0.6 * eye)))
+        .filter((h) => tip.y - h.p.y < deep && h.p.clone().sub(eyes).dot(across) < 0 && !(snout && h.p.distanceTo(tip) < 0.6 * eye)))
       if (!corner) return null
       const turned = THREE.MathUtils.radToDeg(Math.atan2(across.z, across.x))
       const [left, right] = [stage.onto(turned + 60, corner.p), stage.onto(turned - 60, mirror(corner.p))]
@@ -282,9 +284,7 @@ export async function creatureFace(source: THREE.BufferGeometry, material: THREE
     // Com a bocarra aberta os dois lábios caem no beiço de cima, e a fala esticaria uma cortina de pele.
     const tip = at!.upperLip!.clone().add(at!.lowerLip!).multiplyScalar(0.5)
     const eyes = at!.eyeLeft!.clone().add(at!.eyeRight!).multiplyScalar(0.5)
-    // Canto da boca lá embaixo, no peito (visto num lagarto de armadura): a distância dos olhos à boca é o limite.
-    const fallen = Math.max(tip.y - at!.mouthLeft!.y, tip.y - at!.mouthRight!.y) > tip.distanceTo(eyes)
-    return likeness < LEAST || fallen || !muzzleFrame(face) || stage.gaping(yaw, tip, eyes) ? null : face
+    return likeness < LEAST || !muzzleFrame(face) || stage.gaping(yaw, tip, eyes) ? null : face
   } finally {
     stage.close()
   }

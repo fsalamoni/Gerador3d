@@ -328,6 +328,9 @@ if (gap) {
   const flatFace = (_: number, y: number) => (y > 340 ? -70 : y > 296 ? 22 : y > 240 ? 34 : 0)
   const line = seamMouth(cat, flatFace, [[206, 200], [306, 200]])
   ok('boca do gato preto no degrau do beiço, e não no lenço', !!line && near((line.upper[1] + line.lower[1]) / 2, 296, 5) && line.left[0] < line.right[0], line)
+  // Gato realista de boca fechada: a sombra é forte, mas o beiço quase não tem degrau.
+  const shut = seamMouth(cat, (_, y) => (y > 340 ? -70 : y > 296 ? 30.4 : y > 240 ? 34 : 0), [[206, 200], [306, 200]])
+  ok('boca fechada de gato, quase sem degrau', !!shut && near((shut.upper[1] + shut.lower[1]) / 2, 296, 5), shut)
   ok('focinho liso, sem linha: nada de boca inventada', seamMouth((x, y) => (cat(x, y) ? [52, 53, 60] : null), (_, y) => (y > 340 ? -70 : 20), [[206, 200], [306, 200]]) === null)
   const rims = [206, 306].map((x) => eyeRim(cat, [x, 200], 100))
   ok('contorno do olho amarelo no pelo preto', rims.every((r, k) => !!r && near(r[0][0], 189 + 100 * k, 3) && near(r[3][0], 223 + 100 * k, 3) && near(r[1][1], 191, 3) && near(r[5][1], 209, 3)), rims)
@@ -339,6 +342,14 @@ if (gap) {
   }
   const pale = eyeRim(spotted, [206, 200], 100)
   ok('contorno do olho claro no pelo malhado', !!pale && near(pale[0][0], 193.4, 3) && near(pale[3][0], 218.6, 3) && near(pale[1][1], 191, 3) && near(pale[5][1], 209, 3), pale)
+  // Gato realista: pelo branco em volta e um traço fino, falhado embaixo, com a pupila encostada nele em cima.
+  const thin = (x: number, y: number): Rgb => {
+    const d = Math.hypot((x - 206) / 1.4, y - 200)
+    const pupil = Math.abs(x - 206) < 2.5 && y < 203
+    return d < 10 ? (pupil ? [9, 9, 9] : [190, 190, 190]) : d < 13 && !(y > 200 && Math.abs(x - 203) < 1) ? [20, 20, 20] : [205, 205, 205]
+  }
+  const leaky = eyeRim(thin, [206, 200], 100)
+  ok('contorno do olho com o traço preto falhado', !!leaky && near(leaky[0][0], 192, 3) && near(leaky[3][0], 220, 3) && near(leaky[1][1], 191, 3) && near(leaky[2][1], 191, 3) && near(leaky[5][1], 209, 3), leaky)
   // Lagarto: a boca é um traço pintado no focinho liso, que logo abaixo cai para o pescoço.
   const [muzzle, lip] = [(_: number, y: number) => (y > 320 ? -70 : 20), (_: number, y: number): Rgb => (Math.abs(y - 262) < 3 ? [60, 50, 40] : [180, 170, 120])]
   const eyes: [[number, number], [number, number]] = [[206, 200], [306, 200]]
@@ -833,8 +844,9 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
     if (b && !(a && a.distance < b.distance)) bare++
   }
   ok('focinho: a pálpebra fechada passa por cima da pele do olho', bare === 0, `${bare}/${tried}`)
-  const tone = (cover.material as THREE.MeshStandardMaterial).color
-  ok('focinho: a pálpebra tem a cor da pele em volta', near(tone.r, 0.7, 0.05) && near(tone.g, 0.35, 0.05), tone.toArray())
+  const [base, own] = [(cover.material as THREE.MeshStandardMaterial).color, cover.geometry.getAttribute('color')]
+  const tones = own ? Array.from({ length: own.count }, (_, i) => [base.r * own.getX(i), base.g * own.getY(i)]) : [[base.r, base.g]]
+  ok('focinho: a pálpebra tem a cor da pele em volta', tones.every((q) => near(q[0], 0.7, 0.05) && near(q[1], 0.35, 0.05)), tones.find((q) => !near(q[0], 0.7, 0.05)))
 }
 
 // ── Focinho: a marca de um olho caiu numa bola da sobrancelha, virada para a frente ──
@@ -848,6 +860,32 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   let far = 0
   for (let i = 0; i < at.count; i++) if (d.getX(i) || d.getY(i) || d.getZ(i)) far = Math.max(far, Math.hypot(...c.map((q, k) => at.getComponent(i, k) + d.getComponent(i, k) - q)))
   ok('focinho: a pálpebra vai para o olho espelhado, e não para a sobrancelha', far > 0 && far < 1.4 * r, far)
+}
+
+// ── Focinho curto é focinho; boca funda atrás do bigode, não ──
+{
+  const at = (tip: number) => muzzleFrame({ eyeLeft: [-0.4, 0.8, 0], eyeRight: [0.4, 0.8, 0], mouthLeft: [-0.5, 0, 0], mouthRight: [0.5, 0, 0], upperLip: [0, 0.03, tip], lowerLip: [0, -0.03, tip] } as unknown as FaceLandmarks)
+  ok('focinho curto (lagarto) usa a boca de bicho; gente e gato, não', !!at(0.52) && !at(0.39))
+  ok('lábios fundos atrás do bigode não viram focinho', !at(-0.6))
+  ok('modelo com os lados trocados ainda tem focinho', !!at(-1))
+}
+
+// ── Pálpebra de bicho: a pele em volta do olho continua nela, sem trazer a cor do vizinho ──
+{
+  const [c, r] = [[0.42, 0.34, 0.2], 0.13]
+  const m = { eyeLeft: [-0.51, 0.43, 0.2], eyeRight: [0.51, 0.43, 0.2], mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
+  const covers = (skin: (x: number, y: number, z: number) => Rgb) => {
+    const tint = (g: THREE.BufferGeometry) => { const q = g.getAttribute('position'); return g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => skin(q.getX(i), q.getY(i), q.getZ(i))).flat(), 3)) }
+    const ball = (s: number) => new THREE.SphereGeometry(r, 40, 30).translate(c[0] * s, c[1], c[2])
+    const geo = mergeGeometries([new THREE.SphereGeometry(1, 240, 180).scale(0.6, 0.5, 1.5), ball(-1), ball(1)].map(tint))!
+    const { lids } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ vertexColors: true }), 'm', 'l')
+    const tone = lids!.geometry.getAttribute('color')
+    return tone ? Array.from({ length: tone.count }, (_, i) => [tone.getX(i), tone.getY(i), tone.getZ(i)]) : []
+  }
+  const scales = covers((_x, _y, z) => (Math.floor(z / 0.04) % 2 ? [0.3, 0.3, 0.3] : [0.1, 0.1, 0.1])).map((q) => q[0])
+  ok('bicho: a pálpebra tem o desenho da pele, e não uma cor só', scales.filter((q) => q > 0.25).length > 50 && scales.filter((q) => q < 0.15).length > 50, scales.length)
+  const mask = covers((x, y) => (Math.abs(x) - y < 0.24 ? [0.6, 0.3, 0.01] : [0.8, 0.8, 0.8]))
+  ok('bicho: a pena branca além da pele amarela não entra na pálpebra', mask.length > 0 && mask.every((q) => q[2] < 0.35), [mask.length, mask.filter((q) => q[2] >= 0.35).length])
 }
 
 // ── Pintura que parece olho grande e não é, e o olho da foto limpo da pele ──
@@ -1011,6 +1049,7 @@ for (const [what, deep, tall] of [['sulco raso', 1, 0.7], ['boca funda', 3, 1]] 
   ok('curto, médio e longo são diferentes', !same(sizes[0], sizes[1]) && !same(sizes[1], sizes[2]), sizes.map(spread))
   ok('sem dentes e sem língua: as peças somem, o resto fica', (() => { const p = build({ teeth: { kind: 'none' }, tongue: false }); return !p.has('teeth') && !p.has('tongue') && p.has('gums') && p.has('inner') })())
   ok('sem íris: só o globo', (() => { const p = build({ iris: false }, true); return p.has('globe') && !p.has('iris') && !p.has('pupil') && !p.has('painted') })())
+  ok('língua fosca: a luz de trás não deixa clarão azulado', (plainRig.get('tongue')!.material as THREE.MeshStandardMaterial).roughness === 1)
   const g = plainRig.get('tongue')!.geometry
   const edges = new Map<string, number>()
   for (let t = 0; t < g.index!.count; t++) { const [a, b] = [g.index!.getX(t), g.index!.getX(t % 3 === 2 ? t - 2 : t + 1)].sort((x, y) => x - y); edges.set(`${a},${b}`, (edges.get(`${a},${b}`) ?? 0) + 1) }

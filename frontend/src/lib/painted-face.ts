@@ -266,8 +266,8 @@ function beastMouth(at: (p: P2) => number, depth: (x: number, y: number) => numb
   return { left: on(u0, v), right: on(u1, v), upper: on(u, m.v[0] - 1), lower: on(u, m.v[1] + 1) }
 }
 
-/** Nota mínima da linha da boca (0 a 2). Medido em 12 bichos: as certas dão de 1,65 para cima; focinho sem linha, até 1,17. */
-const SEAM = 1.5
+/** Nota mínima da linha da boca (0 a 2). Medido em 13 bichos: as certas dão de 1,48 para cima; focinho sem linha, até 1,17. */
+const SEAM = 1.4
 
 /**
  * Boca de bicho de cara chata (gato, lagarto, macaco) com os olhos já achados: a linha, de um lado ao outro, em que a
@@ -398,10 +398,13 @@ export function eyeRim(view: View, c: P2, apart: number): P2[] | null {
   const edge = (k: number) => k % N === 0 || k % N === N - 1 || k < N || k >= N * (N - 1)
   // Fecha a pupila e o brilho; solta fio de pelo encostado.
   let mark = gap.map((g) => g > 0.45 * high)
-  if (vivid) for (const [r, on] of [[3, true], [3, false]] as const) mark = grow(mark, r, on)
-  else {
-    // A parte clara que o traço preto cerca, mais o que ela cerca: a pupila.
-    const light = new Set(blob(tone.map((q) => !!q && q[0] > 0.45 * shine), 0.12, (l) => !l.some(edge)))
+  if (!vivid) {
+    // A parte clara que o traço preto cerca, mais o que ela cerca: a pupila. O traço fino falha num ponto e a parte clara vaza
+    // para o pelo branco: engrossa-se o traço e vale o corte mais baixo que o fecha em volta de algo do tamanho de um olho.
+    let inside: number[] = []
+    for (let part = 0.4; part < 0.9 && !inside.length; part += 0.05) inside = blob(grow(tone.map((q) => !!q && q[0] > part * shine), 1, false), 0.12, (l) => !l.some(edge) && l.length > 90)
+    const core = new Set(inside)
+    const light = new Set(grow(tone.map((_, k) => core.has(k)), 1, true).flatMap((m, k) => (m ? [k] : [])))
     if (!light.size) return null
     mark = tone.map((_, k) => light.has(k))
     for (;;) {
@@ -410,7 +413,7 @@ export function eyeRim(view: View, c: P2, apart: number): P2[] | null {
       for (const k of hole) { mark[k] = true; light.add(k) }
     }
   }
-  for (const [r, on] of [[2, false], [2, true]] as const) mark = grow(mark, r, on)
+  for (const [r, on] of [[vivid ? 3 : 5, true], [vivid ? 3 : 5, false], [2, false], [2, true]] as const) mark = grow(mark, r, on)
   const eye = blob(mark, 0.05)
   const [xs, ys] = [eye.map((k) => k % N), eye.map((k) => Math.floor(k / N))]
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]

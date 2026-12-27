@@ -2,6 +2,19 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.58 — 2026-12-27 (lagarto com olhos e boca de bicho; língua fosca; gato realista)
+
+- Língua fosca (`face-rig.ts`): a luz de trás batia de raspão e deixava um clarão cinza-azulado (nobre, meio-orc, ladino).
+- Pálpebra de bicho de focinho (`muzzle-rig.ts`): leva o desenho da pele rente ao olho (escamas, pelo), por cor
+  de vértice, em vez de uma cor só. A cor que já é outra coisa (pena branca além da pele amarela) fica de fora.
+- Focinho curto (lagarto) usa a boca e os olhos de bicho: corte de 0,60 para 0,45 larguras de boca (rosto chato
+  vai até 0,39; focinho, de 0,52 para cima), com 0,62 quando o eixo sai invertido (boca funda atrás do bigode).
+- Rede de criaturas (`creature-face.ts`): canto da boca achado no peito deixa de votar, em vez de derrubar a
+  leitura inteira. Sem teste automático (depende da rede); conferido montando o lagarto antes e depois.
+- Gato realista: nota mínima da linha da boca de 1,5 para 1,4 (a certa deu 1,48; erradas, até 1,17), e o
+  contorno do olho aguenta traço preto fino e falhado. A onça passa a fechar os olhos inteiros.
+- Nos 60 modelos relidos contra a 0.7.57, só o lagarto muda.
+
 ## 0.7.57 — 2026-12-27 (onça com os próprios olhos; narigão de desenho não é bico)
 
 - Onça (`painted-face.ts`, `eyeRim`): olho claro em pelo malhado é achado pelo traço preto em volta, quando a
