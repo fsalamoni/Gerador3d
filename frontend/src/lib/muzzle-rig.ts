@@ -37,8 +37,10 @@ const v = (a: V3) => new THREE.Vector3(a[0], a[1], a[2])
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
 const smooth = (x: number) => { const t = clamp01(x); return t * t * (3 - 2 * t) }
 
-/** Focinho mais comprido que isto (em larguras de boca) usa este rig. Humano fica em 0,2 a 0,3. */
-const MIN_LENGTH = 0.6
+/** Focinho mais comprido que isto (em larguras de boca) usa este rig. Medido em 60 modelos: rosto chato vai até 0,39; focinho, de 0,52 para cima. */
+const MIN_LENGTH = 0.45
+/** Eixo invertido: lados trocados ou lábios fundos atrás do bigode (Papai Noel dá 0,6), que não são focinho. */
+const SUNK = 0.62
 /** Tamanho dos dentes escolhido pelo usuário: quanto a coroa cresce. */
 export const TOOTH_SIZE = { short: 0.6, medium: 1, long: 1.5 }
 /** Abertura da mandíbula com jawOpen = 1. */
@@ -61,11 +63,12 @@ export function muzzleFrame(lm: FaceLandmarks): Muzzle | null {
   const fwd = v(lm.upperLip).add(v(lm.lowerLip)).multiplyScalar(0.5).sub(origin)
   fwd.addScaledVector(right, -fwd.dot(right))
   const length = fwd.length() / width
-  if (!(length > MIN_LENGTH) || !Number.isFinite(length)) return null
+  if (!Number.isFinite(length)) return null
   fwd.normalize()
   const up = new THREE.Vector3().crossVectors(fwd, right)
   const eyes = v(lm.eyeLeft).add(v(lm.eyeRight)).multiplyScalar(0.5).sub(origin)
   const mirrored = eyes.dot(up) < 0
+  if (!(length > (mirrored ? SUNK : MIN_LENGTH))) return null
   if (mirrored) up.negate()
   return { origin, right, up, fwd, width, length, mirrored, lips: [lm.upperLip, lm.lowerLip] }
 }
@@ -651,9 +654,69 @@ export function buildMuzzleRig(
       [`eyeLookUp${eye.name}`, gaze(eye, eye.b)], [`eyeLookDown${eye.name}`, gaze(eye, neg(eye.b))])
   }
 
+  /** Cor da pele mais de fora na direção (az, el) do olho; `null` sem textura nem cor por vértice. */
+  function skinAround(): ((eye: Eye, az: number, el: number) => THREE.Color | null) | null {
+    const [uv, tint] = [source.getAttribute('uv'), source.getAttribute('color')]
+    const texel = uv ? readTexels(material as THREE.MeshStandardMaterial, 1024) : null
+    if (!texel && !tint) return null
+    const own = (material as THREE.MeshStandardMaterial).color ?? new THREE.Color(1, 1, 1)
+    const first = source.getAttribute('position').count
+    const near = new Map(eyes.map((eye) => {
+      const c = new THREE.Vector3(...eye.c)
+      const list: { ids: number[]; tri: THREE.Triangle; ball: THREE.Sphere }[] = []
+      for (let t = 0; t < edit.tri.length; t += 3) {
+        const ids = [edit.tri[t], edit.tri[t + 1], edit.tri[t + 2]]
+        if (ids.some((i) => i >= first)) continue
+        const at = ids.map((i) => new THREE.Vector3(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]))
+        if (at.every((q) => q.distanceTo(c) > 2.2 * eye.R)) continue
+        list.push({ ids, tri: new THREE.Triangle(at[0], at[1], at[2]), ball: new THREE.Sphere().setFromPoints(at) })
+      }
+      return [eye.name, list]
+    }))
+    return (eye, az, el) => {
+      const ray = new THREE.Ray(new THREE.Vector3(...eye.c), new THREE.Vector3(...[0, 1, 2].map((k) =>
+        Math.cos(el) * (Math.cos(az) * eye.n[k] + Math.sin(az) * eye.a[k]) + Math.sin(el) * eye.b[k]) as V3))
+      let [far, best]: [number, THREE.Color | null] = [0, null]
+      const hit = new THREE.Vector3()
+      for (const { ids, tri, ball } of near.get(eye.name)!) {
+        if (!ray.intersectsSphere(ball) || !ray.intersectTriangle(tri.a, tri.b, tri.c, false, hit)) continue
+        const len = hit.distanceTo(ray.origin)
+        if (len > 2.2 * eye.R || len <= far) continue
+        far = len
+        const w = tri.getBarycoord(hit, new THREE.Vector3())!.toArray()
+        const mix = (f: (i: number) => number) => ids.reduce((sum, i, k) => sum + f(i) * w[k], 0)
+        best = texel
+          ? new THREE.Color().setRGB(...texel(mix((i) => uv.getX(i)), mix((i) => uv.getY(i))).map((t) => t / 255) as V3, THREE.SRGBColorSpace)
+          : new THREE.Color(mix((i) => tint.getX(i)), mix((i) => tint.getY(i)), mix((i) => tint.getZ(i)))
+        best.multiply(own)
+      }
+      return best
+    }
+  }
+
+  /** A pele a `away` da beira de baixo do olho. Onde ela já é outra coisa (pena branca além da pele amarela da águia), vale a cor da beira;
+   *  se nem a beira parece a pele em volta (`flat`), é o próprio globo, saltado: `null`. */
+  function rimSkin(hide: NonNullable<ReturnType<typeof skinAround>>, eye: Eye, flat: THREE.Color): (az: number, away: number) => THREE.Color | null {
+    const toLab = (q: THREE.Color): V3 => { const h = q.clone().convertLinearToSRGB(); return lab([h.r * 255, h.g * 255, h.b * 255]) }
+    const edge = Array.from({ length: 27 }, (_, k) => hide(eye, eye.az[0] + ((eye.az[1] - eye.az[0]) * (k % 9)) / 8, eye.bottom - 0.05 - 0.05 * Math.floor(k / 9))).filter((q): q is THREE.Color => !!q)
+    if (!edge.length) return () => null
+    const tones = edge.map(toLab)
+    const off = (x: V3, y: V3) => Math.hypot(x[1] - y[1], x[2] - y[2])
+    const typical = tones.map((q, k) => [tones.reduce((sum, t) => sum + Math.hypot(q[0] - t[0], off(q, t)), 0), k]).reduce((x, y) => (y[0] < x[0] ? y : x))[1]
+    if (off(tones[typical], toLab(flat)) > 35) return () => null
+    return (az, away) => {
+      const q = hide(eye, az, eye.bottom - away)
+      return q && off(toLab(q), tones[typical]) < 18 ? q : edge[typical]
+    }
+  }
+
   /** Pálpebras: duas cascas sobre o globo; a de cima desce a maior parte, a de baixo sobe o resto. */
   function buildLids(): THREE.Mesh {
-    const [ROWS, COLS] = eyes.some((eye) => eye.paint) ? [10, 24] : [6, 14]
+    const [ROWS, COLS] = eyes.some((eye) => eye.paint) ? [10, 24] : [16, 32]
+    const hide = eyes.some((eye) => !eye.paint) ? skinAround() : null
+    const flat = eyes.find((eye) => eye.paint)?.paint!.color ?? skinColor(material as THREE.MeshStandardMaterial, source, around)
+    /** Cor de cada vértice: a pele rente ao olho, dobrada para dentro como uma pálpebra de verdade. */
+    const tint: (THREE.Color | null)[] = []
     const at: number[] = []
     const index: number[] = []
     const shut = new Map<string, number[]>()
@@ -696,8 +759,9 @@ export function buildMuzzleRig(
             from[i] = from[i].map((q, x) => q + (d[x] / len) * lack) as V3
           }
         }
-        from.forEach((q, i) => { at.push(...q); const end = i <= COLS ? q : to[i]; move.push(end[0] - q[0], end[1] - q[1], end[2] - q[2]) })
+        from.forEach((q, i) => { at.push(...q); tint.push(paint.color); const end = i <= COLS ? q : to[i]; move.push(end[0] - q[0], end[1] - q[1], end[2] - q[2]) })
       }
+      const strip = hide && !eye.paint ? rimSkin(hide, eye, flat) : null
       // [margem de onde sai, fração do caminho que percorre (negativa: sobe)]
       for (const [edge, share] of [[eye.top + 0.06, 0.72], [eye.bottom - 0.06, -0.33]]) {
       const base = at.length / 3
@@ -712,6 +776,9 @@ export function buildMuzzleRig(
           const closed = spot(az, edge - (share * travel * j) / ROWS)
           at.push(...open)
           move.push(closed[0] - open[0], closed[1] - open[1], closed[2] - open[2])
+          // As duas usam a pele de baixo (acima é sobrancelha ou crista, de outra cor), indo e voltando na faixa rente ao olho.
+          const deep = (Math.abs(share) * travel * j) / ROWS
+          tint.push(strip && strip(az, 0.05 + 0.3 - Math.abs((deep % 0.6) - 0.3)))
         }
       }
       for (let j = 0; j < ROWS; j++) for (let k = 0; k < COLS; k++) {
@@ -757,8 +824,8 @@ export function buildMuzzleRig(
       attr.name = `${name}${eye.name}`
       return attr
     }))
-    const skin = material as THREE.MeshStandardMaterial
-    const lidMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: eyes.find((eye) => eye.paint)?.paint!.color ?? skinColor(skin, source, around), roughness: 0.8, metalness: 0 }))
+    if (hide) geo.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(tint.flatMap((q) => (q ?? flat).toArray())), 3))
+    const lidMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: hide ? 0xffffff : flat, vertexColors: !!hide, roughness: 0.8, metalness: 0 }))
     lidMesh.name = lidName
     lidMesh.updateMorphTargets()
     return lidMesh
