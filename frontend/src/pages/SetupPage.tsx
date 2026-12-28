@@ -175,7 +175,7 @@ export default function SetupPage() {
               <h2 className="font-semibold text-white">Criação em 3D</h2>
               <p className="mt-1 text-sm text-slate-400">
                 Cria o personagem 3D a partir de uma imagem ou de um texto, na placa de vídeo NVIDIA deste PC.
-                Instale primeiro a parte básica e, se a placa tiver 12 GB ou mais, a de alta qualidade.
+                {!gen?.ready && ' Instale primeiro a parte básica e, se a placa tiver 12 GB ou mais, a de alta qualidade.'}
               </p>
               <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-300">
                 <span className="flex items-center gap-1.5"><Dot ok={!!gen?.torch} /> PyTorch</span>
@@ -209,7 +209,10 @@ export default function SetupPage() {
                 return (
                   <button
                     key={b}
-                    onClick={() => { void localSetBackend(b).then(() => setBackend(b)) }}
+                    onClick={() => {
+                      if (b !== backend && info?.installable === false && !window.confirm(`O app não instala o ${label}. Ele só funciona se você mesmo o instalou neste PC. Trocar mesmo assim?`)) return
+                      void localSetBackend(b).then(() => setBackend(b))
+                    }}
                     title={info ? `${info.note} (mín. ${info.minVramGb} GB${info.texture ? ' · textura PBR' : ''})` : undefined}
                     className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
                       backend === b
@@ -273,10 +276,10 @@ export default function SetupPage() {
             <button
               disabled={busy}
               onClick={() => install('hunyuan')}
-              className="mt-3 inline-flex items-center gap-2 rounded-lg border border-fuchsia-500/40 bg-fuchsia-600/15 px-4 py-2 text-sm font-semibold text-fuchsia-100 transition hover:bg-fuchsia-600/25 disabled:opacity-50"
+              className={`mt-3 inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm transition disabled:opacity-50 ${gen?.hunyuan ? 'border-white/15 text-slate-300 hover:bg-white/5' : 'border-fuchsia-500/40 bg-fuchsia-600/15 font-semibold text-fuchsia-100 hover:bg-fuchsia-600/25'}`}
             >
               <Download className="h-4 w-4" />
-              {gen?.hunyuan ? '✓ Instalado — reinstalar só se der erro' : 'Instalar a alta qualidade (opcional)'}
+              {gen?.hunyuan ? 'Reinstalar (só se der erro)' : 'Instalar a alta qualidade (opcional)'}
             </button>
           </div>
         )}

@@ -146,6 +146,7 @@ export default function StudioPage() {
     setSource({ kind: last.kind, url: last.url, label: last.label })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, source])
+  const [query, setQuery] = useState('')
   const recentItems = recent.flatMap((u) => items.filter((i) => i.url === u).slice(0, 1)).slice(0, recentShown)
   const isActive = (i: { kind: string; url: string }) => source.kind !== 'none' && source.kind === i.kind && source.url === i.url
   // Quem chega pela biblioteca traz só o endereço: o nome vem da lista.
@@ -307,7 +308,7 @@ export default function StudioPage() {
             )}
 
             {/* Webcam preview */}
-            <div className="absolute bottom-3 right-3 w-32 overflow-hidden rounded-lg border border-white/20 bg-black/60">
+            <div className={`absolute bottom-3 right-3 w-32 overflow-hidden rounded-lg border border-white/20 bg-black/60 ${running ? '' : 'hidden'}`}>
               <video
                 ref={videoRef}
                 className="h-auto w-full -scale-x-100"
@@ -487,7 +488,7 @@ export default function StudioPage() {
         </div>
 
         {/* Controls */}
-        <div className="space-y-4">
+        <div className="flex flex-col gap-4">
           {rigMode ? (
             <FaceRigPanel
               avatar={avatarRef}
@@ -590,7 +591,7 @@ export default function StudioPage() {
           {!rigMode && (
           <>
           {/* Avatar source */}
-          <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+          <div className="order-first rounded-2xl border border-white/10 bg-white/[0.03] p-4">
             <button
               type="button" aria-expanded={listOpen} onClick={() => setListOpen((o) => !o)}
               className="flex w-full items-center justify-between gap-2 text-left text-xs font-medium uppercase tracking-wider text-slate-500 hover:text-slate-300"
@@ -626,6 +627,13 @@ export default function StudioPage() {
             )}
 
             {/* Rolagem própria: a lista cresce sem empurrar os botões de baixo para fora da tela. */}
+            {listOpen && items.length > 8 && (
+              <input
+                type="search" value={query} onChange={(e) => setQuery(e.target.value)}
+                placeholder={`Buscar entre ${items.length} personagens`} aria-label="Buscar personagem pelo nome"
+                className="mt-3 w-full rounded-lg border border-white/10 bg-slate-900 px-3 py-1.5 text-sm text-slate-200 placeholder:text-slate-500"
+              />
+            )}
             <div className={listOpen ? 'mt-3 max-h-72 space-y-2 overflow-y-auto pr-1' : 'hidden'}>
               <SourceButton
                 active={source.kind === 'none'}
@@ -633,7 +641,7 @@ export default function StudioPage() {
                 tag="Pronto"
                 onClick={() => setSource({ kind: 'none' })}
               />
-              {items.map((i) => (
+              {items.filter((i) => i.label.toLowerCase().includes(query.trim().toLowerCase())).map((i) => (
                 <SourceButton key={i.url} active={isActive(i)} label={i.label} tag={i.made ? 'Seu' : 'Pronto'} onClick={() => setSource({ kind: i.kind, url: i.url, label: i.label })} />
               ))}
 
