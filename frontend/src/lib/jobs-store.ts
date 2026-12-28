@@ -186,3 +186,6 @@ export function subscribeJobs(
     window.removeEventListener('storage', handler)
   }
 }
+
+/** Para buscar por nome: sem acento e sem diferença de maiúsculas ("anao" acha "Anão"). */
+export const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()

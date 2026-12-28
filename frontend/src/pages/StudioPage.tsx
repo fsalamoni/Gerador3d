@@ -18,7 +18,7 @@ import FaceRigPanel from '../components/FaceRigPanel'
 import ModelHeadPanel, { CreatureTint } from '../components/ModelHeadPanel'
 import { useFaceTracking } from '../hooks/useFaceTracking'
 import BroadcastCard from '../components/BroadcastCard'
-import { jobName, subscribeJobs } from '../lib/jobs-store'
+import { jobName, subscribeJobs, fold } from '../lib/jobs-store'
 import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, restoreVersion, saveView, type AvatarLive, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
 import { upload3DModel } from '../lib/upload-service'
 import { IS_LOCAL } from '../lib/runtime'
@@ -147,6 +147,7 @@ export default function StudioPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, source])
   const [query, setQuery] = useState('')
+  const shownItems = fold(query) ? items.filter((i) => fold(i.label).includes(fold(query))) : items
   const recentItems = recent.flatMap((u) => items.filter((i) => i.url === u).slice(0, 1)).slice(0, recentShown)
   const isActive = (i: { kind: string; url: string }) => source.kind !== 'none' && source.kind === i.kind && source.url === i.url
   // Quem chega pela biblioteca traz só o endereço: o nome vem da lista.
@@ -290,7 +291,7 @@ export default function StudioPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Avatar viewport */}
         <div className="lg:col-span-2">
-          <div ref={stage} className={`relative h-[28rem] overflow-hidden rounded-2xl border border-white/10 bg-slate-900 ${rigMode || !modelUrl ? '' : 'cursor-grab touch-none'}`}>
+          <div ref={stage} className={`relative h-[28rem] overflow-hidden rounded-2xl border border-white/10 bg-slate-900 ${rigMode ? 'lg:sticky lg:top-0 lg:z-10' : modelUrl ? 'cursor-grab touch-none' : ''}`}>
             <AvatarCanvas
               key={reload}
               ref={avatarRef}
@@ -635,13 +636,15 @@ export default function StudioPage() {
               />
             )}
             <div className={listOpen ? 'mt-3 max-h-72 space-y-2 overflow-y-auto pr-1' : 'hidden'}>
-              <SourceButton
-                active={source.kind === 'none'}
-                label={t('studio.sourceNone')}
-                tag="Pronto"
-                onClick={() => setSource({ kind: 'none' })}
-              />
-              {items.filter((i) => i.label.toLowerCase().includes(query.trim().toLowerCase())).map((i) => (
+              {fold(query) ? shownItems.length === 0 && <p className="text-sm text-slate-400">Nenhum personagem com esse nome.</p> : (
+                <SourceButton
+                  active={source.kind === 'none'}
+                  label={t('studio.sourceNone')}
+                  tag="Pronto"
+                  onClick={() => setSource({ kind: 'none' })}
+                />
+              )}
+              {shownItems.map((i) => (
                 <SourceButton key={i.url} active={isActive(i)} label={i.label} tag={i.made ? 'Seu' : 'Pronto'} onClick={() => setSource({ kind: i.kind, url: i.url, label: i.label })} />
               ))}
 

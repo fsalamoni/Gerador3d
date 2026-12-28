@@ -2,6 +2,18 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.79 — 2026-12-28 (Expressões faciais: o personagem acompanha a rolagem)
+
+- Estúdio, modo de rosto (`StudioPage.tsx`): em tela larga o personagem fica preso no alto enquanto o painel de
+  expressões rola. Antes, quem descia até "Testar (segure)", cores, dentes ou intensidade deixava de ver o personagem
+  e não via o efeito do que mexia.
+- Busca da Biblioteca e do Estúdio sem depender de acento nem de maiúsculas ("anao" acha "Anão"; `fold` em
+  `jobs-store.ts`). No Estúdio, busca sem resultado avisa, e a cabeça de demonstração sai dos resultados.
+- Painel de expressões (`FaceRigPanel.tsx`): "Riggar tudo automaticamente" vira "Montar o rosto automaticamente".
+- Conferido em navegador: o personagem segue à vista com o painel rolado até o fim; painel do rig 14, painel 11,
+  Biblioteca, Gerar, Mesa e Configuração 23, quadro de transmissão 17.
+- Limites: em tela estreita (uma coluna) o personagem não fica preso; ali ele ocuparia a tela toda.
+
 ## 0.7.78 — 2026-12-28 (Estúdio: o personagem vem primeiro; Configuração sem troca acidental de modelo)
 
 - Estúdio (`StudioPage.tsx`): o quadro "Personagem" sobe para o alto da coluna, antes da câmera e da transmissão, pois
