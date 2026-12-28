@@ -19,7 +19,6 @@ import { movePoints } from '../lib/face-landmark-detect'
 import LookFields from './LookFields'
 import { DEFAULT_RECIPE, loadRecipe, saveRecipe, undoGroup, type AvatarLook, type AvatarRecipe } from '../lib/avatar-recipe'
 import { CREATURE_PRESETS } from '../lib/creature-presets'
-import { muzzleFrame } from '../lib/muzzle-rig'
 import { upload3DModel } from '../lib/upload-service'
 import CopilotPhotoButton from './CopilotPhotoButton'
 import VoiceLipSync from './VoiceLipSync'
@@ -136,8 +135,6 @@ export default function FaceRigPanel({
   }, [])
 
   const ready = REQUIRED.every((k) => marks[k])
-  // A detecção só sabe "focinho" e "ave": felino, réptil e canino ficam para a pessoa dizer.
-  const snout = ready && presetId === 'human' && !!muzzleFrame(marks as FaceLandmarks)
   // Boca marcada longe da que o detector achou: abre fora do rosto (tabaxi, no cachecol). Só avisa.
   // ponytail: limites de poucos casos (0,20 medido com folga; largura é palpite), e só vale enquanto o
   // painel lembra do que achou sozinho; guardar na receita se o aviso fizer falta ao reabrir.
@@ -516,6 +513,31 @@ export default function FaceRigPanel({
         </p>
       )}
 
+      <div className="mt-3 rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-2">
+        <p className="text-[11px] leading-snug text-slate-300">
+          Que tipo de rosto é? <span className="text-slate-500">(muda olhos, dentes e presas)</span>
+        </p>
+        <div className="mt-1 flex flex-wrap gap-1">
+          {CREATURE_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              aria-pressed={p.id === presetId}
+              disabled={busy !== ''}
+              onClick={() => {
+                setPresetId(p.id)
+                if (built) buildWith(gain, interior, eyes, hair, p.id)
+              }}
+              className={p.id === presetId
+                ? 'rounded border border-brand-400 bg-brand-600/40 px-2 py-0.5 text-[11px] text-white'
+                : 'rounded border border-white/10 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-white/10 disabled:opacity-50'}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <button
         onClick={autoRigAll}
         disabled={busy !== ''}
@@ -667,49 +689,6 @@ export default function FaceRigPanel({
           </span>
         </span>
       </label>
-
-      <div className="mt-2 rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-2">
-        <label className="text-[11px] leading-snug text-slate-300">
-          Espécie / aparência <span className="text-slate-500">(olhos + boca)</span>
-        </label>
-        <select
-          value={presetId}
-          onChange={(e) => {
-            const pid = e.target.value
-            setPresetId(pid)
-            if (built) buildWith(gain, interior, eyes, hair, pid)
-          }}
-          className="mt-1 w-full rounded-md border border-white/10 bg-slate-800/60 px-2 py-1 text-xs text-slate-100"
-        >
-          {CREATURE_PRESETS.map((p) => (
-            <option key={p.id} value={p.id}>{p.label}</option>
-          ))}
-        </select>
-        {snout && (
-          <div className="mt-1.5 rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-1.5 text-[11px] text-amber-100">
-            Este rosto tem focinho. Que criatura é? Com a espécie certa ele ganha presas e olho próprios.
-            <div className="mt-1 flex flex-wrap gap-1">
-              {CREATURE_PRESETS.filter((p) => ['feline', 'reptile', 'canine'].includes(p.id)).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => {
-                    setPresetId(p.id)
-                    if (built) buildWith(gain, interior, eyes, hair, p.id)
-                  }}
-                  className="rounded border border-amber-300/40 px-2 py-0.5 text-[11px] hover:bg-amber-300/20"
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        <p className="mt-1 text-[10px] text-slate-500">
-          Humano por padrão. Felino/réptil = pupila em fenda + presas; "olhos grandes" = estilo anime.
-          Afeta os olhos/boca criados acima.
-        </p>
-      </div>
 
       {mat && (
         <div className="mt-2 rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-2">
