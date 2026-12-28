@@ -2,6 +2,21 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.88 — 2026-12-28 (Felino, pálpebra de criatura e dentes dentro do queixo)
+
+- Dentes de baixo: a raiz não fura mais o queixo quando a boca é marcada perto dele (barba, correção à mão).
+- Espécie Felino: presas, dentes da frente miúdos (`incisors`) e o olho pintado do modelo fica (`keepPainted`,
+  também em Réptil e Canino; antes trocava por um globo de fábrica).
+- Olhos de criatura com globo esculpido: a pálpebra cobre o globo inteiro, e não só a íris, e é feita com a pele
+  do próprio personagem em volta do olho (`lidSkin` em `muzzle-rig.ts`). Um globo certo e uma fenda do outro lado:
+  vale o espelho do certo.
+- Sorriso e tristeza de focinho mais fortes (`mouthSmile`/`mouthFrown`).
+- Montagem um pouco mais lenta em criatura (Draconato de D&D 2,4 s -> 3,3 s; Kobold de D&D 0,9 -> 1,0 s).
+- Conferido: `tests/rosto.ts` 280 (5 novos), painel do rig 14, mesa 22, reajuste 10, `tsc` e builds.
+- Limites: quem já está montado só muda ao ser montado de novo. Os tabaxis salvos como "Humano" só ganham presas e
+  olho de gato se passarem a Felino. Kobold de D&D deixa uma lua fina do aro verde na pálpebra direita; Lagarto tem
+  mancha escura no olho direito; bigode e canto da boca rasgados do Tabaxi rajado são da malha dele.
+
 ## 0.7.87 — 2026-12-28 (Reajustar um rosto já montado sem abrir buracos)
 
 - Corrigido: num rosto já montado, o clique para remarcar um ponto passava pelo furo do olho ou da boca e marcava

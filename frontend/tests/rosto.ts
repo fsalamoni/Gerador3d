@@ -15,6 +15,7 @@ import { blunted, crease, crooked, facing, missesMouth, onBrows, sameFace, sameP
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
 import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, paintedFace, seamMouth, underMoustache } from '../src/lib/painted-face'
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
+import { presetById } from '../src/lib/creature-presets'
 import { beakTip, better, lipLine, longBeak, startsOf, type Start } from '../src/lib/creature-face'
 
 let failed = 0
@@ -481,6 +482,29 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
   }
 }
 
+// Espécie Felino num gato de olho pintado: o olho dele fica (trocava por um globo de fábrica), e os dentes da frente são miúdos.
+{
+  const { mesh } = rig(eyeAt(4.2, 3.6, 1.2), true)
+  const cat = presetById('feline')!
+  const build = (incisors?: number) => {
+    buildFaceRig(mesh, marks(true), tpl, { gain: 1, mouth: true, eyes: true, mouthOptions: { ...cat.mouth, incisors }, eyeOptions: cat.eye })
+    const names: string[] = []
+    mesh.traverse((o) => { names.push(o.name) })
+    let high = 0
+    mesh.traverse((o) => {
+      if (!/teeth/i.test(o.name)) return
+      const at = (o as THREE.Mesh).geometry.getAttribute('position')
+      const mid = (marks(true).mouthLeft[0] + marks(true).mouthRight[0]) / 2
+      const ys = Array.from({ length: at.count }, (_, v) => v).filter((v) => Math.abs(at.getX(v) - mid) < 0.5).map((v) => at.getY(v))
+      high = Math.max(...ys) - Math.min(...ys)
+    })
+    return { names, high }
+  }
+  const [human, small] = [build(1), build(cat.mouth?.incisors)]
+  ok('felino: o olho pintado do modelo continua', small.names.some((n) => n.endsWith('_painted')), small.names)
+  ok('felino: dentes da frente miúdos', small.high > 0 && small.high < 0.95 * human.high, [human.high, small.high, small.names])
+}
+
 // Remarcar um ponto no rosto já montado: pelo buraco do olho o raio só batia na nuca, e o rosto seguinte saía furado.
 {
   const { mesh } = rig(() => [120, 80, 60])
@@ -790,6 +814,16 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   }
 }
 
+// Boca marcada perto do queixo (barba, correção à mão): os dentes de baixo saíam pelo pescoço, com a boca fechada.
+{
+  const under = ref(62)[1] - 1.4
+  const { mesh, parts } = rig(() => SKIN, true, 0, undefined, ([x, y, z]) => [x, y, z - 7 * Math.min(1, Math.max(0, (under - y) / 0.4))])
+  const at = parts.find((m) => m.name.endsWith('_teeth'))!.geometry.getAttribute('position')
+  const skin = front(mesh, 'jawOpen', 0)
+  const out = Array.from({ length: at.count }, (_, v) => at.getZ(v) - skin(at.getX(v), at.getY(v))).filter((d) => d > 0)
+  ok('boca marcada perto do queixo: os dentes não furam a pele embaixo dele', out.length === 0, `${out.length} de ${at.count}, até ${Math.max(...out)}`)
+}
+
 // Presa de meio-orc: sai de trás do lábio de baixo e passa pela frente do de cima. Vai inteira com a mandíbula.
 {
   const [lipY, e] = [ref(62)[1], [marks(false).eyeLeft, marks(false).eyeRight]]
@@ -897,7 +931,7 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   }
   const [above, below] = [lift('mouthSmileRight', (x, y) => x > 0.4 && y > 0 && y < 0.1), lift('mouthSmileRight', (x, y) => x > 0.4 && y < 0 && y > -0.1)]
   const middle = lift('mouthSmileRight', (x, y) => Math.abs(x) < 0.05 && Math.abs(y) < 0.1)
-  ok('focinho: o sorriso ergue o lado da boca na frente, e o meio fica', Math.max(...above) > 0.1 && Math.max(...middle) < 0.03, [Math.max(...above), Math.max(...middle)])
+  ok('focinho: o sorriso ergue o lado da boca na frente, e o meio fica', Math.max(...above) > 0.17 && Math.max(...middle) < 0.03, [Math.max(...above), Math.max(...middle)])
   ok('focinho: o sorriso leva os dois beiços juntos, sem abrir fresta', below.length > 0 && Math.max(...above) - Math.max(...below) < 0.03, [Math.max(...above), Math.max(...below)])
   // Na borda do corte há um vértice de cada beiço no mesmo lugar; o de baixo é o que desce com a mandíbula.
   const go = (name: string, v: number) => geometry.morphAttributes.position.find((a) => a.name === name)!.getY(v)
@@ -1079,6 +1113,50 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
   let close = Infinity
   for (let i = 0; i < at.count; i++) close = Math.min(close, Math.hypot(...front.map((q, k) => at.getComponent(i, k) + d.getComponent(i, k) - q)))
   ok('focinho: pupila em fenda, e a pálpebra ainda cobre o olho inteiro', close < 0.25 * r, close / r)
+}
+
+// ── Draconato: a íris viva é só um pedaço do globo esculpido; a pálpebra cobria a íris e deixava o resto do olho aberto ──
+{
+  // Modelo com textura de verdade: o Node não tem tela, e aqui a "imagem" é uma fileira de cores lisas.
+  const own = (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas
+  const inks: Rgb[] = [[96, 60, 30], [240, 150, 10], [8, 8, 10], [70, 45, 22]]
+  ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = class {
+    getContext() { return { drawImage() {}, getImageData: (_x: number, _y: number, S: number) => ({ data: Uint8ClampedArray.from({ length: S * S * 4 }, (_, i) => [...inks[Math.floor(((i >> 2) % S) / S * inks.length)], 255][i % 4]) }) } }
+  }
+  const [c, r] = [[0.42, 0.34, 0.2], 0.13]
+  const ink = (g: THREE.BufferGeometry, which: (p: THREE.Vector3) => number) => {
+    const q = g.getAttribute('position')
+    return g.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => [(which(new THREE.Vector3().fromBufferAttribute(q, i)) + 0.5) / inks.length, 0.5]).flat(), 2))
+  }
+  const look = (s: number) => new THREE.Vector3(0.5 * s, 0.5, 0.7).normalize()
+  const ball = (s: number) => ink(new THREE.SphereGeometry(r, 160, 120).translate(c[0] * s, c[1], c[2]), (p) => {
+    const d = p.sub(new THREE.Vector3(c[0] * s, c[1], c[2])).normalize()
+    const iris = look(s).add(new THREE.Vector3(-0.25 * s, 0, 0.15)).normalize()
+    return d.angleTo(iris) < 0.12 ? 2 : d.angleTo(iris) < 0.42 ? 1 : 3
+  })
+  const geo = mergeGeometries([ink(new THREE.SphereGeometry(1, 240, 180).scale(0.6, 0.5, 1.5), () => 0), ball(-1), ball(1)])!
+  const eyeOf = (s: number) => new THREE.Vector3(c[0] * s, c[1], c[2]).addScaledVector(look(s), r).toArray() as V3
+  const m = { eyeLeft: eyeOf(-1), eyeRight: eyeOf(1), mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
+  const map = new THREE.Texture({ width: 4, height: 1 } as unknown as HTMLImageElement)
+  const { lids, geometry } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ map }), 'm', 'l')
+  ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = own
+  const [cover, flesh] = [lids!, new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }))]
+  ;(cover.material as THREE.Material).side = THREE.DoubleSide
+  for (const name of ['eyeBlinkLeft', 'eyeBlinkRight']) cover.morphTargetInfluences![cover.morphTargetDictionary![name]] = 1
+  let [bare, tried] = [0, 0]
+  for (const s of [-1, 1]) for (let turn = 0; turn < 12; turn++) for (const wide of [0, 0.25, 0.5]) {
+    const side = new THREE.Vector3(0, 1, 0).cross(look(s)).normalize().applyAxisAngle(look(s), (turn * Math.PI) / 6)
+    const out = look(s).multiplyScalar(Math.cos(wide)).addScaledVector(side, Math.sin(wide))
+    const ray = new THREE.Raycaster(new THREE.Vector3(c[0] * s, c[1], c[2]).addScaledVector(out, 1), out.clone().negate())
+    const [a, b] = [ray.intersectObject(cover)[0], ray.intersectObject(flesh)[0]]
+    tried++
+    if (b && !(a && a.distance < b.distance)) bare++
+  }
+  ok('draconato: a pálpebra fechada cobre o olho esculpido inteiro, e não só a íris', bare === 0, `${bare}/${tried}`)
+  // A cor é a da pele em volta: nada do amarelo da íris na pálpebra.
+  const [px, at] = [(cover.material as THREE.MeshStandardMaterial).map!.image as { data: Uint8Array; width: number; height: number }, cover.geometry.getAttribute('uv')]
+  const gold = Math.max(...Array.from({ length: at.count }, (_, v) => { const k = (Math.min(px.height - 1, Math.floor(at.getY(v) * px.height)) * px.width + Math.min(px.width - 1, Math.floor(at.getX(v) * px.width))) * 4; return px.data[k] }))
+  ok('draconato: a pálpebra não leva o amarelo da íris', gold < 130, gold)
 }
 
 // ── Minotauro: sem globo esculpido, a esfera assentava na bochecha e a pálpebra saía três vezes maior que o olho ──
