@@ -13,8 +13,8 @@ import { useFaceTracking } from '../hooks/useFaceTracking'
 import { DEFAULT_RECIPE, loadRecipe } from '../lib/avatar-recipe'
 import { subscribeJobs } from '../lib/jobs-store'
 import {
-  decodeFrame, encodeFrame, FRAME_BYTES, glbProblem, joinAsPlayer, keepFile, myPlayerId, parsePlayer,
-  parseRoom, readFile, restFrame, sha256, toRest, type Character, type PlayerLink, type PlayerStatus,
+  decodeFrame, encodeFrame, FRAME_BYTES, joinAsPlayer, myPlayerId, packCharacter, parsePlayer,
+  parseRoom, readFile, restFrame, toRest, type Character, type PlayerLink, type PlayerStatus,
 } from '../lib/mesa'
 import type { GenerationJob } from '../lib/firestore-types'
 
@@ -152,21 +152,13 @@ export default function MesaPlayerPage() {
       setBusy(false)
     }
   }
-  async function fromBytes(bytes: ArrayBuffer, kind: 'vrm' | 'glb', recipe: Character['recipe']): Promise<Character> {
-    const why = glbProblem(bytes)
-    if (why) throw new Error(why)
-    const hash = await sha256(bytes)
-    await keepFile(hash, bytes)
-    if (!(await readFile(hash))) throw new Error('Este navegador não conseguiu guardar o arquivo (disco cheio ou janela anônima).')
-    return { kind, hash, recipe }
-  }
   const fromFile = (file: File) => choose(file.name, async () =>
-    fromBytes(await file.arrayBuffer(), file.name.toLowerCase().endsWith('.vrm') ? 'vrm' : 'glb', null))
+    packCharacter(await file.arrayBuffer(), file.name.toLowerCase().endsWith('.vrm') ? 'vrm' : 'glb', null))
   const fromApp = (label: string, path: string) => choose(label, async () => ({ kind: 'glb', path, recipe: await loadRecipe(path) }))
   const fromLibrary = (label: string, src: string, kind: 'vrm' | 'glb') => choose(label, async () => {
     const res = await fetch(src)
     if (!res.ok) throw new Error('Não foi possível abrir esse modelo da biblioteca.')
-    return fromBytes(await res.arrayBuffer(), kind, await loadRecipe(src))
+    return packCharacter(await res.arrayBuffer(), kind, await loadRecipe(src))
   })
 
   const library = jobs.flatMap((j) => {

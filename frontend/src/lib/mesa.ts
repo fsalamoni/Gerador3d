@@ -59,9 +59,10 @@ export const myPlayerId = (): string => stored(PLAYER_KEY, () => randomCode(12),
 
 /** O código vai depois do `#`, que o navegador não manda para nenhum servidor. */
 export const inviteUrl = (room: string): string => `${IS_LOCAL ? PUBLIC_SITE : location.origin}/mesa#sala=${room}`
-export function screenUrl(room: string, names: boolean, player?: string): string {
+/** `remote`: endereço para o OBS de outro computador, que não enxerga o 127.0.0.1 deste. */
+export function screenUrl(room: string, names: boolean, player?: string, remote = false): string {
   const query = new URLSearchParams({ ...(player && { j: player }), ...(names && { nomes: '1' }) }).toString()
-  return `${location.origin}/mesa/tela${query && `?${query}`}#sala=${room}`
+  return `${remote && IS_LOCAL ? PUBLIC_SITE : location.origin}/mesa/tela${query && `?${query}`}#sala=${room}`
 }
 
 // ── Números da expressão ──────────────────────────────────────────────────────
@@ -212,6 +213,16 @@ export async function keepFile(hash: string, bytes: ArrayBuffer): Promise<void> 
     const keys = await cache.keys() // em ordem de chegada
     for (const old of keys.slice(0, Math.max(0, keys.length - KEEP))) await cache.delete(old)
   } catch { /* disco cheio: o arquivo é pedido de novo da próxima vez */ }
+}
+
+/** Confere o arquivo, guarda a cópia que será enviada e devolve a ficha do personagem. */
+export async function packCharacter(bytes: ArrayBuffer, kind: Character['kind'], recipe: Character['recipe']): Promise<Character> {
+  const why = glbProblem(bytes)
+  if (why) throw new Error(why)
+  const hash = await sha256(bytes)
+  await keepFile(hash, bytes)
+  if (!(await readFile(hash))) throw new Error('Não foi possível guardar o arquivo do personagem (disco cheio ou janela anônima).')
+  return { kind, hash, recipe }
 }
 
 // ── Conexão ───────────────────────────────────────────────────────────────────

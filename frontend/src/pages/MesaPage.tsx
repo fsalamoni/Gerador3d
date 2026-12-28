@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, Copy, Video } from 'lucide-react'
+import { IS_LOCAL } from '../lib/runtime'
 import { inviteUrl, joinAsViewer, MAX_PLAYERS, myRoom, newRoom, parseRoom, screenUrl, type Seat } from '../lib/mesa'
 
 export default function MesaPage() {
@@ -15,6 +16,7 @@ export default function MesaPage() {
   const [rates, setRates] = useState<Record<string, number>>({})
   const [problem, setProblem] = useState<string | null>(null)
   const [names, setNames] = useState(true)
+  const [remote, setRemote] = useState(false)
   const [confirmNew, setConfirmNew] = useState(false)
   const [invite, setInvite] = useState('')
   const latest = useRef<Seat[]>([])
@@ -74,9 +76,20 @@ export default function MesaPage() {
       <section className="mt-5 rounded-2xl border border-white/10 bg-white/[0.03] p-5">
         <h2 className="flex items-center gap-2 text-lg font-semibold text-white"><Video className="h-5 w-5 text-brand-300" /> Tela para o OBS</h2>
         <p className="mb-3 mt-1 text-sm text-slate-400">
-          No OBS, adicione uma fonte "Navegador" com este endereço, em 1920 × 1080. O fundo é transparente.
+          No OBS: Fontes, botão +, "Navegador". Cole este endereço em URL, com largura 1920 e altura 1080. O fundo é transparente.
         </p>
-        <CopyLine label="Copiar tela da mesa" value={screenUrl(room, names)} />
+        {IS_LOCAL && (
+          <fieldset className="mb-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-300">
+            <legend className="sr-only">Onde está o OBS</legend>
+            {([[false, 'O OBS está neste computador'], [true, 'O OBS está em outro computador']] as const).map(([value, text]) => (
+              <label key={text} className="flex items-center gap-2">
+                <input type="radio" name="onde-obs" checked={remote === value} onChange={() => setRemote(value)} className="h-4 w-4" />
+                {text}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <CopyLine label="Copiar tela da mesa" value={screenUrl(room, names, undefined, remote)} />
         <label className="mt-3 flex w-fit items-center gap-2 text-sm text-slate-300">
           <input type="checkbox" checked={names} onChange={(e) => setNames(e.target.checked)} className="h-4 w-4" />
           Mostrar o nome embaixo de cada personagem
@@ -106,7 +119,7 @@ export default function MesaPage() {
                       <p className="truncate font-medium text-white">{s.info.name}</p>
                       <p className="text-sm text-slate-400">{text}</p>
                     </div>
-                    <CopyButton label="Copiar endereço deste jogador" value={screenUrl(room, names, s.info.id)} />
+                    <CopyButton label="Copiar endereço deste jogador" value={screenUrl(room, names, s.info.id, remote)} />
                   </li>
                 )
               })}
