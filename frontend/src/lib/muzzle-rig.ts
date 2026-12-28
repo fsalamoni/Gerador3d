@@ -240,7 +240,8 @@ export function buildMuzzleRig(
         // Boca que já vem aberta no modelo tem os dentes dela lá embaixo: só com o beiço, o sorriso não os mostrava (lobo).
         [`mouthUpperUp${name}`, gap ? sum(lip(s, true, 0.025 * soft), open(GAPE * 0.4 * soft)) : lip(s, true, 0.025 * soft)],
         [`mouthLowerDown${name}`, lip(s, false, 0.025 * soft)],
-        [`mouthSmile${name}`, sum(line(s, 0.06 * g, 0.15 * g, 0.04 * g), lip(s, true, 0.008 * soft))],
+        // Só a linha: o beiço de cima subindo 0,008 a mais abria uma fresta com os dentes aparecendo (kobold).
+        [`mouthSmile${name}`, line(s, 0.06 * g, 0.15 * g, 0.04 * g)],
         [`mouthFrown${name}`, line(s, 0, -0.1 * g, 0)],
         [`mouthStretch${name}`, line(s, 0.06 * g, 0, 0.035 * g)],
       ]

@@ -2,6 +2,20 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.83 — 2026-12-28 (Sem linha de dentes no sorriso do kobold)
+
+- Rig de focinho (`muzzle-rig.ts`): `mouthSmile` somava à linha da boca um levantamento de 0,008 só no beiço de cima.
+  Isso separava os beiços e deixava uma linha de dentes à mostra no sorriso de boca fechada (kobold; defeito anterior à
+  0.7.80). Agora o sorriso é só a linha, que já leva os dois beiços juntos.
+- Um teste novo em `tests/rosto.ts` (os beiços não se separam na borda do corte ao sorrir).
+- Conferido: rosto 272, painel do rig 14, mesa 22, `tsc` e build. Em fotos contra o rig da 0.7.82, 14 poses nos 10
+  personagens de focinho ou bico: 95 iguais e 45 diferentes, todas em poses com sorriso; a maior diferença é 0,36% da
+  imagem. As 10 do sorriso de frente foram olhadas; as outras 35 só medidas.
+- Medido na 0.7.82 instalada, com vídeo no lugar da câmera: a curva do sorriso chega ao personagem, mas a diferença para
+  a 0.7.81 é de 0,2 a 0,5% da imagem, quase invisível. O sorriso de boca fechada não está resolvido; a hipótese, ainda
+  não medida, é o tamanho da própria forma `mouthSmile`. Falando sem sorrir, a curva soma no máximo 0,03 ao sorriso.
+- Limites: no kobold restam pontos escuros de 1 pixel. Este pacote não foi visto com câmera, nem simulada.
+
 ## 0.7.82 — 2026-12-28 (O sorriso de boca fechada chega ao personagem)
 
 - Ao vivo (`face-smoothing.ts`): a câmera lê o meio sorriso pela metade. Em renders de 4 personagens humanos com o

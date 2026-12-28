@@ -878,6 +878,16 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   const middle = lift('mouthSmileRight', (x, y) => Math.abs(x) < 0.05 && Math.abs(y) < 0.1)
   ok('focinho: o sorriso ergue o lado da boca na frente, e o meio fica', Math.max(...above) > 0.1 && Math.max(...middle) < 0.03, [Math.max(...above), Math.max(...middle)])
   ok('focinho: o sorriso leva os dois beiços juntos, sem abrir fresta', below.length > 0 && Math.max(...above) - Math.max(...below) < 0.03, [Math.max(...above), Math.max(...below)])
+  // Na borda do corte há um vértice de cada beiço no mesmo lugar; o de baixo é o que desce com a mandíbula.
+  const go = (name: string, v: number) => geometry.morphAttributes.position.find((a) => a.name === name)!.getY(v)
+  const spots = new Map<string, number[]>()
+  for (let v = 0; v < q.count; v++) {
+    const key = [q.getX(v), q.getY(v), q.getZ(v)].map((c) => c.toFixed(4)).join()
+    spots.set(key, [...(spots.get(key) ?? []), v])
+  }
+  const pairs = [...spots.values()].map((s) => s.sort((a, b) => go('jawOpen', a) - go('jawOpen', b))).filter((s) => go('jawOpen', s[s.length - 1]) - go('jawOpen', s[0]) > 0.2)
+  const slit = Math.max(...pairs.map((s) => Math.abs(['mouthSmileLeft', 'mouthSmileRight'].reduce((a, n) => a + go(n, s[s.length - 1]) - go(n, s[0]), 0))))
+  ok('focinho: sorrindo de boca fechada, os beiços não se separam na borda do corte', pairs.length > 10 && slit < 0.001, [pairs.length, slit])
 }
 
 // ── Focinho com olhos: sem buraco no fundo da garganta, e a marca na borda do olho ainda acha o globo ──
