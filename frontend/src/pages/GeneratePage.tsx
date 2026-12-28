@@ -22,7 +22,7 @@ export default function GeneratePage() {
   const { t } = useTranslation()
   const catalog = useCatalogModels()
 
-  const [mode, setMode] = useState<Mode>('text')
+  const [mode, setMode] = useState<Mode>('image')
   const [prompt, setPrompt] = useState('')
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null)
   // Recorte dos ombros para cima da imagem escolhida (`null`: já é assim ou não achou rosto).
@@ -175,16 +175,6 @@ export default function GeneratePage() {
           <div className="inline-flex rounded-xl border border-white/10 bg-white/5 p-1">
             <button
               type="button"
-              onClick={() => setMode('text')}
-              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
-                mode === 'text' ? 'bg-brand-600 text-white' : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <Type className="h-4 w-4" />
-              {t('generate.tabText')}
-            </button>
-            <button
-              type="button"
               onClick={() => setMode('image')}
               className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
                 mode === 'image' ? 'bg-brand-600 text-white' : 'text-slate-300 hover:text-white'
@@ -192,6 +182,16 @@ export default function GeneratePage() {
             >
               <ImageIcon className="h-4 w-4" />
               {t('generate.tabImage')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('text')}
+              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
+                mode === 'text' ? 'bg-brand-600 text-white' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Type className="h-4 w-4" />
+              {t('generate.tabText')}
             </button>
           </div>
 

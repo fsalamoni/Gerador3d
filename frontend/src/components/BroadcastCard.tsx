@@ -101,6 +101,7 @@ export default function BroadcastCard({ hasBackground, label, faceSeen, onNeedCa
             {on ? state.text : !source ? 'Escolha um personagem na lista abaixo para transmitir.' : !room ? 'Cole o convite abaixo para transmitir.' : state.text}
           </p>
           {stream.problem && <p role="alert" className="mt-2 rounded-lg bg-red-500/10 px-2.5 py-2 text-[11px] text-red-300">{stream.problem}</p>}
+          {!on && !cameraOn && !!source && !!room && <p className="mt-2 text-[11px] text-slate-400">Transmitir também liga a câmera.</p>}
           {on && <p className="mt-2 text-[11px] text-slate-400">Deixe o Estúdio aberto. Pode ficar atrás de outras janelas.</p>}
         </div>
       )}

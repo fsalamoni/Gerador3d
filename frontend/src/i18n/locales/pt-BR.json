@@ -147,7 +147,7 @@
     "promptLabel": "Descrição do personagem",
     "promptPlaceholder": "Ex.: um guerreiro élfico com armadura de prata e capa azul",
     "imageLabel": "Imagem de referência",
-    "dropImage": "Clique para enviar ou arraste uma imagem (PNG/JPG)",
+    "dropImage": "Clique para enviar ou arraste uma imagem (PNG ou JPG). Fica melhor com o personagem de frente, dos ombros para cima e com o rosto à vista.",
     "changeImage": "Trocar imagem",
     "modelUsed": "Modelo usado",
     "generate": "Gerar personagem",
