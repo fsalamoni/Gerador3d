@@ -11,6 +11,7 @@ import {
   Info,
   ScanFace,
   Check,
+  Undo2,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import AvatarCanvas, { type AvatarCanvasHandle } from '../components/AvatarCanvas'
@@ -19,7 +20,7 @@ import ModelHeadPanel, { CreatureTint } from '../components/ModelHeadPanel'
 import { useFaceTracking } from '../hooks/useFaceTracking'
 import BroadcastCard from '../components/BroadcastCard'
 import { jobName, subscribeJobs, fold } from '../lib/jobs-store'
-import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, restoreVersion, saveView, type AvatarLive, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
+import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, restoreVersion, saveView, undoCount, undoRecipe, type AvatarLive, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
 import { upload3DModel } from '../lib/upload-service'
 import { IS_LOCAL } from '../lib/runtime'
 import type { FaceFrame } from '../lib/face-tracking'
@@ -210,6 +211,9 @@ export default function StudioPage() {
     void loadRecipe(modelUrl).then((r) => { if (!stale) setFaceSet(!!r?.landmarks) })
     return () => { stale = true }
   }, [modelUrl, reload, edits, rigMode])
+  // Desfazer: quantos passos há guardados para este personagem (muda a cada ajuste).
+  const [undos, setUndos] = useState(0)
+  useEffect(() => { setUndos(undoCount(modelUrl)) }, [modelUrl, reload, edits, rigMode])
   const keepAll = (v: AvatarView, l: AvatarLive) =>
     void saveView(modelUrl, v, { ...DEFAULT_RECIPE, hair: modelUrl === MODEL_HEAD }, l).then(() => setEdits((n) => n + 1))
   const frame = (next: AvatarView, keep = false) => {
@@ -242,7 +246,7 @@ export default function StudioPage() {
       clearTimeout(wheelSave.current)
       wheelSave.current = setTimeout(() => latest.current.frame(latest.current.view, true), 400)
     }
-    const down = (e: PointerEvent) => { drag.current = { x: e.clientX, y: e.clientY, view: latest.current.view }; el.setPointerCapture(e.pointerId) }
+    const down = (e: PointerEvent) => { if ((e.target as Element).closest('button')) return; drag.current = { x: e.clientX, y: e.clientY, view: latest.current.view }; el.setPointerCapture(e.pointerId) }
     const move = (e: PointerEvent) => {
       const d = drag.current
       if (!d) return
@@ -306,6 +310,16 @@ export default function StudioPage() {
                   Arraste para girar · clique para marcar os pontos
                 </span>
               </div>
+            )}
+
+            {!rigMode && undos > 0 && (
+              <button
+                type="button" title="Volta a última mudança feita neste personagem (rosto, cores, olhos, boca, fundo ou enquadramento)."
+                onClick={() => { if (undoRecipe(modelUrl)) { setReload((n) => n + 1); setEdits((n) => n + 1) } }}
+                className="absolute right-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1 text-xs font-medium text-slate-100 hover:bg-black/80"
+              >
+                <Undo2 className="h-3.5 w-3.5" /> Desfazer
+              </button>
             )}
 
             {/* Webcam preview */}
@@ -675,10 +689,10 @@ export default function StudioPage() {
             {/* Ajustes dos personagens de fábrica: fora da lista, para aparecerem com ela recolhida. */}
             {/* Cabeça humana do ICT-FaceKit, com as expressões de fábrica: não passa pelo rig. */}
             {source.kind === 'glb' && source.url === MODEL_HEAD && (
-              <div className="mt-3"><ModelHeadPanel avatar={avatarRef} modelUrl={MODEL_HEAD} onChange={() => setEdits((n) => n + 1)} /></div>
+              <div className="mt-3"><ModelHeadPanel key={reload} avatar={avatarRef} modelUrl={MODEL_HEAD} onChange={() => setEdits((n) => n + 1)} /></div>
             )}
             {source.kind === 'glb' && CREATURES.some(([, url]) => url === source.url) && (
-              <div className="mt-3"><CreatureTint key={source.url} avatar={avatarRef} modelUrl={source.url} onChange={() => setEdits((n) => n + 1)} /></div>
+              <div className="mt-3"><CreatureTint key={`${source.url} ${reload}`} avatar={avatarRef} modelUrl={source.url} onChange={() => setEdits((n) => n + 1)} /></div>
             )}
 
             {source.kind !== 'none' && (
