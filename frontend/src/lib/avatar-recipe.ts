@@ -309,10 +309,10 @@ export function saveRecipe(url: string, recipe: AvatarRecipe, onError?: (e: unkn
   if (!url) return
   // Os painéis de cor e de rosto guardam a cópia que abriram: o enquadramento mais novo vai junto.
   recipe = { ...recipe, ...kept.get(rigKey(url)) }
-  if (undoable) remember(url, recipe)
-  try {
-    localStorage.setItem(STORE_PREFIX + rigKey(url), JSON.stringify(recipe))
-  } catch { /* cheio: o motor local ainda guarda */ }
+  const before = undoable ? stepBefore(url, recipe) : null
+  put(STORE_PREFIX + rigKey(url), JSON.stringify(recipe)) // cheio mesmo assim: o motor local ainda guarda
+  seen.set(rigKey(url), recipe)
+  if (before) writeHistory(url, [...readHistory(url), before])
   const job = localJobId(url)
   if (!job) return
   clearTimeout(pending.get(job))
@@ -339,6 +339,12 @@ const HISTORY_MAX = 20
 /** Gravações seguidas (arrastar um controle, a montagem e a cor dela) contam como um passo só. */
 export const UNDO_GAP_MS = 1500
 const lastSave = new Map<string, number>()
+/** O que está valendo, mesmo quando não coube no navegador: é daqui que sai o passo anterior. */
+const seen = new Map<string, AvatarRecipe>()
+function latest(url: string): AvatarRecipe | null {
+  const [here, saved] = [seen.get(rigKey(url)), readLocal(url)] // outra aba pode ter gravado depois
+  return here && !(saved && saved.savedAt > here.savedAt) ? here : saved
+}
 // As duas passam pelo mesmo leitor: o que vem do armazenamento já passou, e sem isso campos vazios fariam diferença.
 const plain = (r: AvatarRecipe) => JSON.stringify({ ...(parseRecipe(r) ?? r), savedAt: 0 })
 const same = (a: AvatarRecipe, b: AvatarRecipe) => plain(a) === plain(b)
@@ -352,40 +358,93 @@ function readHistory(url: string): AvatarRecipe[] {
   }
 }
 
-function writeHistory(url: string, all: AvatarRecipe[]): void {
-  // Sem espaço (imagem de fundo grande em vários passos): larga os mais velhos até caber.
-  for (let from = Math.max(0, all.length - HISTORY_MAX); from <= all.length; from++) {
+/** Grava no navegador; sem espaço, larga históricos (o maior primeiro): eles valem menos que a receita e as versões. */
+function put(key: string, value: string): boolean {
+  for (;;) {
     try {
-      return localStorage.setItem(HISTORY_PREFIX + rigKey(url), JSON.stringify(all.slice(from)))
-    } catch { /* tenta com menos */ }
+      localStorage.setItem(key, value)
+      return true
+    } catch {
+      const size = (k: string) => localStorage.getItem(k)?.length ?? 0
+      const old = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '')
+        .filter((k) => k.startsWith(HISTORY_PREFIX) && k !== key).sort((a, b) => size(b) - size(a))[0]
+      if (!old) return false
+      localStorage.removeItem(old)
+    }
   }
 }
 
-/** Antes de gravar por cima: guarda o que estava valendo, para o "Desfazer". */
-function remember(url: string, next: AvatarRecipe, now = Date.now()): void {
-  const key = rigKey(url)
-  const fresh = now - (lastSave.get(key) ?? 0) > UNDO_GAP_MS
-  lastSave.set(key, now)
-  const prev = readLocal(url) ?? DEFAULT_RECIPE
-  if (fresh && !same(prev, next)) writeHistory(url, [...readHistory(url), prev])
+function writeHistory(url: string, all: AvatarRecipe[]): void {
+  const key = HISTORY_PREFIX + rigKey(url)
+  // Sem espaço (imagem de fundo grande em vários passos): larga os mais velhos até caber; o último tira o lugar dos outros.
+  for (let from = Math.max(0, all.length - HISTORY_MAX); from < all.length - 1; from++) {
+    try {
+      return localStorage.setItem(key, JSON.stringify(all.slice(from)))
+    } catch { /* tenta com menos */ }
+  }
+  if (!put(key, JSON.stringify(all.slice(-1)))) localStorage.removeItem(key)
 }
+
+/** O estado que `next` vai substituir, ou null quando não muda nada ou é a mesma mudança seguindo (arrasto). */
+function stepBefore(url: string, next: AvatarRecipe, now = Date.now()): AvatarRecipe | null {
+  const key = rigKey(url)
+  const prev = latest(url) ?? DEFAULT_RECIPE
+  if (same(prev, next)) return null // não conta: senão uma mudança logo depois passava por continuação desta
+  redo.delete(key) // mudança nova: o que tinha sido desfeito não volta mais
+  const fresh = grouped.has(key) ? !grouped.get(key) : now - (lastSave.get(key) ?? 0) > UNDO_GAP_MS
+  if (grouped.has(key)) grouped.set(key, true)
+  lastSave.set(key, now)
+  return fresh ? prev : null
+}
+
+/** Painel aberto (montar o rosto): tudo o que for gravado até fechar vira um passo só. Devolve o "fechar". */
+const grouped = new Map<string, boolean>()
+export function undoGroup(url: string): () => void {
+  const key = rigKey(url)
+  grouped.set(key, false)
+  return () => { grouped.delete(key); lastSave.delete(key) }
+}
+
+// ponytail: o "refazer" fica em memória e some ao fechar o app; guardar como o histórico se fizer falta.
+const redo = new Map<string, AvatarRecipe[]>()
 
 /** Quantos passos dá para desfazer neste personagem. */
 export function undoCount(url: string): number {
   return url ? readHistory(url).length : 0
 }
 
-/** Volta um passo: a receita anterior passa a valer (e chega ao OBS). Quem chama recarrega o personagem. */
-export function undoRecipe(url: string): AvatarRecipe | null {
-  const all = readHistory(url)
-  const prev = all.pop()
-  if (!prev) return null
-  writeHistory(url, all)
-  const recipe = { ...prev, savedAt: Date.now() }
+/** Quantos passos desfeitos dá para refazer. */
+export function redoCount(url: string): number {
+  return url ? redo.get(rigKey(url))?.length ?? 0 : 0
+}
+
+/** Faz `recipe` valer sem criar passo. */
+function jump(url: string, recipe: AvatarRecipe): AvatarRecipe {
+  recipe = { ...recipe, savedAt: Date.now() }
   kept.set(rigKey(url), { view: recipe.view, live: recipe.live })
   lastSave.delete(rigKey(url))
   saveRecipe(url, recipe, undefined, false)
   return recipe
+}
+
+/** Volta um passo: a receita anterior passa a valer (e chega ao OBS). Quem chama recarrega o personagem. */
+export function undoRecipe(url: string): AvatarRecipe | null {
+  const all = readHistory(url)
+  const now = latest(url) ?? DEFAULT_RECIPE
+  let prev = all.pop()
+  while (prev && same(prev, now)) prev = all.pop() // passo que não muda nada (cancelar no painel): pula
+  writeHistory(url, all)
+  if (!prev) return null
+  redo.set(rigKey(url), [...(redo.get(rigKey(url)) ?? []), now])
+  return jump(url, prev)
+}
+
+/** Refaz o último passo desfeito. Quem chama recarrega o personagem. */
+export function redoRecipe(url: string): AvatarRecipe | null {
+  const next = redo.get(rigKey(url))?.pop()
+  if (!next) return null
+  writeHistory(url, [...readHistory(url), latest(url) ?? DEFAULT_RECIPE])
+  return jump(url, next)
 }
 
 // ── Versões com nome ──────────────────────────────────────────────────────────
@@ -409,12 +468,7 @@ export function listVersions(url: string): NamedRecipe[] {
 }
 
 function writeVersions(url: string, all: NamedRecipe[]): boolean {
-  try {
-    localStorage.setItem(VERSIONS_PREFIX + rigKey(url), JSON.stringify(all))
-    return true
-  } catch {
-    return false // armazenamento cheio (imagem de fundo grande em várias versões)
-  }
+  return put(VERSIONS_PREFIX + rigKey(url), JSON.stringify(all)) // false: cheio (imagem de fundo grande em várias versões)
 }
 
 /** Guarda a configuração atual com um nome (mesmo nome = substitui). `false`: nada a guardar ou sem espaço. */
@@ -423,6 +477,11 @@ export async function keepVersion(url: string, name: string): Promise<boolean> {
   name = name.trim().slice(0, 60)
   if (!recipe || !name) return false
   return writeVersions(url, [...listVersions(url).filter((v) => v.name !== name), { name, recipe: { ...recipe, ...kept.get(rigKey(url)) } }])
+}
+
+/** Põe de volta uma versão apagada ou substituída (mesmo nome = substitui). */
+export function putVersion(url: string, v: NamedRecipe): boolean {
+  return writeVersions(url, [...listVersions(url).filter((o) => o.name !== v.name), v])
 }
 
 export function dropVersion(url: string, name: string): void {
@@ -442,7 +501,7 @@ export function restoreVersion(url: string, name: string): AvatarRecipe | null {
 /** A receita mais recente entre o navegador e o motor local; null = modelo cru. */
 export async function loadRecipe(url: string): Promise<AvatarRecipe | null> {
   if (!url) return null
-  const mine = readLocal(url)
+  const mine = latest(url)
   const job = localJobId(url)
   // Criatura pronta ("/models/lobo.glb"): a receita de fábrica vem ao lado, em "lobo.rig.json".
   // Do que o dono salvou nela só vale a cor: os pontos do rosto são do arquivo, e uma cópia antiga
@@ -455,8 +514,8 @@ export async function loadRecipe(url: string): Promise<AvatarRecipe | null> {
   const stored = await localGetRecipe(job).then(parseRecipe).catch(() => null)
   if (!stored) return mine
   if (mine && mine.savedAt > stored.savedAt) return mine
-  // Fica também aqui: é desta cópia que o "Desfazer" tira o estado anterior à próxima mudança.
-  try { localStorage.setItem(STORE_PREFIX + rigKey(url), JSON.stringify(stored)) } catch { /* cheio */ }
+  // É desta cópia que o "Desfazer" tira o estado anterior à próxima mudança.
+  if ((seen.get(rigKey(url))?.savedAt ?? 0) < stored.savedAt) seen.set(rigKey(url), stored)
   return stored
 }
 

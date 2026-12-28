@@ -12,6 +12,7 @@ import {
   ScanFace,
   Check,
   Undo2,
+  Redo2,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import AvatarCanvas, { type AvatarCanvasHandle } from '../components/AvatarCanvas'
@@ -20,7 +21,7 @@ import ModelHeadPanel, { CreatureTint } from '../components/ModelHeadPanel'
 import { useFaceTracking } from '../hooks/useFaceTracking'
 import BroadcastCard from '../components/BroadcastCard'
 import { jobName, subscribeJobs, fold } from '../lib/jobs-store'
-import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, restoreVersion, saveView, undoCount, undoRecipe, type AvatarLive, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
+import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, putVersion, redoCount, redoRecipe, restoreVersion, saveView, undoCount, undoRecipe, type AvatarLive, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
 import { upload3DModel } from '../lib/upload-service'
 import { IS_LOCAL } from '../lib/runtime'
 import type { FaceFrame } from '../lib/face-tracking'
@@ -213,7 +214,11 @@ export default function StudioPage() {
   }, [modelUrl, reload, edits, rigMode])
   // Desfazer: quantos passos há guardados para este personagem (muda a cada ajuste).
   const [undos, setUndos] = useState(0)
-  useEffect(() => { setUndos(undoCount(modelUrl)) }, [modelUrl, reload, edits, rigMode])
+  const [redos, setRedos] = useState(0)
+  useEffect(() => { setUndos(undoCount(modelUrl)); setRedos(redoCount(modelUrl)) }, [modelUrl, reload, edits, rigMode])
+  // Versão apagada ou substituída: fica à mão para voltar até a próxima ação nas versões.
+  const [versionBack, setVersionBack] = useState<NamedRecipe | null>(null)
+  useEffect(() => setVersionBack(null), [modelUrl])
   const keepAll = (v: AvatarView, l: AvatarLive) =>
     void saveView(modelUrl, v, { ...DEFAULT_RECIPE, hair: modelUrl === MODEL_HEAD }, l).then(() => setEdits((n) => n + 1))
   const frame = (next: AvatarView, keep = false) => {
@@ -312,14 +317,19 @@ export default function StudioPage() {
               </div>
             )}
 
-            {!rigMode && undos > 0 && (
-              <button
-                type="button" title="Volta a última mudança feita neste personagem (rosto, cores, olhos, boca, fundo ou enquadramento)."
-                onClick={() => { if (undoRecipe(modelUrl)) { setReload((n) => n + 1); setEdits((n) => n + 1) } }}
-                className="absolute right-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1 text-xs font-medium text-slate-100 hover:bg-black/80"
-              >
-                <Undo2 className="h-3.5 w-3.5" /> Desfazer
-              </button>
+            {!rigMode && (undos > 0 || redos > 0) && (
+              <div className="absolute right-3 top-3 z-10 flex gap-2">
+                {([['Desfazer', undos, undoRecipe, Undo2, 'Volta a última mudança feita neste personagem (rosto, cores, olhos, boca, fundo ou enquadramento).'],
+                  ['Refazer', redos, redoRecipe, Redo2, 'Traz de volta a mudança que você acabou de desfazer.']] as const).map(([label, count, run, Icon, title]) => count > 0 && (
+                  <button
+                    key={label} type="button" title={title}
+                    onClick={() => { if (run(modelUrl)) { setReload((n) => n + 1); setEdits((n) => n + 1) } }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1 text-xs font-medium text-slate-100 hover:bg-black/80"
+                  >
+                    <Icon className="h-3.5 w-3.5" /> {label}
+                  </button>
+                ))}
+              </div>
             )}
 
             {/* Webcam preview */}
@@ -461,8 +471,10 @@ export default function StudioPage() {
                 className="flex gap-2"
                 onSubmit={(e) => {
                   e.preventDefault()
+                  const old = versions.find((v) => v.name === versionName.trim().slice(0, 60)) ?? null
                   void keepVersion(modelUrl, versionName).then((done) => {
-                    setVersionNote(done ? `"${versionName.trim()}" salva.` : 'Não deu para salvar: dê um nome e configure o personagem antes (ou falta espaço).')
+                    setVersionBack(done ? old : null)
+                    setVersionNote(done ? `"${versionName.trim()}" ${old ? 'substituída' : 'salva'}.` : 'Não deu para salvar: dê um nome e configure o personagem antes (ou falta espaço).')
                     if (done) setVersionName('')
                     setVersions(listVersions(modelUrl))
                   })
@@ -487,7 +499,7 @@ export default function StudioPage() {
                   </button>
                   <button
                     type="button" className="text-xs text-slate-400 hover:text-red-300" aria-label={`Apagar a versão ${v.name}`}
-                    onClick={() => { dropVersion(modelUrl, v.name); setVersions(listVersions(modelUrl)) }}
+                    onClick={() => { dropVersion(modelUrl, v.name); setVersions(listVersions(modelUrl)); setVersionBack(v); setVersionNote(`"${v.name}" apagada.`) }}
                   >
                     Apagar
                   </button>
@@ -495,6 +507,14 @@ export default function StudioPage() {
               ))}
               <p className="mt-2 text-[11px] text-slate-500" role="status">
                 {versionNote || 'Guarda tudo deste personagem (rosto, cores, olhos, boca, fundo e enquadramento) para voltar depois.'}
+                {versionBack && (
+                  <button
+                    type="button" className="ml-2 font-semibold text-brand-200 hover:text-white"
+                    onClick={() => { putVersion(modelUrl, versionBack); setVersions(listVersions(modelUrl)); setVersionNote(`"${versionBack.name}" voltou como era.`); setVersionBack(null) }}
+                  >
+                    Desfazer
+                  </button>
+                )}
               </p>
             </div>
           )}

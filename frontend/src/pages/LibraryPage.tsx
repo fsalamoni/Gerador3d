@@ -19,7 +19,7 @@ const STATUS_STYLES: Record<string, string> = {
   canceled: 'bg-slate-500/20 text-slate-400',
 }
 
-type Undo = { text: string; back: () => void; done?: () => void }
+type Undo = { id: number; text: string; back: () => void; done?: () => void }
 
 export default function LibraryPage() {
   const { t } = useTranslation()
@@ -29,15 +29,25 @@ export default function LibraryPage() {
   // Renomear no próprio card: qual está aberto e o texto digitado.
   const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null)
   // Desfazer: um aviso por 10 s depois de excluir ou renomear. `done` é o que só acontece quando o aviso some.
-  const [undo, setUndo] = useState<Undo | null>(null)
-  const undoRef = useRef<Undo | null>(null)
-  const offer = (next: Undo | null) => { undoRef.current?.done?.(); undoRef.current = next; setUndo(next) }
-  useEffect(() => {
-    if (!undo) return
-    const timer = setTimeout(() => offer(null), 10_000)
-    return () => clearTimeout(timer)
-  }, [undo])
-  useEffect(() => () => undoRef.current?.done?.(), []) // sair da página conclui a exclusão pendente
+  // Cada ação tem o seu aviso e os seus 10 s: excluir dois seguidos não apaga o primeiro antes da hora.
+  const [undos, setUndos] = useState<Undo[]>([])
+  const live = useRef(new Map<number, Undo & { timer: ReturnType<typeof setTimeout> }>())
+  const close = (id: number, how: 'back' | 'done') => {
+    const u = live.current.get(id)
+    if (!u) return
+    clearTimeout(u.timer)
+    live.current.delete(id)
+    setUndos((list) => list.filter((o) => o.id !== id))
+    if (how === 'back') u.back()
+    else u.done?.()
+  }
+  const offer = (next: Omit<Undo, 'id'> | null) => {
+    if (!next) return
+    const u = { ...next, id: Date.now() + Math.random() }
+    live.current.set(u.id, { ...u, timer: setTimeout(() => close(u.id, 'done'), 10_000) })
+    setUndos((list) => [...list, u])
+  }
+  useEffect(() => () => { for (const id of [...live.current.keys()]) close(id, 'done') }, []) // sair da página conclui as exclusões pendentes
   const [hidden, setHidden] = useState<string[]>([])
 
   const putName = (id: string, text: string) => {
@@ -174,17 +184,19 @@ export default function LibraryPage() {
       )}
       {shown.length === 0 && query.trim() && <p className="text-sm text-slate-400">Nenhum personagem com esse nome.</p>}
 
-      {undo && (
-        <div role="status" className="fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
-          <div className="flex items-center gap-4 rounded-xl border border-white/10 bg-slate-800 px-4 py-3 text-sm text-slate-100 shadow-lg">
-            <span>{undo.text}</span>
-            <button
-              type="button" className="inline-flex items-center gap-1.5 font-semibold text-brand-200 hover:text-white"
-              onClick={() => { undo.back(); undoRef.current = null; setUndo(null) }}
-            >
-              <Undo2 className="h-4 w-4" /> Desfazer
-            </button>
-          </div>
+      {undos.length > 0 && (
+        <div role="status" className="fixed inset-x-0 bottom-6 z-50 flex flex-col items-center gap-2 px-4">
+          {undos.map((u) => (
+            <div key={u.id} className="flex items-center gap-4 rounded-xl border border-white/10 bg-slate-800 px-4 py-3 text-sm text-slate-100 shadow-lg">
+              <span>{u.text}</span>
+              <button
+                type="button" className="inline-flex items-center gap-1.5 font-semibold text-brand-200 hover:text-white"
+                onClick={() => close(u.id, 'back')}
+              >
+                <Undo2 className="h-4 w-4" /> Desfazer
+              </button>
+            </div>
+          ))}
         </div>
       )}
 
