@@ -135,6 +135,19 @@ export default function FaceRigPanel({
   }, [])
 
   const ready = REQUIRED.every((k) => marks[k])
+  // Boca marcada longe da que o detector achou: abre fora do rosto (tabaxi, no cachecol). Só avisa.
+  // ponytail: limites de poucos casos (0,20 medido com folga; largura é palpite), e só vale enquanto o
+  // painel lembra do que achou sozinho; guardar na receita se o aviso fizer falta ao reabrir.
+  const [found, setFound] = useState<[number[], number[]]>()
+  useEffect(() => setFound(undefined), [modelUrl])
+  const strayMouth = (() => {
+    const [l, r] = [marks.mouthLeft, marks.mouthRight]
+    if (!found || !l || !r) return false
+    const wide = Math.hypot(...found[0].map((q, k) => q - found[1][k]))
+    const off = Math.hypot(...l.map((q, k) => (q + r[k] - found[0][k] - found[1][k]) / 2))
+    const ratio = Math.hypot(...l.map((q, k) => q - r[k])) / wide
+    return off > 0.2 * wide || ratio > 1.5 || ratio < 0.6
+  })()
 
   const showLandmarks = useCallback(({ points: detail, ...nine }: FaceLandmarks) => {
     setMarks(nine)
@@ -290,6 +303,7 @@ export default function FaceRigPanel({
     const g = await avatar.current?.guessLandmarks().finally(() => setBusy(''))
     if (!g) return
     showLandmarks(g.landmarks)
+    setFound(g.detected ? [g.landmarks.mouthLeft, g.landmarks.mouthRight] : undefined)
     irisSeen.current = g.iris
     scleraSeen.current = g.sclera
     if (g.iris && !irisChosen()) setIrisColor(g.iris)
@@ -317,6 +331,7 @@ export default function FaceRigPanel({
       const g = await a.guessLandmarks()
       if (!g) throw new Error('Não consegui estimar os pontos automaticamente. Marque os pontos com * manualmente.')
       showLandmarks(g.landmarks)
+      setFound(g.detected ? [g.landmarks.mouthLeft, g.landmarks.mouthRight] : undefined)
       // Sem rosto reconhecido os pontos são um chute: montar com eles põe olhos e boca fora do
       // rosto (visto no busto sem o detector). Mostra os pontos e deixa a pessoa conferir.
       if (!g.detected) { setInterior(true); setEyes(true); setError(GUESSED); return }
@@ -498,6 +513,31 @@ export default function FaceRigPanel({
         </p>
       )}
 
+      <div className="mt-3 rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-2">
+        <p className="text-[11px] leading-snug text-slate-300">
+          Que tipo de rosto é? <span className="text-slate-500">(muda olhos, dentes e presas)</span>
+        </p>
+        <div className="mt-1 flex flex-wrap gap-1">
+          {CREATURE_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              aria-pressed={p.id === presetId}
+              disabled={busy !== ''}
+              onClick={() => {
+                setPresetId(p.id)
+                if (built) buildWith(gain, interior, eyes, hair, p.id)
+              }}
+              className={p.id === presetId
+                ? 'rounded border border-brand-400 bg-brand-600/40 px-2 py-0.5 text-[11px] text-white'
+                : 'rounded border border-white/10 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-white/10 disabled:opacity-50'}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <button
         onClick={autoRigAll}
         disabled={busy !== ''}
@@ -557,6 +597,11 @@ export default function FaceRigPanel({
       {activeKey && (
         <p className="mt-2 rounded-lg bg-slate-800/60 px-2.5 py-2 text-[11px] text-slate-200">
           👉 {STEPS.find((s) => s.key === activeKey)!.hint}
+        </p>
+      )}
+      {strayMouth && (
+        <p className="mt-2 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 py-2 text-[11px] text-amber-100">
+          A boca está marcada longe de onde eu a achei sozinho. Se for de propósito (barba, bigode), pode seguir; se a boca abrir fora do rosto, traga os dois cantos de volta para os lábios.
         </p>
       )}
       {error && (
@@ -644,29 +689,6 @@ export default function FaceRigPanel({
           </span>
         </span>
       </label>
-
-      <div className="mt-2 rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-2">
-        <label className="text-[11px] leading-snug text-slate-300">
-          Espécie / aparência <span className="text-slate-500">(olhos + boca)</span>
-        </label>
-        <select
-          value={presetId}
-          onChange={(e) => {
-            const pid = e.target.value
-            setPresetId(pid)
-            if (built) buildWith(gain, interior, eyes, hair, pid)
-          }}
-          className="mt-1 w-full rounded-md border border-white/10 bg-slate-800/60 px-2 py-1 text-xs text-slate-100"
-        >
-          {CREATURE_PRESETS.map((p) => (
-            <option key={p.id} value={p.id}>{p.label}</option>
-          ))}
-        </select>
-        <p className="mt-1 text-[10px] text-slate-500">
-          Humano por padrão. Felino/réptil = pupila em fenda + presas; "olhos grandes" = estilo anime.
-          Afeta os olhos/boca criados acima.
-        </p>
-      </div>
 
       {mat && (
         <div className="mt-2 rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-2">

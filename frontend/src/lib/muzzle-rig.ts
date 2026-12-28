@@ -1144,9 +1144,13 @@ export function buildMuzzleRig(
         return hue[from[k] * 3 + c] * (1 - f) + hue[from[k + N] * 3 + c] * f
       }
       const brink = rim.flatMap((q, x) => (q ? [0.05, 0.1, 0.2, 0.3].flatMap((d) => [q[0] - d, q[1] + d]).map((el) => read(x, el, 0) * 0.3 + read(x, el, 1) * 0.59 + read(x, el, 2) * 0.11) : [])).sort((a, b) => a - b)
+      // Cor comum da pele rente ao olho: mediana de cada canal nas mesmas linhas do `brink`.
+      const near = rim.flatMap((q, x) => (q ? [0.05, 0.1, 0.2, 0.3].flatMap((d) => [q[0] - d, q[1] + d]).map((el) => [0, 1, 2].map((c) => read(x, el, c))) : []))
+      const common = [0, 1, 2].map((c) => near.map((q) => q[c]).sort((a, b) => a - b)[near.length >> 1] ?? 128)
+      const commonLight = Math.max(1, common[0] * 0.3 + common[1] * 0.59 + common[2] * 0.11)
       calms.push(brink[Math.floor(0.5 * brink.length)] ?? 255)
       // Pele escura só em volta de um dos olhos (lagarto, 28 contra 88) não vale para o outro: nos demais o menor é 0,64 do maior.
-      fills.push(() => { const calm = Math.max(Math.min(...calms), 0.6 * calms[e]); for (let k = 0; k < N * N; k++) {
+      fills.push(() => { const low = Math.min(...calms); const calm = low < 0.5 * calms[e] ? calms[e] : low; for (let k = 0; k < N * N; k++) {
         const [x, el] = [k % N, spotOf(Math.floor(k / N))]
         const q = rim[x]
         const inside = q && el > q[0] && el < q[1]
@@ -1155,6 +1159,13 @@ export function buildMuzzleRig(
         const tone = [0, 1, 2].map((c) => (inside ? (1 - w) * read(x, q[0] - 0.5 * (el - q[0]), c) + w * read(x, q[1] + 0.5 * (q[1] - el), c) : read(x, el, c)))
         const light = tone[0] * 0.3 + tone[1] * 0.59 + tone[2] * 0.11
         const dim = inside && light > calm ? (calm + 0.3 * (light - calm)) / light : 1
+        // Espinho azul da sobrancelha riscava a pálpebra (dragão vermelho): longe da beira, matiz estranho cede à cor comum, na mesma claridade.
+        if (inside) {
+          const plain = common.map((c) => (c * light) / commonLight)
+          const odd = Math.hypot(...tone.map((c, k) => c - plain[k])) / Math.max(20, light)
+          const pull = smooth((odd - 0.1) / 0.3) * smooth(Math.min(el - q[0], q[1] - el) / (0.2 * (q[1] - q[0])))
+          for (let c = 0; c < 3; c++) tone[c] += pull * (plain[c] - tone[c])
+        }
         for (let c = 0; c < 3; c++) px[((k - x) * eyes.length + e * N + x) * 4 + c] = own[c] * dim * tone[c]
       } })
     }

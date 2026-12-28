@@ -1011,6 +1011,30 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   ok('focinho: a pálpebra vai para o olho espelhado, e não para a sobrancelha', far > 0 && far < 1.4 * r, far)
 }
 
+// ── Prateleira do bigode: a parte de baixo dele, da ponta até o lábio, é rosto e não dobra do lábio (gnomo) ──
+{
+  const lipY = ref(62)[1]
+  for (const deep of [1, 1.3]) {
+    const shelf = ([x, y, z]: V3): V3 => {
+      const t = Math.min(1, Math.max(0, (y - lipY - 0.05) / 0.1)) * Math.min(1, Math.max(0, (lipY + 3 - y) / 2)) * Math.min(1, Math.max(0, (4 - Math.abs(x - heart[0])) / 0.5))
+      return [x, y, z + deep * t]
+    }
+    const { mesh, parts } = rig(eyeAt(3, 1.2, 0.58), true, 0, undefined, shelf)
+    const all = [mesh, ...parts]
+    for (const m of all) (m.material as THREE.Material).side = THREE.DoubleSide
+    const ray = new THREE.Raycaster()
+    let [leaks, seen] = [0, 0]
+    for (let x = -1.8; x <= 1.8; x += 0.15) for (let y = lipY - 0.6; y < lipY + 0.8; y += 0.04) {
+      ray.set(new THREE.Vector3(heart[0] + x, y, 40), new THREE.Vector3(0, 0, -1))
+      const hit = ray.intersectObjects(all, false)[0]
+      if (!hit) continue
+      seen++
+      if (hit.object !== mesh) leaks++
+    }
+    ok(`prateleira do bigode (${deep}): de frente, a boca fechada não aparece rasgada`, seen > 700 && leaks < 0.01 * seen, `${leaks}/${seen}`)
+  }
+}
+
 // ── Focinho curto é focinho; boca funda atrás do bigode, não ──
 {
   const at = (tip: number) => muzzleFrame({ eyeLeft: [-0.4, 0.8, 0], eyeRight: [0.4, 0.8, 0], mouthLeft: [-0.5, 0, 0], mouthRight: [0.5, 0, 0], upperLip: [0, 0.03, tip], lowerLip: [0, -0.03, tip] } as unknown as FaceLandmarks)
@@ -1159,10 +1183,10 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
   ok('draconato: a pálpebra não leva o amarelo da íris', gold < 130, gold)
 }
 
-// ── Pálpebra da cor da pele de cada olho: nem o aro verde do globo (kobold de D&D), nem a sombra do outro lado (lagarto) ──
+// ── Pálpebra da cor da pele de cada olho: nem o aro verde do globo (kobold de D&D), nem a sombra do outro lado (lagarto), nem o espinho azul de cima (dragão vermelho) ──
 {
   const own = (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas
-  const inks: Rgb[] = [[150, 60, 40], [200, 190, 20], [8, 8, 10], [110, 105, 15], [45, 18, 12]]
+  const inks: Rgb[] = [[150, 60, 40], [200, 190, 20], [8, 8, 10], [110, 105, 15], [45, 18, 12], [30, 40, 150]]
   ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = class {
     getContext() { return { drawImage() {}, getImageData: (_x: number, _y: number, S: number) => ({ data: Uint8ClampedArray.from({ length: S * S * 4 }, (_, i) => [...inks[Math.floor(((i >> 2) % S) / S * inks.length)], 255][i % 4]) }) } }
   }
@@ -1172,7 +1196,7 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
     const q = g.getAttribute('position')
     return g.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => [(which(new THREE.Vector3().fromBufferAttribute(q, i)) + 0.5) / inks.length, 0.5]).flat(), 2))
   }
-  /** Cor média (vermelho, verde) da pálpebra fechada de cada olho. `skin`: tinta da pele naquele ponto, a tantos raios do olho. */
+  /** Cor média (vermelho, verde, azul) da pálpebra fechada de cada olho. `skin`: tinta da pele naquele ponto, a tantos raios do olho. */
   const lidTone = (skin: (far: number, p: THREE.Vector3) => number) => {
     const ball = (s: number) => ink(new THREE.SphereGeometry(r, 160, 120).translate(c[0] * s, c[1], c[2]), (p) => {
       const d = p.sub(new THREE.Vector3(c[0] * s, c[1], c[2])).normalize()
@@ -1181,19 +1205,21 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
     const head = ink(new THREE.SphereGeometry(1, 480, 360).scale(0.6, 0.5, 1.5), (p) => skin(Math.hypot(Math.abs(p.x) - c[0], p.y - c[1], p.z - c[2]) / r, p))
     const eyeOf = (s: number) => new THREE.Vector3(c[0] * s, c[1], c[2]).addScaledVector(look(s), r).toArray() as V3
     const m = { eyeLeft: eyeOf(-1), eyeRight: eyeOf(1), mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
-    const { lids } = buildMuzzleRig(mergeGeometries([head, ball(-1), ball(1)])!, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ map: new THREE.Texture({ width: 5, height: 1 } as unknown as HTMLImageElement) }), 'm', 'l')
+    const { lids } = buildMuzzleRig(mergeGeometries([head, ball(-1), ball(1)])!, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ map: new THREE.Texture({ width: 6, height: 1 } as unknown as HTMLImageElement) }), 'm', 'l')
     const px = (lids!.material as THREE.MeshStandardMaterial).map!.image as { data: Uint8Array; width: number; height: number }
     const at = lids!.geometry.getAttribute('uv')
-    return [0, 1].map((e) => [0, 1].map((k) => {
+    return [0, 1].map((e) => [0, 1, 2].map((k) => {
       const half = Array.from({ length: at.count / 2 }, (_, v) => v + (e * at.count) / 2).map((v) => px.data[(Math.min(px.height - 1, Math.floor(at.getY(v) * px.height)) * px.width + Math.min(px.width - 1, Math.floor(at.getX(v) * px.width))) * 4 + k])
       return half.reduce((sum, q) => sum + q, 0) / half.length
     }))
   }
   const ring = lidTone((far, p) => (far < 1.35 && p.x > 0 ? 3 : 0))
   const dusk = lidTone((far, p) => (far < 2.6 && p.x < 0 ? 4 : 0))
+  const spike = lidTone((far, p) => (far > 1.25 && p.y > c[1] && Math.abs(Math.abs(p.x) - c[0]) < 0.03 ? 5 : 0))
   ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = own
   ok('pálpebra: o aro da cor do globo não vira pele', ring[1][1] / ring[1][0] < 0.45, ring)
-  ok('pálpebra: pele escura num olho só não escurece a do outro', dusk[1][0] > 0.62 * 150 && dusk[0][0] < 80, dusk)
+  ok('pálpebra: pele escura num olho só não escurece a do outro', dusk[1][0] > 0.9 * 150 && dusk[0][0] < 80, dusk)
+  ok('pálpebra: espinho azul de cima não risca a pálpebra', spike.every((q) => q[2] / q[0] < 0.28), spike)
 }
 
 // ── Minotauro: sem globo esculpido, a esfera assentava na bochecha e a pálpebra saía três vezes maior que o olho ──

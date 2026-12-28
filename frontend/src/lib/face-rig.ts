@@ -580,7 +580,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const underNose = (a: number, b: number, c: number) => {
       const [x, y, z] = [0, 1, 2].map((k) => (P[a * 3 + k] + P[b * 3 + k] + P[c * 3 + k]) / 3)
       const s = along(seam, x)
-      if (y < s[1] + 0.6 && y > s[1] - 0.1) return false
+      // Bigode por cima do lábio: a parte de baixo dele vai da ponta até o lábio de baixo, e é rosto. Sem ela ficava um
+      // rasgo (gnomo). O que está à frente do lábio de baixo não é dobra dele, a não ser o fundo do sulco que foi fechado.
+      if (y < s[1] + 0.6 && y > s[1] - 0.1) return !dent && z > Math.min(s[2], ...[0.2, 0.4, 0.6].map((d) => depth.at(x, s[1] - d))) - 0.1
       if (z > lipFront(x) - 0.3) return true
       const q = low(x, y, z)
       return q[2] > fromBelow.at(q[0], q[1]) - 0.25
