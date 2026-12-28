@@ -131,7 +131,8 @@ export default function LibraryPage() {
           />
           <button
             onClick={handleUploadClick}
-            className="inline-flex items-center gap-2 rounded-lg bg-white/10 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/20"
+            title="Arquivos .glb ou .vrm"
+            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-white/10 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/20"
           >
             <UploadCloud className="h-4 w-4" />
             {t('library.uploadModel') || 'Upload Model'}
@@ -158,14 +159,16 @@ export default function LibraryPage() {
               <ModelViewer url={job.outputs?.vrmUrl || job.outputs?.glbUrl} autoRotate />
               
               <div className="absolute right-2 top-2 flex flex-col items-end gap-2">
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                    STATUS_STYLES[job.status] ?? STATUS_STYLES.pending
-                  }`}
-                >
-                  {t(`jobStatus.${job.status}`)}
-                  {job.status === 'in_progress' ? ` · ${job.progress}%` : ''}
-                </span>
+                {job.status !== 'succeeded' && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                      STATUS_STYLES[job.status] ?? STATUS_STYLES.pending
+                    }`}
+                  >
+                    {t(`jobStatus.${job.status}`)}
+                    {job.status === 'in_progress' ? ` · ${job.progress}%` : ''}
+                  </span>
+                )}
 
                 <button
                   onClick={() => handleDelete(job.id)}
@@ -182,7 +185,6 @@ export default function LibraryPage() {
                 <span className="rounded bg-brand-600/10 px-1.5 py-0.5 text-brand-300">
                   {t(`capabilities.${job.task}`)}
                 </span>
-                <span>{job.providerId}</span>
               </div>
               {renaming?.id === job.id ? (
                 <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); saveName(job.id, renaming.text) }}>

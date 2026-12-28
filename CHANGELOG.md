@@ -2,6 +2,14 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.76 — 2026-12-28 (Acabamento da Biblioteca e do Gerar 3D)
+
+- Biblioteca (`LibraryPage.tsx`): a etiqueta de estado só aparece quando há algo a dizer (na fila, gerando, falhou);
+  "Concluído" e "local" saem dos cartões. O botão "Enviar arquivo 3D" não quebra mais em duas linhas.
+- Gerar 3D (`GeneratePage.tsx`): a prévia vazia mostra só o texto do que vai aparecer ali, sem o boneco de exemplo,
+  que parecia um resultado e ficava por baixo do texto.
+- Conferido em navegador, largo e estreito: Biblioteca, Gerar e Mesa 19 checagens.
+
 ## 0.7.75 — 2026-12-28 (Busca na Biblioteca; Gerar abre em imagem; Mesa em três passos)
 
 - Biblioteca (`LibraryPage.tsx`): campo de busca pelo nome, que aparece com mais de seis personagens.

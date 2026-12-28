@@ -431,9 +431,8 @@ export default function GeneratePage() {
         {/* Preview / progress */}
         <div className="flex flex-col">
           <div className="relative h-80 overflow-hidden rounded-2xl border border-white/10 bg-slate-900">
-            <ModelViewer url={activeJob?.outputs?.glbUrl} />
-            {!activeJob && (
-              <p className="absolute inset-x-0 bottom-0 p-4 text-center text-xs text-slate-400">
+            {activeJob ? <ModelViewer url={activeJob.outputs?.glbUrl} /> : (
+              <p className="flex h-full items-center justify-center p-6 text-center text-sm text-slate-400">
                 O personagem aparece aqui quando ficar pronto. Depois, um clique leva para a câmera.
               </p>
             )}
