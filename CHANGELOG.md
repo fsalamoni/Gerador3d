@@ -2,6 +2,20 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.89 — 2026-12-28 (boca de focinho, camadas e pálpebras)
+
+- Corte da boca em focinho: a linha é lida na superfície inteira e na linha pintada, não só nos vértices. No
+  Kobold enviado pelo dono o beiço de baixo ficava preso ao de cima. Bico segue no cálculo anterior.
+- Focinho comprido: o fundo da boca fica fechado como pele de bochecha (sumiram as manchas escuras dos lados).
+- Focinho mais largo que a boca (minotauro): o interior vai de canto a canto.
+- Humano fazendo bico: o forro da boca não passa mais na frente do lábio de cima (sem teste automático; medido
+  no homem azul, 98 pontos de imagem -> 0).
+- Pálpebra de criatura: o aro da cor do globo não é lido como pele (meia-lua verde do Kobold de D&D), e pele
+  escura em volta de um olho só não escurece a pálpebra do outro (Lagarto).
+- Conferido: `tests/rosto.ts` 285 (5 novos), painel do rig 14, mesa 22, reajuste 10, `tsc` e builds.
+- Limites: ponto da boca marcado fora do rosto abre a boca fora do rosto (falta aviso no painel). Riscos
+  azulados na pálpebra direita do Dragão vermelho. No Lagarto fechado ainda se vê o contorno da pálpebra.
+
 ## 0.7.88 — 2026-12-28 (Felino, pálpebra de criatura e dentes dentro do queixo)
 
 - Dentes de baixo: a raiz não fura mais o queixo quando a boca é marcada perto dele (barba, correção à mão).

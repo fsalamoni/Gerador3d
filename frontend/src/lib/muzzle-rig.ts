@@ -123,13 +123,34 @@ export function buildMuzzleRig(
   const BINS = 48
   const [STEP, HALF] = [0.012, 16]
   const outer = Array.from({ length: BINS + 1 }, () => new Float32Array(2 * HALF + 1).fill(NaN))
-  for (let i = 0; i < edit.count; i++) {
-    const [x, y, z] = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]
-    const row = Math.round(y / STEP) + HALF
-    if (!(z > -0.05) || row < 0 || row > 2 * HALF || !(Math.abs(x) < REACH) || !(z < Lz * 1.4)) continue
-    const cell = outer[Math.round((Math.atan2(Math.max(z, 0), x) / Math.PI) * BINS)]
-    const rad = Math.hypot(x, z)
-    if (!(cell[row] >= rad)) cell[row] = rad
+  // Bico: a cor muda onde não há boca, e a superfície inteira escondia o gancho da ponta (aarakocra). Ali valem só os vértices.
+  const beak = !!opts.mouthOptions?.beak
+  /** Claridade (0 a 1) da pele naquele ponto; sem textura, tudo igual. */
+  const glow = outer.map((cell) => new Float32Array(cell.length).fill(1))
+  if (opts.mouth && !gap) {
+    // Lê a superfície inteira, não só os vértices: na malha dos modelos gerados eles são poucos, o vinco não aparecia e o corte saía reto.
+    const uv = source.getAttribute('uv')
+    const texel = uv ? readTexels(material as THREE.MeshStandardMaterial, 1024) : null
+    const near = (HALF + 1) * STEP
+    for (let t = 0; t < edit.tri.length; t += 3) {
+      const ids = [edit.tri[t], edit.tri[t + 1], edit.tri[t + 2]]
+      const q = ids.map((i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]])
+      if (q.every((p) => p[1] > near) || q.every((p) => p[1] < -near) || q.every((p) => !(p[2] > -0.05)) || q.every((p) => !(p[2] < Lz * 1.4)) || q.every((p) => !(Math.abs(p[0]) < REACH))) continue
+      const cuts = beak ? 1 : Math.min(60, Math.ceil(Math.max(...[0, 1, 2].map((k) => Math.hypot(...q[k].map((c, axis) => c - q[(k + 1) % 3][axis])))) / (0.7 * STEP)))
+      for (let j = 0; j <= cuts; j++) for (let k = 0; k <= cuts - j; k++) {
+        const w = [j / cuts, k / cuts, (cuts - j - k) / cuts]
+        const [x, y, z] = [0, 1, 2].map((axis) => w[0] * q[0][axis] + w[1] * q[1][axis] + w[2] * q[2][axis])
+        const row = Math.round(y / STEP) + HALF
+        if (!(z > -0.05) || row < 0 || row > 2 * HALF || !(Math.abs(x) < REACH) || !(z < Lz * 1.4)) continue
+        const bin = Math.round((Math.atan2(Math.max(z, 0), x) / Math.PI) * BINS)
+        const rad = Math.hypot(x, z)
+        if (outer[bin][row] >= rad) continue
+        outer[bin][row] = rad
+        if (!texel) continue
+        const [red, green, blue] = texel(w[0] * uv.getX(ids[0]) + w[1] * uv.getX(ids[1]) + w[2] * uv.getX(ids[2]), w[0] * uv.getY(ids[0]) + w[1] * uv.getY(ids[1]) + w[2] * uv.getY(ids[2]))
+        glow[bin][row] = (0.3 * red + 0.59 * green + 0.11 * blue) / 255
+      }
+    }
   }
   const seam = new Float32Array(BINS + 1)
   {
@@ -138,7 +159,7 @@ export function buildMuzzleRig(
     for (let b = 0; b <= BINS; b++) {
       const cell = outer[b]
       // Perto dos cantos e na ponta a linha passa pelos pontos marcados.
-      const pin = b === 0 || b === BINS ? 1e3 : 1.5
+      const pin = b === 0 || b === BINS ? 1e3 : beak ? 1.5 : 0.7
       // Vinco = a pele mais funda que os dois lados dela (beiço de cima e de baixo). Medir só a
       // fundura puxava a linha para onde o focinho afina, acima da boca (visto pelo dono no kobold).
       const crease = (row: number) => {
@@ -150,7 +171,16 @@ export function buildMuzzleRig(
         }
         return Number.isNaN(q) || !Number.isFinite(lo) || !Number.isFinite(hi) ? 0 : Math.max(0, Math.min(lo, hi) - q)
       }
-      cost.push(Array.from(cell, (_q, row) => pin * ((row - HALF) * STEP) ** 2 - crease(row)))
+      // Linha pintada: mais escura que a pele logo acima e logo abaixo (média de 4 de cada lado).
+      const line = (row: number) => {
+        const side = (way: number) => {
+          const near = [1, 2, 3, 4].map((k) => row + way * k).filter((k) => cell[k] > 0).map((k) => glow[b][k])
+          return near.length > 1 ? near.reduce((sum, q) => sum + q, 0) / near.length : 0
+        }
+        const light = Math.min(side(-1), side(1))
+        return cell[row] > 0 && light > 0 ? Math.max(0, 1 - glow[b][row] / light) : 0
+      }
+      cost.push(Array.from(cell, (_q, row) => pin * ((row - HALF) * STEP) ** 2 - crease(row) - (beak ? 0 : 0.06 * line(row))))
       from.push([])
       if (!b) continue
       for (let row = 0; row <= 2 * HALF; row++) {
@@ -184,7 +214,10 @@ export function buildMuzzleRig(
     return inMouth(P[a * 3] + (P[b * 3] - P[a * 3]) * t, P[a * 3 + 2] + (P[b * 3 + 2] - P[a * 3 + 2]) * t) ? t : 0
   })
   // ── Movimentos (os mesmos para a pele e para o que vai dentro da boca) ─────
-  const hinge = (z: number) => smooth(z / (HINGE_BLEND * Lz))
+  // Focinho comprido: a pele da bochecha segura o fundo da boca. Aberto até o canto, de frente ele aparecia dos dois lados
+  // do focinho como duas manchas escuras soltas (kobold do dono).
+  const cheek = beak || gap ? 0 : 0.35 * smooth((Lz - 0.8) / 0.2)
+  const hinge = (z: number) => smooth((z / Lz - cheek) / (HINGE_BLEND + 0.3 * cheek))
   const open = (angle: number): Delta => (_x, y, z, lower) => {
     if (!lower) return null
     // Some para baixo: o corte seco em y = -1,2 deixava um degrau no pescoço (visto na ave de teste).
@@ -1079,9 +1112,23 @@ export function buildMuzzleRig(
       })
       const skin: number[] = []
       const from = new Int32Array(N * N).fill(-1)
+      // O aro da cor do olho passa da folga de um lado só (kobold de D&D): ali a pálpebra saía com uma meia-lua verde. Perto da
+      // abertura, o que tem a cor do globo não é pele; se a pele mais longe também tem (dragão dourado), a cor não separa nada.
+      const mid = line[32]
+      const [cx, cy, ry] = [mid[0], (mid[1] + mid[2]) / 2, (mid[2] - mid[1]) / 2]
+      const rx = (line[64][0] - line[0][0]) / 2
+      const away = (k: number) => Math.hypot((spotOf(k % N) - cx) / rx, (spotOf(Math.floor(k / N)) - cy) / ry)
+      const shade = (k: number) => lab([hue[k * 3], hue[k * 3 + 1], hue[k * 3 + 2]])
+      const seen = p.socket ? [...far.keys()].filter((k) => far[k] > -Infinity) : []
+      const ball = seen.filter((k) => away(k) < 0.6).map(shade)
+      const iris = [1, 2].map((c) => ball.map((q) => q[c]).sort((a, b) => a - b)[ball.length >> 1] ?? 0)
+      const vivid = Math.hypot(...iris)
+      const like = (k: number) => { const q = shade(k); const own = Math.hypot(q[1], q[2]); return own > 0.3 * vivid && q[1] * iris[0] + q[2] * iris[1] > 0.9 * own * vivid }
+      const outer = seen.filter((k) => away(k) > 1.6)
+      const ringed = vivid > 15 && outer.filter(like).length < 0.2 * outer.length
       for (let k = 0; k < N * N; k++) {
         const [q, el] = [rim[k % N], spotOf(Math.floor(k / N))]
-        if (far[k] > -Infinity && !(q && el > q[0] && el < q[1])) { from[k] = k; skin.push(k) }
+        if (far[k] > -Infinity && !(q && el > q[0] && el < q[1]) && !(ringed && away(k) < 1.6 && like(k))) { from[k] = k; skin.push(k) }
       }
       if (skin.length < 0.12 * N * N) return null
       // Buraco na pele em volta: vale o ponto lido mais perto.
@@ -1098,7 +1145,8 @@ export function buildMuzzleRig(
       }
       const brink = rim.flatMap((q, x) => (q ? [0.05, 0.1, 0.2, 0.3].flatMap((d) => [q[0] - d, q[1] + d]).map((el) => read(x, el, 0) * 0.3 + read(x, el, 1) * 0.59 + read(x, el, 2) * 0.11) : [])).sort((a, b) => a - b)
       calms.push(brink[Math.floor(0.5 * brink.length)] ?? 255)
-      fills.push(() => { const calm = Math.min(...calms); for (let k = 0; k < N * N; k++) {
+      // Pele escura só em volta de um dos olhos (lagarto, 28 contra 88) não vale para o outro: nos demais o menor é 0,64 do maior.
+      fills.push(() => { const calm = Math.max(Math.min(...calms), 0.6 * calms[e]); for (let k = 0; k < N * N; k++) {
         const [x, el] = [k % N, spotOf(Math.floor(k / N))]
         const q = rim[x]
         const inside = q && el > q[0] && el < q[1]
@@ -1343,15 +1391,13 @@ export function buildMuzzleRig(
   }
   const chain: number[] = []
   {
-    // Do nó mais à esquerda (o canto esquerdo da boca) ao mais à direita, pelo caminho mais curto
+    // De um canto da boca ao outro, pelo caminho mais curto
     // ao longo da borda. Seguir aresta por aresta até acabar parava no primeiro ramo sem saída, e
     // o interior cobria só um pedaço da boca (visto no kobold: meio milímetro de diferença no
     // clique do canto mudava a boca inteira).
-    let [start, end] = [-1, -1]
-    for (const i of links.keys()) {
-      if (start < 0 || P[i * 3] < P[start * 3]) start = i
-      if (end < 0 || P[i * 3] > P[end * 3]) end = i
-    }
+    // O canto é o ponto marcado, não o mais à esquerda: num focinho mais largo que a boca (minotauro) o de trás ficava sem interior.
+    const corner = (x: number) => [...links.keys()].reduce((q, i) => (Math.hypot(P[i * 3] - x, P[i * 3 + 1], P[i * 3 + 2]) < Math.hypot(P[q * 3] - x, P[q * 3 + 1], P[q * 3 + 2]) ? i : q))
+    const [start, end] = [corner(-0.5), corner(0.5)]
     const from = new Map<number, number>()
     for (;;) {
       from.clear()
@@ -1374,7 +1420,16 @@ export function buildMuzzleRig(
     for (let at = end; at >= 0; at = from.get(at)!) chain.push(at)
     chain.reverse()
   }
-  const rim = chain.map((i) => ({ x: P[i * 3], y: P[i * 3 + 1], z: P[i * 3 + 2], a: Math.atan2(P[i * 3 + 2], P[i * 3]) }))
+  // Trecho longo da borda ganha pontos no meio: a mandíbula dobra na bochecha, e reto o assoalho saía por baixo do queixo.
+  const rim = chain.flatMap((i, k) => {
+    const j = chain[k + 1] ?? i
+    const [p, q] = [i, j].map((v) => [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]])
+    const parts = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) / 0.08))
+    return Array.from({ length: parts }, (_, t) => {
+      const [x, y, z] = p.map((c, axis) => c + ((q[axis] - c) * t) / parts)
+      return { x, y, z, a: Math.atan2(z, x) }
+    })
+  })
   const radius = new Array<number>(BINS + 1).fill(NaN)
   const count = new Array<number>(BINS + 1).fill(0)
   for (const p of rim) {
@@ -1415,7 +1470,7 @@ export function buildMuzzleRig(
     if (flip !== m.mirrored) tri.push(a, c, b, a, d, c)
     else tri.push(a, b, c, a, c, d)
   }
-  const RINGS = [0.92, 0.75, 0.5, 0.25, 0]
+  const RINGS = [0.92, 0.83, 0.75, 0.62, 0.5, 0.37, 0.25, 0.12, 0]
   const ends: number[][][] = [] // [céu, assoalho] → [canto esquerdo, direito] → vértices da borda ao meio
   for (const isLower of [false, true]) {
     // O primeiro anel é a própria borda do corte: não sobra fresta entre a pele e o interior.
