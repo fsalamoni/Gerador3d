@@ -2,6 +2,20 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.80 — 2026-12-28 (O sorriso aparece nos personagens de focinho)
+
+- Rig de focinho (`muzzle-rig.ts`): `mouthSmile`, `mouthFrown` e `mouthStretch` mexiam só uma área pequena em volta do
+  canto da boca, que no focinho fica lá atrás; de frente quase não se via (parte da imagem que mudava ao sorrir: 11,8%
+  num rosto humano, 0,2% no Draconato vermelho). Agora mexem a linha da boca toda de cada lado, mais quanto mais longe
+  do meio, com os dois beiços juntos, sem abrir fresta.
+- Dois testes novos em `tests/rosto.ts` (o sorriso ergue o lado da boca na frente e o meio fica; os beiços vão juntos).
+- Conferido: rosto 269, painel do rig 14, mesa 22, olhar e resposta. Em fotos da versão instalada contra a nova, 14
+  poses nos 10 personagens de focinho ou bico de uma cópia da biblioteca: em 9 mudaram só as poses com sorriso; repouso,
+  piscada e fala saíram idênticos.
+- Limites: o Aarakocra (bico) saiu idêntico, o sorriso dele não melhorou. No Kobold, as pontas escuras nos cantos com a
+  boca aberta, que já existiam, ficaram um pouco mais visíveis. Franzir e esticar também mudaram e não têm foto na
+  força final. Nada visto com câmera.
+
 ## 0.7.79 — 2026-12-28 (Expressões faciais: o personagem acompanha a rolagem)
 
 - Estúdio, modo de rosto (`StudioPage.tsx`): em tela larga o personagem fica preso no alto enquanto o painel de
