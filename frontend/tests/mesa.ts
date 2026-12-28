@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import {
   decodeFrame, encodeFrame, FRAME_BYTES, glbProblem, isNewer, parsePlayer, parseRoom, randomCode, restFrame, SHAPES,
 } from '../src/lib/mesa'
+import { streamState } from '../src/hooks/useStudioStream'
 
 let failed = 0
 const ok = (name: string, good: boolean) => { console.log(good ? 'PASS' : 'FAIL', name); if (!good) failed++ }
@@ -35,6 +36,15 @@ ok('ordem dos pacotes', isNewer(0, -1) && isNewer(5, 4) && !isNewer(4, 5) && !is
 const room = randomCode(20)
 ok('convite', parseRoom(`https://x/mesa#sala=${room}`) === room && parseRoom(` ${room} `) === room
   && parseRoom('#sala=curto') === null && parseRoom('') === null)
+
+// Aviso do Estúdio: só diz "No ar" com o personagem montado na tela, câmera ligada e rosto à vista.
+const air = { on: true, hasCharacter: true, link: { screens: 1, ready: 1, sending: null }, cameraOn: true, faceSeen: true }
+ok('no ar', streamState(air).tone === 'live')
+ok('fora do ar', streamState({ ...air, on: false }).tone === 'off')
+ok('falta algo = espera', [
+  { hasCharacter: false }, { cameraOn: false }, { faceSeen: false }, { link: { screens: 0, ready: 0, sending: null } },
+  { link: { screens: 1, ready: 0, sending: null } }, { link: { screens: 1, ready: 0, sending: 0.4 } },
+].every((change) => streamState({ ...air, ...change }).tone === 'wait'))
 
 // Ficha do jogador vinda de fora
 const id = randomCode(12)

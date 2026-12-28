@@ -2,17 +2,26 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
-## 0.7.72 — 2026-12-28 (Estúdio explica como levar o personagem para a transmissão)
+## 0.7.72 — 2026-12-28 (botão Transmitir no Estúdio: o personagem chega ao OBS sem câmera dentro dele)
 
-- Quadro "Levar para a transmissão" no Estúdio (`components/BroadcastCard.tsx`), no lugar do botão "Abrir vista para OBS",
-  com três situações e os passos de cada uma: eu transmito (copiar o endereço e colar numa fonte Navegador do OBS),
-  estou numa chamada (janela só do personagem para compartilhar, ou câmera virtual do OBS) e outra pessoa transmite
-  (colar o convite da mesa e entrar, sem OBS). A situação escolhida fica guardada.
-- O endereço agora é copiado inteiro com um clique; antes era preciso abrir o navegador e copiar da barra.
-- Avisos que faltavam: o endereço só serve neste computador; o OBS pode negar a câmera (D7), e aí vale a captura de
-  janela; fora do OBS o fundo transparente aparece preto.
-- Conferido em navegador, largo e estreito, 16 checagens: copiar, lembrar a situação, convite errado, entrar na mesa.
-- Limites: não muda o caminho ao vivo. D7 e D17 seguem abertos (Etapa 2). Nada visto no OBS real nem com câmera.
+- Medido no OBS 32.0.4 de verdade (cópia portátil no PC do dono, câmera simulada): a página `/obs` não recebe a câmera
+  dentro do OBS (`NotAllowedError`; só abrindo o OBS com `--enable-media-stream`). O botão antigo "Abrir vista para OBS"
+  deixava o personagem parado, com "camera error" no ar. É o defeito D7.
+- Quadro "Levar para a transmissão" no Estúdio (`components/BroadcastCard.tsx`, `hooks/useStudioStream.ts`), com três
+  situações e o passo a passo de cada uma: eu transmito, estou numa chamada, outra pessoa transmite.
+- Botão **Transmitir**: o Estúdio entra na própria sala da mesa como jogador e o OBS abre `/mesa/tela`, que só desenha.
+  A câmera fica no Estúdio. O aviso diz o que falta até "No ar". A câmera liga sozinha.
+- "Outra pessoa transmite": link público para o OBS de outro computador (quem transmite não precisa do app), ou convite
+  da mesa colado ali mesmo. Endereço e link não mudam: nas próximas vezes é um clique.
+- Mesa (`MesaPage.tsx`): escolha "o OBS está neste computador / em outro computador" (`screenUrl(…, remote)`).
+- O Estúdio segue lendo o rosto com a janela coberta pelo OBS ou pelo jogo. Ao abrir o modo de rosto, o personagem
+  volta para a vista.
+- Medido no PC do dono, câmera simulada: no ar no OBS em 11 s (link público, 12,7 s; convite, 7,6 a 11,9 s); tela da
+  mesa a 60 quadros por segundo no OBS; aproximar e fundo pronto chegam ao OBS, vistos por imagem.
+- Testes: mesa 22, rosto 267, painel 14, olhar 59, resposta 10; quadro conferido em navegador largo e estreito (17).
+- Limites: transmitir depende de internet (relés públicos), mesmo com o OBS no próprio PC. Não testado: dois computadores
+  em redes diferentes, webcam real, app instalado com a janela coberta, imagem de fundo enviada pela mesa. "Estou numa
+  chamada" ainda abre a câmera uma segunda vez na janela do `/obs`. A proporção muda entre o Estúdio e o OBS (16:9).
 
 ## 0.7.71 — 2026-12-27 (pálpebra do lobo não parece olho branco)
 

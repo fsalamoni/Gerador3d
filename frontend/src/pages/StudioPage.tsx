@@ -22,6 +22,7 @@ import { jobName, subscribeJobs } from '../lib/jobs-store'
 import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, restoreVersion, saveView, type AvatarLive, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
 import { upload3DModel } from '../lib/upload-service'
 import { IS_LOCAL } from '../lib/runtime'
+import type { FaceFrame } from '../lib/face-tracking'
 import type { GenerationJob } from '../lib/firestore-types'
 
 /** Gerado por scripts/build-model-head.py; arquivo do próprio app, então o /obs também o abre. */
@@ -50,6 +51,7 @@ export default function StudioPage() {
   const { t } = useTranslation()
   const avatarRef = useRef<AvatarCanvasHandle>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const streamRef = useRef<((frame: FaceFrame) => void) | null>(null)
 
   const {
     videoRef,
@@ -65,7 +67,10 @@ export default function StudioPage() {
     cameraId,
     chooseCamera,
     faceSeen,
-  } = useFaceTracking((frame) => avatarRef.current?.applyFrame(frame))
+  } = useFaceTracking((frame) => {
+    avatarRef.current?.applyFrame(frame)
+    streamRef.current?.(frame)
+  }, true) // segue lendo o rosto com o app coberto pelo OBS ou pelo jogo
 
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
@@ -207,6 +212,8 @@ export default function StudioPage() {
   const drag = useRef<{ x: number; y: number; view: AvatarView } | null>(null)
   const wheelSave = useRef<ReturnType<typeof setTimeout>>()
   const stage = useRef<HTMLDivElement>(null)
+  // O botão do rosto fica lá embaixo: ao abrir o modo de rosto, o personagem volta para a vista, senão os cliques caem fora dele.
+  useEffect(() => { if (rigMode) stage.current?.scrollIntoView({ block: 'center' }) }, [rigMode])
   const latest = useRef({ view, live, frame })
   latest.current = { view, live, frame }
   useEffect(() => {
@@ -559,6 +566,17 @@ export default function StudioPage() {
             )}
           </div>
 
+          </>
+          )}
+          {/* No modo de rosto só se esconde: desmontar tiraria o personagem do ar. */}
+          <div className={rigMode ? 'hidden' : ''}>
+            <BroadcastCard
+              obsPath={obsUrl} hasBackground={!!live.bg} sink={streamRef} source={source.kind === 'none' ? null : source} label={sourceLabel}
+              version={`${reload} ${edits} ${rigMode}`} cameraOn={running} faceSeen={faceSeen} onNeedCamera={() => void start()}
+            />
+          </div>
+          {!rigMode && (
+          <>
           {/* Avatar source */}
           <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
             <button
@@ -659,8 +677,6 @@ export default function StudioPage() {
             )}
           </div>
 
-          {/* OBS */}
-          <BroadcastCard obsPath={obsUrl} hasBackground={!!live.bg} />
           </>
           )}
         </div>
