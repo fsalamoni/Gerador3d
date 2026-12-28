@@ -2,6 +2,21 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.73 — 2026-12-28 (Painel com o caminho em ordem; o Estúdio reabre o último personagem)
+
+- Painel inicial (`DashboardPage.tsx`): quatro passos numerados, cada um com o que a tela faz (criar, conferir na
+  biblioteca, dar vida no Estúdio, transmitir), mais a Mesa. "Comece aqui" marca criar para quem não tem personagem e o
+  Estúdio para quem já tem. Antes eram três cartões sem descrição e sem a Mesa.
+- O Estúdio reabre o último personagem usado quando se entra sem escolher um (`StudioPage.tsx`): abrir e transmitir
+  ficam a dois cliques. Antes abria sempre a cabeça de demonstração.
+- Um nome só, "personagem": o título da lista deixa de ser "Avatar", e as etiquetas passam de "Avatar" e "Gerado" a
+  "Pronto" (vem com o app) e "Seu" (gerado ou enviado).
+- No app instalado, o aviso da câmera deixa de citar "navegador" e diz que a imagem não é enviada nem gravada.
+- `/obs`: sem câmera, o personagem fica em repouso, sem "camera error" escrito por cima (o texto ia para a
+  transmissão). O aviso segue no modo de medição (`&fps=1`).
+- Conferido em navegador, largo e estreito: painel 10 checagens, quadro de transmissão 17; painel do rig 14.
+- Limites: textos novos só em português; o inglês das telas antigas não foi revisto. Nada visto com câmera real.
+
 ## 0.7.72 — 2026-12-28 (botão Transmitir no Estúdio: o personagem chega ao OBS sem câmera dentro dele)
 
 - Medido no OBS 32.0.4 de verdade (cópia portátil no PC do dono, câmera simulada): a página `/obs` não recebe a câmera
