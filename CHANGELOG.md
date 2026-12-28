@@ -2,6 +2,22 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.90 — 2026-12-28 (bigode, tipo de rosto em botões e aviso da boca)
+
+- Bigode por cima do lábio: o rig tirava a parte de baixo dele como se fosse dobra do lábio e ficava um rasgo com
+  forro e dentes à vista, até em repouso (Gnomo; pontos vermelhos no Anão de D&D).
+- Pálpebra de criatura: matiz estranho longe da beira cede à cor comum da pele (riscos azulados do Dragão
+  vermelho); pele escura em volta de um olho só não vale para o outro (Lagarto).
+- Painel do rosto: o tipo de rosto (Humano, Felino, Réptil / Dragão, Canino, Ave, Olhos grandes) vira botões
+  sempre à vista, acima de "Montar o rosto automaticamente". Rosto de gato não é reconhecido como focinho, então
+  a escolha fica com a pessoa.
+- Painel do rosto: aviso quando a boca é marcada longe da que o detector achou (mais de 0,20 da largura da
+  boca, ou largura fora de 0,6 a 1,5 vez). Só avisa, e só enquanto o painel lembra do que achou.
+- Conferido: `tests/rosto.ts` 288 (3 novos), painel do rig 14, mesa 22, reajuste 10, transmitir 17, painel 11,
+  `tsc` e builds. Na bancada: 41 personagens sem focinho em 7 poses, antes e depois; botões e aviso vistos na tela.
+- Limites: bigode muito saliente ainda deixa um resto; no Anão de D&D a beira de cima segue recortada nos cantos
+  com a boca aberta; reflexo claro na parede esquerda da boca do Correntes.
+
 ## 0.7.89 — 2026-12-28 (boca de focinho, camadas e pálpebras)
 
 - Corte da boca em focinho: a linha é lida na superfície inteira e na linha pintada, não só nos vértices. No
