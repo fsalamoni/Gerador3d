@@ -7,7 +7,7 @@
  * export a .vrm/.glb with those expressions baked in.
  *
  * Designed to avoid wasted work:
- *  - "Riggar tudo automaticamente" finds the face with the webcam's own detector.
+ *  - "Montar o rosto automaticamente" finds the face with the webcam's own detector.
  *  - ANY point can be re-marked individually by clicking it — no full restart.
  *  - "Atualizar expressões" rebuilds after a correction.
  */
@@ -483,7 +483,7 @@ export default function FaceRigPanel({
       </div>
 
       <p className="text-xs text-slate-300">
-        Mais rápido: clique em <b className="text-brand-200">"Riggar tudo automaticamente"</b>.
+        Mais rápido: clique em <b className="text-brand-200">"Montar o rosto automaticamente"</b>.
         Para ajustar, gire o modelo e clique nos pontos da lista.
       </p>
 
@@ -492,7 +492,7 @@ export default function FaceRigPanel({
         disabled={busy !== ''}
         className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-500 disabled:opacity-50"
       >
-        <Sparkles className="h-4 w-4" /> {busy === 'rig' ? 'Criando o rosto…' : 'Riggar tudo automaticamente'}
+        <Sparkles className="h-4 w-4" /> {busy === 'rig' ? 'Criando o rosto…' : 'Montar o rosto automaticamente'}
       </button>
       <p className="mt-1 text-center text-[10px] text-slate-500">
         Encontra o rosto, abre boca e olhos na malha e cria dentes, língua e expressões.

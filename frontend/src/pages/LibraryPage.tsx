@@ -5,7 +5,7 @@ import { useEffect, useState, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Download, Sparkles, Video, UploadCloud, Trash2, Pencil, SlidersHorizontal } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { subscribeJobs, deleteJob, jobName, renameJob } from '../lib/jobs-store'
+import { subscribeJobs, deleteJob, jobName, renameJob, fold } from '../lib/jobs-store'
 import { useJobPolling } from '../lib/job-poller'
 import type { GenerationJob } from '../lib/firestore-types'
 import ModelViewer from '../components/ModelViewer'
@@ -35,7 +35,7 @@ export default function LibraryPage() {
 
   useEffect(() => subscribeJobs(setJobs), [])
   const [query, setQuery] = useState('')
-  const shown = query.trim() ? jobs.filter((j) => jobName(j).toLowerCase().includes(query.trim().toLowerCase())) : jobs
+  const shown = query.trim() ? jobs.filter((j) => fold(jobName(j)).includes(fold(query))) : jobs
 
   // Advance any in-progress job (generation or rigging) until it completes.
   useJobPolling(jobs)
