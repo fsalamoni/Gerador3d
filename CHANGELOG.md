@@ -2,6 +2,19 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.86 — 2026-12-28 (Lixeira: personagem excluído pode voltar)
+
+- Excluir um personagem deixou de apagar os arquivos. Ele vai para a **Lixeira**, no fim da Biblioteca, e fica lá
+  30 dias com modelo, nome e ajustes; "Restaurar" devolve tudo. Passados 30 dias, o motor apaga de vez ao abrir o app.
+  Só no app do computador (é o motor quem guarda). O espaço em disco só é liberado depois desses 30 dias.
+- Corrigido: mexer no painel do rosto e cancelar, num personagem sem mudança anterior, deixava um botão "Desfazer"
+  que não fazia nada. O botão e o desfazer passam a contar os mesmos passos.
+- Versões salvas: o botão de voltar uma versão apagada diz qual volta (`Voltar "nome"`), em vez de "Desfazer".
+- Conferido: motor 54 (`desktop/tests/test_engine.py`, com lixeira, restauração e os 30 dias), `tests/desfazer.ts` 22,
+  24 verificações no navegador com o motor local, mais os testes antigos.
+- Limites: não há botão para esvaziar a Lixeira antes dos 30 dias. Versão salva apagada só volta enquanto o Estúdio
+  está aberto naquele personagem.
+
 ## 0.7.85 — 2026-12-28 (Refazer, e o Desfazer sem perdas)
 
 - Corrigido: na Biblioteca, excluir dois personagens seguidos apagava o primeiro na hora, sem volta. Agora cada

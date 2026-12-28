@@ -120,15 +120,24 @@ class Store:
                     self.jobs[j["id"]] = j
             except Exception:
                 self.jobs = {}
+        # Lixeira: o que foi excluído há mais de 30 dias sai de vez, aqui, ao abrir o app.
+        limit = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - TRASH_DAYS * 86400))
+        old = [j["id"] for j in self.jobs.values() if j.get("deleted_at") and j["deleted_at"] < limit]
+        for jid in old:
+            self.jobs.pop(jid)
+            shutil.rmtree(self.assets / jid, ignore_errors=True)
+        if old:
+            self._persist()
 
     def _persist(self):
         tmp = self.file.with_suffix(".tmp")
         tmp.write_text(json.dumps(list(self.jobs.values()), ensure_ascii=False), "utf-8")
         tmp.replace(self.file)
 
-    def list(self):
+    def list(self, trash=False):
         with self.lock:
-            return sorted(self.jobs.values(), key=lambda j: j.get("created_at", ""), reverse=True)
+            jobs = [j for j in self.jobs.values() if bool(j.get("deleted_at")) == trash]
+            return sorted(jobs, key=lambda j: j.get("deleted_at" if trash else "created_at", ""), reverse=True)
 
     def get(self, jid):
         with self.lock:
@@ -150,10 +159,24 @@ class Store:
             return j
 
     def delete(self, jid):
+        """Excluir manda para a lixeira: o registro e os arquivos ficam TRASH_DAYS dias."""
         with self.lock:
-            self.jobs.pop(jid, None)
+            j = self.jobs.get(jid)
+            if j and not j.get("deleted_at"):
+                j["deleted_at"] = _now()
+                self._persist()
+
+    def restore(self, jid):
+        with self.lock:
+            j = self.jobs.get(jid)
+            if not j:
+                return None
+            j.pop("deleted_at", None)
             self._persist()
-        shutil.rmtree(self.assets / jid, ignore_errors=True)
+            return j
+
+
+TRASH_DAYS = 30
 
 
 def _now():
@@ -1264,7 +1287,7 @@ def create_app(data_dir: Path) -> FastAPI:
     @app.get("/api/local/jobs/{jid}")
     def job_get(jid: str):
         j = store.get(jid)
-        if not j:
+        if not j or j.get("deleted_at"):  # na lixeira: para as telas, não existe
             raise HTTPException(404, "Job not found")
         return j
 
@@ -1307,6 +1330,17 @@ def create_app(data_dir: Path) -> FastAPI:
     @app.delete("/api/local/jobs/{jid}")
     def job_delete(jid: str):
         store.delete(jid)
+        return {"ok": True}
+
+    # Lixeira: o que foi excluído nos últimos 30 dias, e a volta.
+    @app.get("/api/local/trash")
+    def trash_list():
+        return store.list(trash=True)
+
+    @app.post("/api/local/jobs/{jid}/restore")
+    def job_restore(jid: str):
+        if not store.restore(jid):
+            raise HTTPException(404, "Job not found")
         return {"ok": True}
 
     # Assets (modelos gerados) em /files

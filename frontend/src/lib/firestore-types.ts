@@ -117,6 +117,8 @@ export interface GenerationJob {
   progress: number
   /** Nome dado pelo usuário na biblioteca; sem ele vale o texto do pedido. */
   name?: string
+  /** Quando foi para a lixeira (só no app do computador). */
+  deleted_at?: string
   /** Free-form input parameters echoed back for traceability. */
   params?: Record<string, unknown>
   /** Provider-side task id used for polling. */
