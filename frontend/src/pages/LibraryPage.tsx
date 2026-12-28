@@ -181,11 +181,13 @@ export default function LibraryPage() {
             </div>
 
             <div className="p-4">
-              <div className="flex items-center gap-2 text-xs text-slate-400">
-                <span className="rounded bg-brand-600/10 px-1.5 py-0.5 text-brand-300">
-                  {t(`capabilities.${job.task}`)}
-                </span>
-              </div>
+              {job.task !== 'upload' && (
+                <div className="flex items-center gap-2 text-xs text-slate-400">
+                  <span className="rounded bg-brand-600/10 px-1.5 py-0.5 text-brand-300">
+                    {t(`capabilities.${job.task}`)}
+                  </span>
+                </div>
+              )}
               {renaming?.id === job.id ? (
                 <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); saveName(job.id, renaming.text) }}>
                   <input

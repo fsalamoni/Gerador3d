@@ -2,6 +2,18 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.77 — 2026-12-28 (Configuração em duas partes; o técnico vai para "Avançado")
+
+- Configuração (`SetupPage.tsx`): a tela abre só com "Rosto e expressões" e "Criação em 3D", em linguagem comum, cada
+  uma com o estado e o botão de instalar. A lista "Status das ligações" e as chaves de IA passam para um bloco
+  "Avançado", fechado. O andamento da instalação sobe para logo abaixo do título. Nenhuma função saiu.
+- Painel: o aviso de instalação diz onde se instala, em vez de prometer um clique que o botão não dá.
+- Mesa: o passo 2 passa a "Coloque a mesa no OBS" ("Cole a tela" soava como captura de tela).
+- Biblioteca: a etiqueta "Enviado" sai dos cartões; fica só a dos gerados pelo app.
+- Conferido em navegador, largo e estreito: Biblioteca, Gerar, Mesa e Configuração 23 checagens, quadro de
+  transmissão 17, painel 10, mesa 22.
+- Limites: textos novos só em português. A instalação em si não foi exercitada (sem placa de vídeo nesta máquina).
+
 ## 0.7.76 — 2026-12-28 (Acabamento da Biblioteca e do Gerar 3D)
 
 - Biblioteca (`LibraryPage.tsx`): a etiqueta de estado só aparece quando há algo a dizer (na fila, gerando, falhou);
