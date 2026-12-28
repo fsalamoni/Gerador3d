@@ -86,10 +86,10 @@ export function useStudioStream({ sink, source, name, version, cameraOn }: Strea
 /** Frase e cor do aviso: diz sempre o que falta para o personagem estar no ar. */
 export function streamState(s: { on: boolean; hasCharacter: boolean; link: PlayerStatus; cameraOn: boolean; faceSeen: boolean }): { tone: 'off' | 'wait' | 'live'; text: string } {
   if (!s.on) return { tone: 'off', text: 'Fora do ar' }
-  if (!s.hasCharacter) return { tone: 'wait', text: 'Escolha um personagem na lista de avatares.' }
+  if (!s.hasCharacter) return { tone: 'wait', text: 'Escolha um personagem na lista abaixo.' }
   if (s.link.sending !== null) return { tone: 'wait', text: `Enviando o personagem: ${Math.round(s.link.sending * 100)}%` }
-  if (s.link.screens === 0) return { tone: 'wait', text: 'Esperando o OBS abrir o endereço…' }
-  if (s.link.ready === 0) return { tone: 'wait', text: 'O OBS abriu o endereço. Preparando o personagem…' }
+  if (s.link.screens === 0) return { tone: 'wait', text: 'Esperando a tela do personagem abrir…' }
+  if (s.link.ready === 0) return { tone: 'wait', text: 'A tela abriu. Preparando o personagem…' }
   if (!s.cameraOn) return { tone: 'wait', text: 'No ar, mas parado: ligue a câmera.' }
   if (!s.faceSeen) return { tone: 'wait', text: 'No ar, mas parado: seu rosto saiu da câmera.' }
   return { tone: 'live', text: 'No ar' }

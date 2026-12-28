@@ -418,6 +418,11 @@ export default function GeneratePage() {
             <Sparkles className="h-4 w-4" />
             {busy ? t('generate.generating') : t('generate.generate')}
           </button>
+          {!canGenerate && !busy && (IS_LOCAL ? genReady : Boolean(model)) && (
+            <p className="text-center text-[11px] text-slate-500">
+              {mode === 'text' ? 'Escreva a descrição do personagem para gerar.' : 'Envie uma imagem do personagem para gerar.'}
+            </p>
+          )}
           {genError && (
             <p className="mt-2 rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300">{genError}</p>
           )}
@@ -427,6 +432,11 @@ export default function GeneratePage() {
         <div className="flex flex-col">
           <div className="relative h-80 overflow-hidden rounded-2xl border border-white/10 bg-slate-900">
             <ModelViewer url={activeJob?.outputs?.glbUrl} />
+            {!activeJob && (
+              <p className="absolute inset-x-0 bottom-0 p-4 text-center text-xs text-slate-400">
+                O personagem aparece aqui quando ficar pronto. Depois, um clique leva para a câmera.
+              </p>
+            )}
             {activeJob && activeJob.status !== 'succeeded' && (
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 to-transparent p-4">
                 <div className="mb-1 flex items-center justify-between text-xs text-slate-300">
