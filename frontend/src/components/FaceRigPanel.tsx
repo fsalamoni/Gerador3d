@@ -19,6 +19,7 @@ import { movePoints } from '../lib/face-landmark-detect'
 import LookFields from './LookFields'
 import { DEFAULT_RECIPE, loadRecipe, saveRecipe, undoGroup, type AvatarLook, type AvatarRecipe } from '../lib/avatar-recipe'
 import { CREATURE_PRESETS } from '../lib/creature-presets'
+import { muzzleFrame } from '../lib/muzzle-rig'
 import { upload3DModel } from '../lib/upload-service'
 import CopilotPhotoButton from './CopilotPhotoButton'
 import VoiceLipSync from './VoiceLipSync'
@@ -135,6 +136,21 @@ export default function FaceRigPanel({
   }, [])
 
   const ready = REQUIRED.every((k) => marks[k])
+  // A detecção só sabe "focinho" e "ave": felino, réptil e canino ficam para a pessoa dizer.
+  const snout = ready && presetId === 'human' && !!muzzleFrame(marks as FaceLandmarks)
+  // Boca marcada longe da que o detector achou: abre fora do rosto (tabaxi, no cachecol). Só avisa.
+  // ponytail: limites de poucos casos (0,20 medido com folga; largura é palpite), e só vale enquanto o
+  // painel lembra do que achou sozinho; guardar na receita se o aviso fizer falta ao reabrir.
+  const [found, setFound] = useState<[number[], number[]]>()
+  useEffect(() => setFound(undefined), [modelUrl])
+  const strayMouth = (() => {
+    const [l, r] = [marks.mouthLeft, marks.mouthRight]
+    if (!found || !l || !r) return false
+    const wide = Math.hypot(...found[0].map((q, k) => q - found[1][k]))
+    const off = Math.hypot(...l.map((q, k) => (q + r[k] - found[0][k] - found[1][k]) / 2))
+    const ratio = Math.hypot(...l.map((q, k) => q - r[k])) / wide
+    return off > 0.2 * wide || ratio > 1.5 || ratio < 0.6
+  })()
 
   const showLandmarks = useCallback(({ points: detail, ...nine }: FaceLandmarks) => {
     setMarks(nine)
@@ -290,6 +306,7 @@ export default function FaceRigPanel({
     const g = await avatar.current?.guessLandmarks().finally(() => setBusy(''))
     if (!g) return
     showLandmarks(g.landmarks)
+    setFound(g.detected ? [g.landmarks.mouthLeft, g.landmarks.mouthRight] : undefined)
     irisSeen.current = g.iris
     scleraSeen.current = g.sclera
     if (g.iris && !irisChosen()) setIrisColor(g.iris)
@@ -317,6 +334,7 @@ export default function FaceRigPanel({
       const g = await a.guessLandmarks()
       if (!g) throw new Error('Não consegui estimar os pontos automaticamente. Marque os pontos com * manualmente.')
       showLandmarks(g.landmarks)
+      setFound(g.detected ? [g.landmarks.mouthLeft, g.landmarks.mouthRight] : undefined)
       // Sem rosto reconhecido os pontos são um chute: montar com eles põe olhos e boca fora do
       // rosto (visto no busto sem o detector). Mostra os pontos e deixa a pessoa conferir.
       if (!g.detected) { setInterior(true); setEyes(true); setError(GUESSED); return }
@@ -559,6 +577,11 @@ export default function FaceRigPanel({
           👉 {STEPS.find((s) => s.key === activeKey)!.hint}
         </p>
       )}
+      {strayMouth && (
+        <p className="mt-2 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 py-2 text-[11px] text-amber-100">
+          A boca está marcada longe de onde eu a achei sozinho. Se for de propósito (barba, bigode), pode seguir; se a boca abrir fora do rosto, traga os dois cantos de volta para os lábios.
+        </p>
+      )}
       {error && (
         <p className="mt-2 rounded-lg bg-slate-700/40 px-2.5 py-2 text-[11px] text-slate-200">{error}</p>
       )}
@@ -662,6 +685,26 @@ export default function FaceRigPanel({
             <option key={p.id} value={p.id}>{p.label}</option>
           ))}
         </select>
+        {snout && (
+          <div className="mt-1.5 rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-1.5 text-[11px] text-amber-100">
+            Este rosto tem focinho. Que criatura é? Com a espécie certa ele ganha presas e olho próprios.
+            <div className="mt-1 flex flex-wrap gap-1">
+              {CREATURE_PRESETS.filter((p) => ['feline', 'reptile', 'canine'].includes(p.id)).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    setPresetId(p.id)
+                    if (built) buildWith(gain, interior, eyes, hair, p.id)
+                  }}
+                  className="rounded border border-amber-300/40 px-2 py-0.5 text-[11px] hover:bg-amber-300/20"
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <p className="mt-1 text-[10px] text-slate-500">
           Humano por padrão. Felino/réptil = pupila em fenda + presas; "olhos grandes" = estilo anime.
           Afeta os olhos/boca criados acima.
