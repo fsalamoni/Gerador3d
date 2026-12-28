@@ -105,7 +105,7 @@ export function blinkAtLevel(blink: number, up: number, rest = 0.1): number {
 /**
  * Formas da boca que o MediaPipe lê fraco. Medido em renders do rosto modelo com cada forma a 100%
  * (leitura entre parênteses); o ganho leva a forma inteira perto de 0,9, sem passar de 2 porque é um rosto só.
- * Sorriso (0,91), bico (0,95) e queixo (0,81) já chegam inteiros e ficam de fora.
+ * Bico (0,95) e queixo (0,81) já chegam inteiros e ficam de fora; o sorriso (0,91) tem a curva dele, `smileFull`.
  */
 const WEAK: [string, number][] = [
   ['mouthFunnel', 2], // 0,18: o "o" da fala
@@ -160,6 +160,15 @@ export function eyesTogether(v: number, other: number | undefined): number {
 export function jawWhileSmiling(jaw: number, smile: number, lipGap: number | undefined): number {
   if (lipGap === undefined) return jaw
   return Math.max(jaw, clamp01(smile * 2) * clamp01((lipGap - 0.015) / 0.164))
+}
+
+/**
+ * Sorriso de boca fechada: a câmera lê o meio sorriso abaixo do que ele é. Em renders de 4 personagens humanos com a
+ * forma a 25, 50, 75 e 100%, `mouthSmile` leu 0,08, 0,39, 0,65 e 0,80. A curva sobe o meio e quase não mexe na ponta;
+ * perto do zero ela multiplica por 1,5 no máximo, para o tremor da leitura não virar sorriso.
+ */
+export function smileFull(v: number): number {
+  return v * (1.5 - 0.5 * v)
 }
 
 /** Acima disto o "o" da fala vira bico no lábio de cima e mostra os dentes (visto em 4 personagens a 0,7). */
@@ -299,6 +308,7 @@ export class FaceStabilizer {
       }
       v *= READ_GAIN[name] ?? 1
       if (name === 'mouthFunnel' && v > FUNNEL_MAX) v = FUNNEL_MAX
+      else if (name === 'mouthSmileLeft' || name === 'mouthSmileRight') v = smileFull(v)
       out[name] = clamp01(this.filterFor(name).filter(v, tMs))
     }
     if ('mouthSmileLeft' in out) out.cheekSquintLeft = Math.max(out.cheekSquintLeft ?? 0, CHEEK_WITH_SMILE * out.mouthSmileLeft)

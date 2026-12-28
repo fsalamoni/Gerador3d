@@ -2,6 +2,17 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.82 — 2026-12-28 (O sorriso de boca fechada chega ao personagem)
+
+- Ao vivo (`face-smoothing.ts`): a câmera lê o meio sorriso pela metade. Em renders de 4 personagens humanos com o
+  sorriso a 25, 50, 75 e 100%, a leitura foi 0,08, 0,39, 0,65 e 0,80; suavização, calibração e morph não perdem nada.
+  `smileFull` sobe o meio (0,39 vira 0,51; 0,65 vira 0,76) e quase não mexe no sorriso inteiro. A bochecha sobe junto.
+- Parado, boca apertada, "o", "a", piscada, testa e bravo: o sorriso segue em 0,007 ou menos.
+- Conferido: olhar 60, resposta 10, mesa 22, `tsc` e build. Um teste novo e dois ajustados em `tests/olhar.ts` (o
+  sorriso inteiro lido a 0,91 agora sai a 0,95).
+- Limites: medido em renders, não em pessoas, nem durante a fala, nem com câmera real. O sorriso bem leve (25%)
+  continua fraco. `docs/AVATAR-AO-VIVO.md` atualizado.
+
 ## 0.7.81 — 2026-12-28 (A ave sorri; os cantos da boca do kobold)
 
 - Rig de focinho (`muzzle-rig.ts`), bico: a linha da boca agora curva em `mouthSmile`, `mouthFrown` e `mouthStretch`.
