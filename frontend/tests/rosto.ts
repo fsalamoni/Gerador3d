@@ -1159,6 +1159,43 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
   ok('draconato: a pálpebra não leva o amarelo da íris', gold < 130, gold)
 }
 
+// ── Pálpebra da cor da pele de cada olho: nem o aro verde do globo (kobold de D&D), nem a sombra do outro lado (lagarto) ──
+{
+  const own = (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas
+  const inks: Rgb[] = [[150, 60, 40], [200, 190, 20], [8, 8, 10], [110, 105, 15], [45, 18, 12]]
+  ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = class {
+    getContext() { return { drawImage() {}, getImageData: (_x: number, _y: number, S: number) => ({ data: Uint8ClampedArray.from({ length: S * S * 4 }, (_, i) => [...inks[Math.floor(((i >> 2) % S) / S * inks.length)], 255][i % 4]) }) } }
+  }
+  const [c, r] = [[0.42, 0.34, 0.2], 0.13]
+  const look = (s: number) => new THREE.Vector3(0.5 * s, 0.5, 0.7).normalize()
+  const ink = (g: THREE.BufferGeometry, which: (p: THREE.Vector3) => number) => {
+    const q = g.getAttribute('position')
+    return g.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => [(which(new THREE.Vector3().fromBufferAttribute(q, i)) + 0.5) / inks.length, 0.5]).flat(), 2))
+  }
+  /** Cor média (vermelho, verde) da pálpebra fechada de cada olho. `skin`: tinta da pele naquele ponto, a tantos raios do olho. */
+  const lidTone = (skin: (far: number, p: THREE.Vector3) => number) => {
+    const ball = (s: number) => ink(new THREE.SphereGeometry(r, 160, 120).translate(c[0] * s, c[1], c[2]), (p) => {
+      const d = p.sub(new THREE.Vector3(c[0] * s, c[1], c[2])).normalize()
+      return Math.abs(d.x * 0.7 * s - d.z * 0.5) < 0.12 ? 2 : 1
+    })
+    const head = ink(new THREE.SphereGeometry(1, 480, 360).scale(0.6, 0.5, 1.5), (p) => skin(Math.hypot(Math.abs(p.x) - c[0], p.y - c[1], p.z - c[2]) / r, p))
+    const eyeOf = (s: number) => new THREE.Vector3(c[0] * s, c[1], c[2]).addScaledVector(look(s), r).toArray() as V3
+    const m = { eyeLeft: eyeOf(-1), eyeRight: eyeOf(1), mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
+    const { lids } = buildMuzzleRig(mergeGeometries([head, ball(-1), ball(1)])!, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ map: new THREE.Texture({ width: 5, height: 1 } as unknown as HTMLImageElement) }), 'm', 'l')
+    const px = (lids!.material as THREE.MeshStandardMaterial).map!.image as { data: Uint8Array; width: number; height: number }
+    const at = lids!.geometry.getAttribute('uv')
+    return [0, 1].map((e) => [0, 1].map((k) => {
+      const half = Array.from({ length: at.count / 2 }, (_, v) => v + (e * at.count) / 2).map((v) => px.data[(Math.min(px.height - 1, Math.floor(at.getY(v) * px.height)) * px.width + Math.min(px.width - 1, Math.floor(at.getX(v) * px.width))) * 4 + k])
+      return half.reduce((sum, q) => sum + q, 0) / half.length
+    }))
+  }
+  const ring = lidTone((far, p) => (far < 1.35 && p.x > 0 ? 3 : 0))
+  const dusk = lidTone((far, p) => (far < 2.6 && p.x < 0 ? 4 : 0))
+  ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = own
+  ok('pálpebra: o aro da cor do globo não vira pele', ring[1][1] / ring[1][0] < 0.45, ring)
+  ok('pálpebra: pele escura num olho só não escurece a do outro', dusk[1][0] > 0.62 * 150 && dusk[0][0] < 80, dusk)
+}
+
 // ── Minotauro: sem globo esculpido, a esfera assentava na bochecha e a pálpebra saía três vezes maior que o olho ──
 {
   const geo = new THREE.SphereGeometry(1, 240, 180).scale(0.6, 0.5, 1.5)
@@ -1725,6 +1762,48 @@ for (const deep of [2, 4]) {
   }
   const [short, long] = [back(0.5), back(0.9)]
   ok('focinho curto: a fila de dentes chega perto do canto; no comprido, fica onde estava', short < 0.12 && long > 0.12 && long < 0.3, [short, long])
+}
+
+// ── Focinho comprido (kobold do dono): o corte segue a linha pintada, o interior vai de canto a canto e a bochecha segura o fundo ──
+{
+  const rig = (geo: THREE.BufferGeometry, tip: number, material = new THREE.MeshStandardMaterial()) => {
+    const lm = { eyeLeft: [-0.5, 0.8, 0], eyeRight: [0.5, 0.8, 0], mouthLeft: [-0.5, 0, 0], mouthRight: [0.5, 0, 0], upperLip: [0, 0.02, tip], lowerLip: [0, -0.02, tip] } as FaceLandmarks
+    const { geometry, mouth } = buildMuzzleRig(geo, muzzleFrame(lm)!, { gain: 1, mouth: true, eyes: false }, [lm.eyeLeft as V3, lm.eyeRight as V3], material, 'm', 'l')
+    return { geometry, inside: (mouth as THREE.Mesh).geometry.getAttribute('position') }
+  }
+  // Malha rala e lisa, com a boca só pintada 0,08 acima da linha marcada: o beiço de baixo ficava preso no de cima.
+  const S = 512
+  const paint = new Uint8Array(S * S * 4).fill(255)
+  for (let row = 0; row < S; row++) if (Math.abs((row + 0.5) / S - 0.54) < 0.006) for (let k = 0; k < S; k++) paint.set([40, 20, 20, 255], (row * S + k) * 4)
+  // O Node não tem tela: a "imagem" é a pintura acima, lida no tamanho pedido.
+  const own = (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas
+  ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = class {
+    getContext() { return { drawImage() {}, getImageData: (_x: number, _y: number, N: number) => ({ data: Uint8ClampedArray.from({ length: N * N * 4 }, (_, i) => paint[(Math.floor((Math.floor(i / 4 / N) * S) / N) * S + Math.floor((((i >> 2) % N) * S) / N)) * 4 + (i % 4)]) }) } }
+  }
+  const map = new THREE.Texture({ width: S, height: S } as unknown as HTMLImageElement)
+  map.flipY = false
+  const { inside } = rig(new THREE.BoxGeometry(1, 2, 3.05, 4, 8, 8).translate(0, 0, -0.475), 1.05, new THREE.MeshStandardMaterial({ map }))
+  ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = own
+  const tip = Math.max(...Array.from({ length: inside.count }, (_, i) => inside.getZ(i)))
+  const front = Array.from({ length: inside.count }, (_, i) => i).filter((i) => inside.getZ(i) > tip - 1e-4 && Math.abs(inside.getX(i)) < 0.2).map((i) => inside.getY(i))
+  ok('focinho: o corte passa na linha pintada, não na reta entre os pontos', front.length > 0 && front.every((y) => Math.abs(y - 0.08) < 0.02), front.slice(0, 4))
+
+  // Focinho mais largo que a boca (minotauro): o interior começava no ponto mais largo, e atrás dele se via o cenário.
+  const bulge = new THREE.BoxGeometry(1, 2, 3, 16, 32, 60).translate(0, 0, -0.5)
+  const q = bulge.getAttribute('position')
+  for (let i = 0; i < q.count; i++) q.setX(i, q.getX(i) * (1 + 0.3 * Math.exp(-(((q.getZ(i) - 0.7) / 0.2) ** 2))))
+  const wide = rig(bulge, 1).inside
+  const ends = [-1, 1].map((s) => Math.min(...Array.from({ length: wide.count }, (_, i) => (wide.getX(i) * s > 0.4 ? wide.getZ(i) : Infinity))))
+  ok('focinho mais largo que a boca: o interior vai de um canto ao outro', ends.every((z) => z < 0.1), ends)
+
+  const drop = (long: number) => {
+    const { geometry } = rig(new THREE.BoxGeometry(1, 2, long + 2, 16, 32, 60).translate(0, 0, long / 2 - 1), long)
+    const [p, d] = [geometry.getAttribute('position'), geometry.morphAttributes.position.find((a) => a.name === 'jawOpen')!]
+    const most = (from: number, to: number) => Math.max(...Array.from({ length: p.count }, (_, i) => (p.getZ(i) >= from * long && p.getZ(i) <= to * long ? -d.getY(i) : 0)))
+    return [most(0, 0.35), most(0.95, 1)]
+  }
+  const [far, near] = [drop(1.05), drop(0.7)]
+  ok('focinho comprido: a boca abre na frente e fica fechada na bochecha; no curto, abre como antes', far[0] < 0.01 && far[1] > 0.4 && near[0] > 0.05, [far, near])
 }
 
 // ── Montar fora da linha principal dá o mesmo que na página, também ao remontar ──

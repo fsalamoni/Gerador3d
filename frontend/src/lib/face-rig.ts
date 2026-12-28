@@ -2816,6 +2816,17 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         }
         const need = part === 'teeth' || part === 'gums' ? recess.get(name) : undefined
         if (need) ids.forEach((i, k) => { d[k * 3 + 2] -= need[below.has(i) ? 1 : 0] })
+        // Boca em bico: o forro avançava mais que o lábio de cima e aparecia por cima dele (homem azul). Fora da abertura, fica atrás da pele.
+        if (part === 'inner' && moves.has(name) && /^mouth(Pucker|Funnel)$/.test(name)) {
+          const push = moves.get(name)!
+          const skin = new DepthMap(P.slice(0, n0 * 3).map((x, i) => x + push[i]), nearLips, -5, -7, 101, 121, 0.1)
+          for (let k = 0; k < pos.length; k += 3) {
+            const [x, y] = [pos[k] + d[k], pos[k + 1] + d[k + 1]]
+            if (Math.abs(pos[k + 1] - along(seam, pos[k])[1]) < 0.4) continue
+            const over = Math.max(...[-0.4, 0, 0.4].flatMap((dx) => [-0.4, 0, 0.4].map((dy) => pos[k + 2] + d[k + 2] + 0.2 - skin.at(x + dx, y + dy))).filter((q) => q < 3), 0)
+            d[k + 2] -= over
+          }
+        }
         if (moved || need) deltas.set(name, d)
       }
       const made = part === 'tongue' ? makeTongue(pos, deltas, front) : null
