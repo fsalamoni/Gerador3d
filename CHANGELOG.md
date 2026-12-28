@@ -2,6 +2,21 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.74 — 2026-12-28 (Chamada com um clique e uma câmera só; Biblioteca e Gerar mais claras)
+
+- "Estou numa chamada" (`BroadcastCard.tsx`): o botão da janela abre a `/mesa/tela` e já começa a transmitir. A câmera
+  fica aberta uma vez só, no Estúdio; antes a janela `/obs` abria a câmera de novo. Depende de internet, como o
+  "Transmitir". Medido em Chrome com câmera simulada: 10 s do clique ao "No ar", janela a 57 fps. Janela minimizada
+  para de desenhar; o passo 2 pede para deixar um pedaço à vista. Não testado com o Discord.
+- Avisos de espera falam em "tela do personagem", pois servem ao OBS e à janela (`useStudioStream.ts`).
+- Biblioteca (`LibraryPage.tsx`): "Abrir no Estúdio" é o primeiro botão e o de destaque; "Editar" virou "Editar
+  rosto"; excluir fica sempre à vista (só aparecia com o mouse em cima, e nunca no toque); textos falam em
+  "personagem" e dizem o que cada botão faz.
+- Gerar 3D (`GeneratePage.tsx`): título e subtítulo dizem o que acontece depois; o botão desligado explica o que
+  falta; a prévia vazia diz o que vai aparecer ali.
+- Conferido em navegador, largo e estreito: Biblioteca e Gerar 13 checagens, quadro de transmissão 17, mesa 22.
+- Limites: textos novos só em português. Nada visto com câmera real.
+
 ## 0.7.73 — 2026-12-28 (Painel com o caminho em ordem; o Estúdio reabre o último personagem)
 
 - Painel inicial (`DashboardPage.tsx`): quatro passos numerados, cada um com o que a tela faz (criar, conferir na

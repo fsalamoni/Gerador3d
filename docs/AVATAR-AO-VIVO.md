@@ -76,7 +76,7 @@ branco passaram a ser faixas da mesma esfera, então nada atravessa nada ao gira
 | # | Defeito | Onde |
 |---|---|---|
 | D6 | A captura pode parar com a janela coberta ou minimizada | O laço usa `requestAnimationFrame`; o Chromium para de renderizar janelas cobertas no Windows |
-| D7 | `/obs` abre a própria webcam dentro do OBS, que pode negar o acesso | `ObsView.tsx`. Confirmado no OBS 32.0.4 (`NotAllowedError`). Desde a 0.7.72 o Estúdio transmite pela mesa (`useStudioStream.ts`): a câmera fica no Estúdio e o OBS abre `/mesa/tela`. O `/obs` segue só para janela de navegador. Há relato de que exige iniciar o OBS com `--enable-media-stream` |
+| D7 | `/obs` abre a própria webcam dentro do OBS, que pode negar o acesso | `ObsView.tsx`. Confirmado no OBS 32.0.4 (`NotAllowedError`). Desde a 0.7.72 o Estúdio transmite pela mesa (`useStudioStream.ts`): a câmera fica no Estúdio e o OBS abre `/mesa/tela`. Desde a 0.7.74 a janela de "Estou numa chamada" usa o mesmo caminho. O `/obs` segue só para janela de navegador. Há relato de que exige iniciar o OBS com `--enable-media-stream` |
 | D8 | Sem internet não há rastreio, embora o app seja "100% local" | WASM e modelo vêm de CDN; a URL fixa 0.10.20 e o pacote instalado é 0.10.35 |
 | D10 | Rosto perdido congela o avatar na última expressão | `toFaceFrame` devolve quadro vazio e ninguém volta ao repouso |
 | D14 | A cabeça gira em torno do ponto errado: o GLB gira inteiro pela origem e o `.vrm` exportado por um osso a 92% da altura, então o mesmo gesto desloca cada um de um jeito | `AvatarCanvas.tsx`, `BONES` em `avatar-export.ts` |

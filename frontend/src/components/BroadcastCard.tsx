@@ -34,7 +34,7 @@ function savedForm(): { invited: boolean; invite: string; name: string } {
   }
 }
 
-export default function BroadcastCard({ obsPath, hasBackground, label, faceSeen, onNeedCamera, ...input }: Omit<StreamInput, 'name'> & {
+export default function BroadcastCard({ hasBackground, label, faceSeen, onNeedCamera, ...input }: Omit<StreamInput, 'name'> & {
   obsPath: string
   hasBackground: boolean
   label: string
@@ -63,6 +63,10 @@ export default function BroadcastCard({ obsPath, hasBackground, label, faceSeen,
   }, [live])
   const room = mode === 'mesa' && invited ? parseRoom(invite) : myRoom()
   const air = ' Aproximar, mover e trocar o fundo aqui no Estúdio muda também no ar.'
+  const start = () => {
+    if (!cameraOn) onNeedCamera()
+    stream.start(room)
+  }
   const pick = (m: Mode) => { setMode(m); try { localStorage.setItem(MODE_KEY, m) } catch { /* só nesta sessão */ } }
 
   return (
@@ -86,11 +90,7 @@ export default function BroadcastCard({ obsPath, hasBackground, label, faceSeen,
         <div className="mt-3">
           <button
             type="button" disabled={!on && (!source || !room)}
-            onClick={() => {
-              if (on) return stream.stop()
-              if (!cameraOn) onNeedCamera()
-              stream.start(room)
-            }}
+            onClick={() => (on ? stream.stop() : start())}
             className={`flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${on ? 'border border-white/10 text-slate-200 hover:bg-white/5' : 'bg-brand-600 text-white hover:bg-brand-500'}`}
           >
             {on ? <Square className="h-4 w-4" /> : <Radio className="h-4 w-4" />}
@@ -98,7 +98,7 @@ export default function BroadcastCard({ obsPath, hasBackground, label, faceSeen,
           </button>
           <p role="status" className="mt-2 flex items-center gap-2 text-xs text-slate-300">
             <span className={`h-2 w-2 shrink-0 rounded-full ${{ off: 'bg-slate-500', wait: 'bg-amber-400', live: 'bg-emerald-400' }[state.tone]}`} />
-            {on ? state.text : !source ? 'Escolha um personagem na lista de avatares para transmitir.' : !room ? 'Cole o convite abaixo para transmitir.' : state.text}
+            {on ? state.text : !source ? 'Escolha um personagem na lista abaixo para transmitir.' : !room ? 'Cole o convite abaixo para transmitir.' : state.text}
           </p>
           {stream.problem && <p role="alert" className="mt-2 rounded-lg bg-red-500/10 px-2.5 py-2 text-[11px] text-red-300">{stream.problem}</p>}
           {on && <p className="mt-2 text-[11px] text-slate-400">Deixe o Estúdio aberto. Pode ficar atrás de outras janelas.</p>}
@@ -120,10 +120,11 @@ export default function BroadcastCard({ obsPath, hasBackground, label, faceSeen,
       {mode === 'chamada' && (
         <Steps intro="Você joga por Discord, Meet ou Zoom e quer aparecer como o personagem.">
           <Step n={1}>
-            Abra o personagem numa janela só dele.
-            <OpenWindow href={obsPath} />
+            Abra o personagem numa janela só dele. A transmissão para ela começa junto.
+            {/* A janela só desenha: a câmera continua aberta uma vez só, aqui no Estúdio. */}
+            <OpenWindow href={screenUrl(stream.room ?? myRoom(), false, myPlayerId())} disabled={!source} onOpen={() => { if (!on) start() }} />
           </Step>
-          <Step n={2}>No Discord, clique em <b>Compartilhar tela</b> e escolha essa janela. Deixe-a aberta durante a sessão.</Step>
+          <Step n={2}>No Discord, clique em <b>Compartilhar tela</b> e escolha essa janela. Deixe um pedaço dela à vista: minimizada ou toda coberta, o personagem pode parar.</Step>
           <Step n={3}>Para aparecer no lugar da sua câmera, e não como tela compartilhada, use o OBS: monte como em "Eu transmito", clique em <b>Iniciar câmera virtual</b> e escolha "OBS Virtual Camera" na chamada.</Step>
           {!hasBackground && <Note>Fora do OBS o fundo transparente aparece preto. Escolha um fundo em "Fundo", mais abaixo nesta tela.</Note>}
         </Steps>
@@ -204,11 +205,11 @@ function Note({ children }: { children: ReactNode }) {
   return <p className="rounded-lg bg-slate-900/60 px-2.5 py-2 text-[11px] text-slate-400">{children}</p>
 }
 
-function OpenWindow({ href }: { href: string }) {
+function OpenWindow({ href, disabled, onOpen }: { href: string; disabled: boolean; onOpen: () => void }) {
   return (
     <a
-      href={href} target="_blank" rel="noreferrer"
-      className="mt-1.5 flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 bg-slate-800/40 px-3 py-2 text-sm text-slate-200 transition hover:bg-slate-800/70"
+      href={disabled ? undefined : href} aria-disabled={disabled} onClick={disabled ? undefined : onOpen} target="_blank" rel="noreferrer"
+      className="mt-1.5 flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-500 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
     >
       Abrir o personagem numa janela
       <ExternalLink className="h-3.5 w-3.5" />

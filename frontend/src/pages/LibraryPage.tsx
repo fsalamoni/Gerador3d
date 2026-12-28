@@ -158,8 +158,8 @@ export default function LibraryPage() {
 
                 <button
                   onClick={() => handleDelete(job.id)}
-                  className="rounded-full bg-red-500/20 p-1.5 text-red-300 opacity-0 transition hover:bg-red-500/40 group-hover:opacity-100"
-                  title={t('library.delete') || 'Excluir'}
+                  className="rounded-full bg-red-500/20 p-1.5 text-red-300 transition hover:bg-red-500/40"
+                  title={t('library.delete') || 'Excluir'} aria-label={t('library.delete') || 'Excluir'}
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -176,7 +176,7 @@ export default function LibraryPage() {
               {renaming?.id === job.id ? (
                 <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); saveName(job.id, renaming.text) }}>
                   <input
-                    autoFocus value={renaming.text} maxLength={80} aria-label="Nome do modelo"
+                    autoFocus value={renaming.text} maxLength={80} aria-label="Nome do personagem"
                     onChange={(e) => setRenaming({ id: job.id, text: e.target.value })}
                     onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null) }}
                     className="min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-800 px-2 py-1 text-sm text-slate-200"
@@ -197,14 +197,23 @@ export default function LibraryPage() {
               {job.status === 'succeeded' && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {(job.outputs?.vrmUrl || job.outputs?.glbUrl) && (
-                    <a
-                      href={job.outputs.vrmUrl || job.outputs.glbUrl}
-                      download
+                    <Link
+                      to={`/app/studio?model=${encodeURIComponent(job.outputs.vrmUrl || job.outputs.glbUrl || '')}&kind=${job.outputs.vrmUrl ? 'vrm' : 'glb'}`}
+                      className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-brand-500"
+                    >
+                      <Video className="h-3.5 w-3.5" />
+                      {t('library.openStudio')}
+                    </Link>
+                  )}
+                  {(job.outputs?.vrmUrl || job.outputs?.glbUrl) && (
+                    <button
+                      onClick={() => handleRigging(job)}
+                      title="Ajustar rosto, dentes, língua, olhos e cores"
                       className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-slate-200 transition hover:bg-white/5"
                     >
-                      <Download className="h-3.5 w-3.5" />
-                      {t('library.download')}
-                    </a>
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      Editar rosto
+                    </button>
                   )}
                   <button
                     onClick={() => setRenaming({ id: job.id, text: jobName(job) })}
@@ -214,23 +223,14 @@ export default function LibraryPage() {
                     Renomear
                   </button>
                   {(job.outputs?.vrmUrl || job.outputs?.glbUrl) && (
-                    <button
-                      onClick={() => handleRigging(job)}
-                      title="Rosto, dentes, língua, olhos e cores"
+                    <a
+                      href={job.outputs.vrmUrl || job.outputs.glbUrl}
+                      download
                       className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-slate-200 transition hover:bg-white/5"
                     >
-                      <SlidersHorizontal className="h-3.5 w-3.5" />
-                      Editar
-                    </button>
-                  )}
-                  {(job.outputs?.vrmUrl || job.outputs?.glbUrl) && (
-                    <Link
-                      to={`/app/studio?model=${encodeURIComponent(job.outputs.vrmUrl || job.outputs.glbUrl || '')}&kind=${job.outputs.vrmUrl ? 'vrm' : 'glb'}`}
-                      className="inline-flex items-center gap-1 rounded-lg bg-brand-600/20 px-2.5 py-1.5 text-xs font-medium text-brand-200 transition hover:bg-brand-600/30"
-                    >
-                      <Video className="h-3.5 w-3.5" />
-                      {t('library.openStudio')}
-                    </Link>
+                      <Download className="h-3.5 w-3.5" />
+                      {t('library.download')}
+                    </a>
                   )}
                 </div>
               )}
