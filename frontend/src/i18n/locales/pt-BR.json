@@ -193,7 +193,7 @@
     "notTracking": "Câmera desligada",
     "loadingModel": "Carregando rastreamento facial…",
     "cameraError": "Não foi possível acessar a câmera. Verifique as permissões do navegador.",
-    "source": "Avatar",
+    "source": "Personagem",
     "sourceNone": "Cabeça de demonstração",
     "sourceVrm": "Enviar VRM",
     "uploadVrm": "Enviar arquivo .vrm",
@@ -201,7 +201,7 @@
     "generatedModels": "Modelos gerados",
     "openObs": "Abrir vista para OBS",
     "obsHint": "No OBS, adicione uma Fonte de Navegador apontando para a URL aberta. O fundo é transparente.",
-    "permissionHint": "Permita o acesso à câmera quando o navegador solicitar.",
+    "permissionHint": "Permita o acesso à câmera quando o navegador pedir. A sua imagem não é enviada nem gravada.",
     "blendshapeNote": "O rosto deste modelo não se mexe? Ele ainda não foi montado, ou os pontos salvos não servem mais e precisam ser marcados de novo. Clique em \"Configurar expressões faciais\" e marque olhos, boca e queixo — geramos boca, sorriso, piscar e abrir a boca para qualquer personagem, inclusive criaturas."
   },
   "analytics": {

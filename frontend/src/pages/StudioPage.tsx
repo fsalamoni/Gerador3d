@@ -134,6 +134,18 @@ export default function StudioPage() {
       return next
     })
   }, [source])
+  // Sem personagem no endereço, o Estúdio reabre o último usado: abrir e transmitir ficam a dois cliques.
+  // Os gerados chegam depois da lista de fábrica, então espera até o último usado aparecer nela.
+  const reopened = useRef(searchParams.get('model') !== null)
+  useEffect(() => {
+    if (source.kind !== 'none') reopened.current = true
+    if (reopened.current) return
+    const last = items.find((i) => i.url === recent[0])
+    if (!last) return
+    reopened.current = true
+    setSource({ kind: last.kind, url: last.url, label: last.label })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, source])
   const recentItems = recent.flatMap((u) => items.filter((i) => i.url === u).slice(0, 1)).slice(0, recentShown)
   const isActive = (i: { kind: string; url: string }) => source.kind !== 'none' && source.kind === i.kind && source.url === i.url
   // Quem chega pela biblioteca traz só o endereço: o nome vem da lista.
@@ -561,7 +573,7 @@ export default function StudioPage() {
               </p>
             ) : (
               <p className="mt-2 text-center text-[11px] text-slate-500">
-                {running ? t('studio.calibrateHint') : t('studio.permissionHint')}
+                {running ? t('studio.calibrateHint') : IS_LOCAL ? 'A câmera só é lida neste computador. A sua imagem não é enviada nem gravada.' : t('studio.permissionHint')}
               </p>
             )}
           </div>
@@ -607,7 +619,7 @@ export default function StudioPage() {
                 </div>
                 <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
                   {recentItems.map((i) => (
-                    <SourceButton key={i.url} active={isActive(i)} label={i.label} tag={i.made ? 'Gerado' : 'Avatar'} onClick={() => setSource({ kind: i.kind, url: i.url, label: i.label })} />
+                    <SourceButton key={i.url} active={isActive(i)} label={i.label} tag={i.made ? 'Seu' : 'Pronto'} onClick={() => setSource({ kind: i.kind, url: i.url, label: i.label })} />
                   ))}
                 </div>
               </div>
@@ -618,11 +630,11 @@ export default function StudioPage() {
               <SourceButton
                 active={source.kind === 'none'}
                 label={t('studio.sourceNone')}
-                tag="Avatar"
+                tag="Pronto"
                 onClick={() => setSource({ kind: 'none' })}
               />
               {items.map((i) => (
-                <SourceButton key={i.url} active={isActive(i)} label={i.label} tag={i.made ? 'Gerado' : 'Avatar'} onClick={() => setSource({ kind: i.kind, url: i.url, label: i.label })} />
+                <SourceButton key={i.url} active={isActive(i)} label={i.label} tag={i.made ? 'Seu' : 'Pronto'} onClick={() => setSource({ kind: i.kind, url: i.url, label: i.label })} />
               ))}
 
               <button
@@ -707,7 +719,8 @@ function SourceButton({
       }`}
     >
       <span className="min-w-0 flex-1 truncate" title={label}>{label}</span>
-      <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${tag === 'Gerado' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-sky-500/15 text-sky-300'}`}>{tag}</span>
+      {/* "Seu": gerado ou enviado por você. "Pronto": já vem com o app. */}
+      <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${tag === 'Seu' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-sky-500/15 text-sky-300'}`}>{tag}</span>
     </button>
   )
 }

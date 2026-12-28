@@ -58,7 +58,8 @@ export default function ObsView() {
       {showFps && <div ref={fpsRef} className="absolute right-2 top-2 rounded bg-black/70 px-2 py-1 text-sm text-white" />}
       {/* Hidden webcam element (tracking input only). */}
       <video ref={videoRef} className="hidden" playsInline muted />
-      {status === 'error' && (
+      {/* Sem câmera, o personagem fica em repouso. O aviso só aparece no modo de medição: no ar ele iria para a transmissão. */}
+      {showFps && status === 'error' && (
         <div className="absolute left-2 top-2 rounded bg-red-600/80 px-2 py-1 text-xs text-white">
           camera error
         </div>
