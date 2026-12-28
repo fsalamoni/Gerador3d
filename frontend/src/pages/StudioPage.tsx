@@ -18,10 +18,11 @@ import { useTranslation } from 'react-i18next'
 import AvatarCanvas, { type AvatarCanvasHandle } from '../components/AvatarCanvas'
 import FaceRigPanel from '../components/FaceRigPanel'
 import ModelHeadPanel, { CreatureTint } from '../components/ModelHeadPanel'
+import LookFields from '../components/LookFields'
 import { useFaceTracking } from '../hooks/useFaceTracking'
 import BroadcastCard from '../components/BroadcastCard'
 import { jobName, subscribeJobs, fold } from '../lib/jobs-store'
-import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, putVersion, redoCount, redoRecipe, restoreVersion, saveView, undoCount, undoRecipe, type AvatarLive, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
+import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, putVersion, redoCount, redoRecipe, restoreVersion, saveRecipe, saveView, undoCount, undoRecipe, type AvatarLive, type AvatarLook, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
 import { upload3DModel } from '../lib/upload-service'
 import { IS_LOCAL } from '../lib/runtime'
 import type { FaceFrame } from '../lib/face-tracking'
@@ -194,6 +195,30 @@ export default function StudioPage() {
   useEffect(() => { setVersions(listVersions(modelUrl)); setVersionNote('') }, [modelUrl])
   const [view, setView] = useState<AvatarView>(DEFAULT_VIEW)
   const [live, setLive] = useState<AvatarLive>(DEFAULT_LIVE)
+  // Dentes, língua e íris: mudam a geometria, então o rosto é remontado (meio segundo depois do último ajuste).
+  const [look, setLook] = useState<AvatarLook>({})
+  const [lookNote, setLookNote] = useState('')
+  const lookTimer = useRef<ReturnType<typeof setTimeout>>()
+  useEffect(() => () => clearTimeout(lookTimer.current), [])
+  const relook = (next: AvatarLook) => {
+    setLook(next)
+    clearTimeout(lookTimer.current)
+    lookTimer.current = setTimeout(() => void (async () => {
+      const r = await loadRecipe(modelUrl)
+      const a = avatarRef.current
+      if (!r?.landmarks || !a) return
+      const recipe = { ...r, look: next, savedAt: Date.now() }
+      setLookNote('Remontando o rosto…')
+      try {
+        await a.buildFaceRig(recipe)
+        saveRecipe(modelUrl, recipe)
+        setLookNote('')
+        setEdits((n) => n + 1)
+      } catch {
+        setLookNote('Não consegui remontar o rosto com esse ajuste. Nada foi gravado.')
+      }
+    })(), 500)
+  }
   useEffect(() => {
     let stale = false
     setView(DEFAULT_VIEW)
@@ -202,6 +227,7 @@ export default function StudioPage() {
       if (stale) return
       if (r?.view) setView(r.view)
       if (r?.live) setLive(r.live)
+      setLook(r?.look ?? {})
     })
     return () => { stale = true }
   }, [modelUrl, reload])
@@ -461,6 +487,16 @@ export default function StudioPage() {
               />
               {bgError && <p role="alert" className="mt-1 text-[11px] text-red-300">Não consegui abrir essa imagem. Tente em JPG ou PNG.</p>}
               <p className="mt-1 text-[11px] text-slate-500">Vale na hora e fica guardado com o personagem. O OBS mostra igual.</p>
+            </div>
+          )}
+
+          {modelUrl && faceSet && modelUrl !== MODEL_HEAD && (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+              <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Dentes, língua e íris</p>
+              <LookFields look={look} onChange={relook} />
+              <p className="mt-2 text-[11px] text-slate-500" role="status">
+                {lookNote || 'O rosto é remontado sozinho a cada ajuste, sem mexer nos pontos. Fica guardado e o OBS mostra igual.'}
+              </p>
             </div>
           )}
 

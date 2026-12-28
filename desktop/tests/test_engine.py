@@ -1,5 +1,5 @@
 """Testes do motor local (sem Blender/modelo real). Rode: python tests/test_engine.py"""
-import sys, tempfile, importlib.util
+import json, sys, tempfile, importlib.util
 from pathlib import Path
 from unittest import mock
 
@@ -63,6 +63,11 @@ check("reabrir o app antes de 30 dias mantém a lixeira", job["id"] in ls.Store(
 jf = data / "jobs.json"
 jf.write_text(jf.read_text("utf-8").replace('"deleted_at": "2', '"deleted_at": "1'), "utf-8")  # excluído no século passado
 check("passados 30 dias, sai de vez ao abrir o app", job["id"] not in ls.Store(data).jobs and not (data / "assets" / job["id"]).exists())
+torn = Path(tempfile.mkdtemp())  # jobs.json estragado: id vazio não pode apagar a biblioteca
+(torn / "assets" / "local_vivo").mkdir(parents=True)
+(torn / "jobs.json").write_text(json.dumps([{"id": i, "deleted_at": "1999"} for i in ("", ".")]), "utf-8")
+ls.Store(torn)
+check("registro sem id na lixeira não apaga a biblioteca", (torn / "assets" / "local_vivo").exists())
 client = TestClient(ls.create_app(data), base_url="http://127.0.0.1:8765")
 store = ls.Store(data)
 

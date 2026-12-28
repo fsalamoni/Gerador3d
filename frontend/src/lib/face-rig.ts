@@ -275,6 +275,20 @@ export function sourceGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
   return o && o.built === mesh.geometry ? o.source : mesh.geometry
 }
 
+/**
+ * O modelo sem os cortes do rig e parado, no mesmo lugar: é nele que se mede um clique ou um raio.
+ * No rosto montado o raio entra pelo buraco do olho ou pela boca e só bate na nuca.
+ */
+export function uncut(mesh: THREE.Mesh): THREE.Mesh {
+  const source = sourceGeometry(mesh)
+  if (source === mesh.geometry) return mesh
+  const whole = new THREE.Mesh(source, mesh.material)
+  whole.matrixAutoUpdate = false
+  whole.matrix.copy(mesh.matrixWorld)
+  whole.matrixWorld.copy(mesh.matrixWorld)
+  return whole
+}
+
 /** Troca a geometria pela riggada e tira a anatomia de uma montagem anterior. */
 export function install(mesh: THREE.Mesh, source: THREE.BufferGeometry, built: THREE.BufferGeometry): void {
   const old = originals.get(mesh)

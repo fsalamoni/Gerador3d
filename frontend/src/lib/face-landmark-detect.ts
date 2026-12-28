@@ -9,7 +9,7 @@ import { muzzleFrame } from './muzzle-rig'
 import * as THREE from 'three'
 import { createImageLandmarker } from './face-tracking'
 import { IS_LOCAL } from './runtime'
-import type { FaceLandmarks, LandmarkKey, V3 } from './face-frame'
+import type { FaceLandmarks, V3 } from './face-frame'
 import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, paintedFace, seamMouth, SURE, underMoustache } from './painted-face'
 import { DepthMap } from './face-rig'
 import { lab } from './painted-eye'
@@ -25,26 +25,9 @@ const IBUG68 = [
   78, 82, 13, 312, 308, 317, 14, 87,
 ]
 
+export { movePoints } from './face-frame'
+
 const SIZE = 512
-
-/** Que pontos do iBUG acompanham cada marca, quando o usuário a corrige. */
-const FOLLOW: Record<LandmarkKey, number[]> = {
-  eyeLeft: [36, 37, 38, 39, 40, 41],
-  eyeRight: [42, 43, 44, 45, 46, 47],
-  mouthLeft: [48, 60],
-  mouthRight: [54, 64],
-  upperLip: [49, 50, 51, 52, 53, 61, 62, 63],
-  lowerLip: [55, 56, 57, 58, 59, 65, 66, 67],
-  browLeft: [17, 18, 19, 20, 21],
-  browRight: [22, 23, 24, 25, 26],
-  jaw: [7, 8, 9],
-}
-
-/** Leva os pontos detectados junto com a marca corrigida à mão. */
-export function movePoints(points: V3[], key: LandmarkKey, from: V3, to: V3): V3[] {
-  const move = new Set(FOLLOW[key])
-  return points.map((p, i) => (move.has(i) ? [p[0] + to[0] - from[0], p[1] + to[1] - from[1], p[2] + to[2] - from[2]] : p))
-}
 
 export async function detectFaceLandmarks(
   mesh: THREE.Mesh, source: THREE.BufferGeometry,

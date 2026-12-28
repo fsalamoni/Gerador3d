@@ -125,7 +125,8 @@ class Store:
         old = [j["id"] for j in self.jobs.values() if j.get("deleted_at") and j["deleted_at"] < limit]
         for jid in old:
             self.jobs.pop(jid)
-            shutil.rmtree(self.assets / jid, ignore_errors=True)
+            if re.fullmatch(r"\w+", jid):  # id vazio ou ".." (arquivo estragado) apagaria a biblioteca inteira
+                shutil.rmtree(self.assets / jid, ignore_errors=True)
         if old:
             self._persist()
 
