@@ -305,10 +305,11 @@ function readLocal(url: string): AvatarRecipe | null {
 const pending = new Map<string, ReturnType<typeof setTimeout>>()
 
 /** Guarda já no navegador; no motor local, agrupa edições seguidas (arrastar cor). */
-export function saveRecipe(url: string, recipe: AvatarRecipe, onError?: (e: unknown) => void): void {
+export function saveRecipe(url: string, recipe: AvatarRecipe, onError?: (e: unknown) => void, undoable = true): void {
   if (!url) return
   // Os painéis de cor e de rosto guardam a cópia que abriram: o enquadramento mais novo vai junto.
   recipe = { ...recipe, ...kept.get(rigKey(url)) }
+  if (undoable) remember(url, recipe)
   try {
     localStorage.setItem(STORE_PREFIX + rigKey(url), JSON.stringify(recipe))
   } catch { /* cheio: o motor local ainda guarda */ }
@@ -328,6 +329,63 @@ export async function saveView(url: string, view: AvatarView, fresh = DEFAULT_RE
   if (!url) return
   kept.set(rigKey(url), { ...kept.get(rigKey(url)), view, ...(live && { live }) })
   saveRecipe(url, { ...((await loadRecipe(url)) ?? fresh), savedAt: Date.now() })
+}
+
+// ── Desfazer ──────────────────────────────────────────────────────────────────
+
+// ponytail: como as versões, fica no armazenamento do app; o OBS não precisa dela, só da receita que volta.
+const HISTORY_PREFIX = 'gr3d.history.v1:'
+const HISTORY_MAX = 20
+/** Gravações seguidas (arrastar um controle, a montagem e a cor dela) contam como um passo só. */
+export const UNDO_GAP_MS = 1500
+const lastSave = new Map<string, number>()
+// As duas passam pelo mesmo leitor: o que vem do armazenamento já passou, e sem isso campos vazios fariam diferença.
+const plain = (r: AvatarRecipe) => JSON.stringify({ ...(parseRecipe(r) ?? r), savedAt: 0 })
+const same = (a: AvatarRecipe, b: AvatarRecipe) => plain(a) === plain(b)
+
+function readHistory(url: string): AvatarRecipe[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HISTORY_PREFIX + rigKey(url)) ?? '[]') as unknown
+    return Array.isArray(raw) ? raw.flatMap((r) => parseRecipe(r) ?? []) : []
+  } catch {
+    return []
+  }
+}
+
+function writeHistory(url: string, all: AvatarRecipe[]): void {
+  // Sem espaço (imagem de fundo grande em vários passos): larga os mais velhos até caber.
+  for (let from = Math.max(0, all.length - HISTORY_MAX); from <= all.length; from++) {
+    try {
+      return localStorage.setItem(HISTORY_PREFIX + rigKey(url), JSON.stringify(all.slice(from)))
+    } catch { /* tenta com menos */ }
+  }
+}
+
+/** Antes de gravar por cima: guarda o que estava valendo, para o "Desfazer". */
+function remember(url: string, next: AvatarRecipe, now = Date.now()): void {
+  const key = rigKey(url)
+  const fresh = now - (lastSave.get(key) ?? 0) > UNDO_GAP_MS
+  lastSave.set(key, now)
+  const prev = readLocal(url) ?? DEFAULT_RECIPE
+  if (fresh && !same(prev, next)) writeHistory(url, [...readHistory(url), prev])
+}
+
+/** Quantos passos dá para desfazer neste personagem. */
+export function undoCount(url: string): number {
+  return url ? readHistory(url).length : 0
+}
+
+/** Volta um passo: a receita anterior passa a valer (e chega ao OBS). Quem chama recarrega o personagem. */
+export function undoRecipe(url: string): AvatarRecipe | null {
+  const all = readHistory(url)
+  const prev = all.pop()
+  if (!prev) return null
+  writeHistory(url, all)
+  const recipe = { ...prev, savedAt: Date.now() }
+  kept.set(rigKey(url), { view: recipe.view, live: recipe.live })
+  lastSave.delete(rigKey(url))
+  saveRecipe(url, recipe, undefined, false)
+  return recipe
 }
 
 // ── Versões com nome ──────────────────────────────────────────────────────────
@@ -396,7 +454,10 @@ export async function loadRecipe(url: string): Promise<AvatarRecipe | null> {
   if (!job) return mine
   const stored = await localGetRecipe(job).then(parseRecipe).catch(() => null)
   if (!stored) return mine
-  return mine && mine.savedAt > stored.savedAt ? mine : stored
+  if (mine && mine.savedAt > stored.savedAt) return mine
+  // Fica também aqui: é desta cópia que o "Desfazer" tira o estado anterior à próxima mudança.
+  try { localStorage.setItem(STORE_PREFIX + rigKey(url), JSON.stringify(stored)) } catch { /* cheio */ }
+  return stored
 }
 
 /** Link do /obs. Só a versão web embute a receita; no desktop o endereço é fixo. */

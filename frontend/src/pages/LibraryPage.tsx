@@ -3,7 +3,7 @@
  */
 import { useEffect, useState, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Download, Sparkles, Video, UploadCloud, Trash2, Pencil, SlidersHorizontal } from 'lucide-react'
+import { Download, Sparkles, Video, UploadCloud, Trash2, Pencil, SlidersHorizontal, Undo2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { subscribeJobs, deleteJob, jobName, renameJob, fold } from '../lib/jobs-store'
 import { useJobPolling } from '../lib/job-poller'
@@ -19,6 +19,8 @@ const STATUS_STYLES: Record<string, string> = {
   canceled: 'bg-slate-500/20 text-slate-400',
 }
 
+type Undo = { text: string; back: () => void; done?: () => void }
+
 export default function LibraryPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -26,16 +28,35 @@ export default function LibraryPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   // Renomear no próprio card: qual está aberto e o texto digitado.
   const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null)
-  const saveName = (id: string, text: string) => {
-    setRenaming(null)
-    if (!text.trim()) return
+  // Desfazer: um aviso por 10 s depois de excluir ou renomear. `done` é o que só acontece quando o aviso some.
+  const [undo, setUndo] = useState<Undo | null>(null)
+  const undoRef = useRef<Undo | null>(null)
+  const offer = (next: Undo | null) => { undoRef.current?.done?.(); undoRef.current = next; setUndo(next) }
+  useEffect(() => {
+    if (!undo) return
+    const timer = setTimeout(() => offer(null), 10_000)
+    return () => clearTimeout(timer)
+  }, [undo])
+  useEffect(() => () => undoRef.current?.done?.(), []) // sair da página conclui a exclusão pendente
+  const [hidden, setHidden] = useState<string[]>([])
+
+  const putName = (id: string, text: string) => {
     setJobs((list) => list.map((j) => (j.id === id ? { ...j, name: text.trim().slice(0, 80) } : j)))
     void renameJob(id, text).catch(() => alert('Não consegui salvar o nome.'))
+  }
+  const saveName = (id: string, text: string) => {
+    setRenaming(null)
+    const job = jobs.find((j) => j.id === id)
+    const old = job ? jobName(job) : ''
+    if (!text.trim() || text.trim() === old) return
+    putName(id, text)
+    offer(old ? { text: `Nome trocado para "${text.trim().slice(0, 80)}".`, back: () => putName(id, old) } : null)
   }
 
   useEffect(() => subscribeJobs(setJobs), [])
   const [query, setQuery] = useState('')
-  const shown = query.trim() ? jobs.filter((j) => fold(jobName(j)).includes(fold(query))) : jobs
+  const kept = jobs.filter((j) => !hidden.includes(j.id))
+  const shown = query.trim() ? kept.filter((j) => fold(jobName(j)).includes(fold(query))) : kept
 
   // Advance any in-progress job (generation or rigging) until it completes.
   useJobPolling(jobs)
@@ -69,15 +90,19 @@ export default function LibraryPage() {
     navigate(`/app/studio?model=${encodeURIComponent(url)}&kind=${kind}&rig=1`)
   }
 
-  const handleDelete = async (jobId: string) => {
-    if (confirm(t('library.confirmDelete') || 'Tem certeza que deseja excluir este modelo da sua biblioteca?')) {
-      try {
-        await deleteJob(jobId)
-      } catch (err) {
+  // Excluir: o card some na hora e o arquivo só é apagado quando o aviso de "Desfazer" some.
+  const handleDelete = (job: GenerationJob) => {
+    const show = () => setHidden((list) => list.filter((id) => id !== job.id))
+    setHidden((list) => [...list, job.id])
+    offer({
+      text: `"${jobName(job) || 'Personagem'}" excluído.`,
+      back: show,
+      done: () => void deleteJob(job.id).catch((err) => {
         console.error('Delete failed:', err)
+        show()
         alert(t('library.deleteFailed') || 'Falha ao excluir o modelo.')
-      }
-    }
+      }),
+    })
   }
 
   if (jobs.length === 0) {
@@ -147,7 +172,21 @@ export default function LibraryPage() {
           className="mb-5 w-full rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500"
         />
       )}
-      {shown.length === 0 && <p className="text-sm text-slate-400">Nenhum personagem com esse nome.</p>}
+      {shown.length === 0 && query.trim() && <p className="text-sm text-slate-400">Nenhum personagem com esse nome.</p>}
+
+      {undo && (
+        <div role="status" className="fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
+          <div className="flex items-center gap-4 rounded-xl border border-white/10 bg-slate-800 px-4 py-3 text-sm text-slate-100 shadow-lg">
+            <span>{undo.text}</span>
+            <button
+              type="button" className="inline-flex items-center gap-1.5 font-semibold text-brand-200 hover:text-white"
+              onClick={() => { undo.back(); undoRef.current = null; setUndo(null) }}
+            >
+              <Undo2 className="h-4 w-4" /> Desfazer
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {shown.map((job) => (
@@ -171,7 +210,7 @@ export default function LibraryPage() {
                 )}
 
                 <button
-                  onClick={() => handleDelete(job.id)}
+                  onClick={() => handleDelete(job)}
                   className="rounded-full bg-red-500/20 p-1.5 text-red-300 transition hover:bg-red-500/40"
                   title={t('library.delete') || 'Excluir'} aria-label={t('library.delete') || 'Excluir'}
                 >

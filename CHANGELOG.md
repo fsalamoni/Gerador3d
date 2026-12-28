@@ -2,6 +2,20 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.84 — 2026-12-28 (Desfazer o que muda um personagem)
+
+- Estúdio: botão "Desfazer" sobre o personagem. Volta a última mudança guardada nele: montagem do rosto, espécie,
+  dentes, língua, íris, cores, brilho, fundo, enquadramento, ajustes de olhos e boca, e a troca por uma versão salva.
+  Guarda até 20 passos por personagem; mudanças seguidas (arrastar um controle) contam como um passo. O que volta é a
+  receita, então o OBS mostra o mesmo (`avatar-recipe.ts`: `undoRecipe`, `undoCount`).
+- Biblioteca: excluir não pergunta mais; o card some e um aviso com "Desfazer" fica 10 segundos na tela. O arquivo só é
+  apagado quando o aviso some ou ao sair da página. Renomear ganha o mesmo aviso e devolve o nome antigo.
+- Corrigido junto: depois de voltar a uma versão salva, os painéis de cor guardavam a cópia antiga por cima.
+- Conferido: `tests/desfazer.ts` (10) e 15 verificações no navegador com o motor local (excluir, renomear, dois passos
+  no Estúdio, recarregar, e a receita no motor de onde o OBS lê), mais os testes antigos.
+- Limites: o histórico começa nesta versão e fica no app deste computador. Passados os 10 segundos, a exclusão é
+  definitiva. Apagar uma versão salva não tem desfazer. Não há "refazer".
+
 ## 0.7.83 — 2026-12-28 (Sem linha de dentes no sorriso do kobold)
 
 - Rig de focinho (`muzzle-rig.ts`): `mouthSmile` somava à linha da boca um levantamento de 0,008 só no beiço de cima.
