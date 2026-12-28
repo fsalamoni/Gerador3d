@@ -2,6 +2,21 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.85 — 2026-12-28 (Refazer, e o Desfazer sem perdas)
+
+- Corrigido: na Biblioteca, excluir dois personagens seguidos apagava o primeiro na hora, sem volta. Agora cada
+  exclusão (e cada troca de nome) tem o seu aviso e os seus 10 segundos.
+- Estúdio: botão "Refazer" ao lado do "Desfazer", para quando se desfaz um passo a mais. Vale até fechar o app.
+- Tudo o que é feito entre abrir e fechar o painel do rosto volta com um clique só (antes, íris e dentes eram dois
+  passos). Cancelar no painel não deixa passo vazio.
+- Versões salvas: apagar uma versão, ou salvar por cima de uma de mesmo nome, oferece "Desfazer" ali mesmo.
+- Armazenamento cheio (dezenas de imagens de fundo): o passo anterior saía de uma cópia velha e o "Desfazer" podia
+  voltar ao fundo errado. Agora sai do que está valendo, e a receita e as versões têm prioridade sobre os históricos.
+  Gravar sem mudar nada deixou de esconder a mudança seguinte.
+- Conferido: `tests/desfazer.ts` (20) e 21 verificações no navegador com o motor local, mais os testes antigos.
+- Limites: depois dos 10 segundos a exclusão segue definitiva. Dentro do painel do rosto não há "Desfazer" passo a
+  passo, só o "Cancelar". Históricos e versões de um personagem excluído ficam no armazenamento do app.
+
 ## 0.7.84 — 2026-12-28 (Desfazer o que muda um personagem)
 
 - Estúdio: botão "Desfazer" sobre o personagem. Volta a última mudança guardada nele: montagem do rosto, espécie,

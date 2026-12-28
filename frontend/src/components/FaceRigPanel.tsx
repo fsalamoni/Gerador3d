@@ -16,7 +16,7 @@ import { ScanFace, RotateCcw, Sparkles, Check, X, Download, Save, Wand2, Pencil,
 import type { AvatarCanvasHandle } from './AvatarCanvas'
 import type { FaceLandmarks, LandmarkKey } from '../lib/face-frame'
 import { movePoints } from '../lib/face-landmark-detect'
-import { DEFAULT_RECIPE, loadRecipe, saveRecipe, type AvatarLook, type AvatarRecipe } from '../lib/avatar-recipe'
+import { DEFAULT_RECIPE, loadRecipe, saveRecipe, undoGroup, type AvatarLook, type AvatarRecipe } from '../lib/avatar-recipe'
 import { CREATURE_PRESETS } from '../lib/creature-presets'
 import { upload3DModel } from '../lib/upload-service'
 import CopilotPhotoButton from './CopilotPhotoButton'
@@ -167,6 +167,9 @@ export default function FaceRigPanel({
     })
     return () => { cancelled = true }
   }, [modelUrl, showLandmarks])
+
+  // Um "Desfazer" no Estúdio volta tudo o que foi feito entre abrir e fechar este painel.
+  useEffect(() => undoGroup(modelUrl), [modelUrl])
 
   const persist = useCallback((r: AvatarRecipe) => {
     saveRecipe(modelUrl, r, () =>
