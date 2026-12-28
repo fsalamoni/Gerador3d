@@ -8,8 +8,6 @@ import {
   Camera,
   CameraOff,
   Upload,
-  Video,
-  ExternalLink,
   Info,
   ScanFace,
   Check,
@@ -19,6 +17,7 @@ import AvatarCanvas, { type AvatarCanvasHandle } from '../components/AvatarCanva
 import FaceRigPanel from '../components/FaceRigPanel'
 import ModelHeadPanel, { CreatureTint } from '../components/ModelHeadPanel'
 import { useFaceTracking } from '../hooks/useFaceTracking'
+import BroadcastCard from '../components/BroadcastCard'
 import { jobName, subscribeJobs } from '../lib/jobs-store'
 import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, restoreVersion, saveView, type AvatarLive, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
 import { upload3DModel } from '../lib/upload-service'
@@ -661,19 +660,7 @@ export default function StudioPage() {
           </div>
 
           {/* OBS */}
-          <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-            <a
-              href={obsUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600/20 px-4 py-2.5 text-sm font-semibold text-brand-100 transition hover:bg-brand-600/30"
-            >
-              <Video className="h-4 w-4" />
-              {t('studio.openObs')}
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-            <p className="mt-2 text-[11px] text-slate-500">{t('studio.obsHint')}</p>
-          </div>
+          <BroadcastCard obsPath={obsUrl} hasBackground={!!live.bg} />
           </>
           )}
         </div>

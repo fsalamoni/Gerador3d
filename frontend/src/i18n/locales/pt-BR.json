@@ -182,7 +182,7 @@
   },
   "studio": {
     "title": "Estúdio ao vivo",
-    "subtitle": "Sua webcam anima o avatar em tempo real. Capture no OBS para usar na sua mesa.",
+    "subtitle": "Sua webcam anima o personagem em tempo real. O quadro \"Levar para a transmissão\" mostra como usá-lo no OBS, numa chamada ou na mesa de outra pessoa.",
     "startCamera": "Ligar câmera",
     "stopCamera": "Desligar câmera",
     "calibrate": "Calibrar rosto neutro",

@@ -2,6 +2,18 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.72 — 2026-12-28 (Estúdio explica como levar o personagem para a transmissão)
+
+- Quadro "Levar para a transmissão" no Estúdio (`components/BroadcastCard.tsx`), no lugar do botão "Abrir vista para OBS",
+  com três situações e os passos de cada uma: eu transmito (copiar o endereço e colar numa fonte Navegador do OBS),
+  estou numa chamada (janela só do personagem para compartilhar, ou câmera virtual do OBS) e outra pessoa transmite
+  (colar o convite da mesa e entrar, sem OBS). A situação escolhida fica guardada.
+- O endereço agora é copiado inteiro com um clique; antes era preciso abrir o navegador e copiar da barra.
+- Avisos que faltavam: o endereço só serve neste computador; o OBS pode negar a câmera (D7), e aí vale a captura de
+  janela; fora do OBS o fundo transparente aparece preto.
+- Conferido em navegador, largo e estreito, 16 checagens: copiar, lembrar a situação, convite errado, entrar na mesa.
+- Limites: não muda o caminho ao vivo. D7 e D17 seguem abertos (Etapa 2). Nada visto no OBS real nem com câmera.
+
 ## 0.7.71 — 2026-12-27 (pálpebra do lobo não parece olho branco)
 
 - Pálpebra de olho pintado com contorno escuro em pelo claro (`muzzle-rig.ts`, `lidHide` devolve `brink`): a pálpebra
