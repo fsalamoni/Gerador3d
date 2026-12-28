@@ -167,7 +167,7 @@
     "openStudio": "Abrir no Estúdio",
     "prepareRig": "Preparar rig",
     "uploadCta": "Enviar arquivo 3D",
-    "uploadModel": "Enviar arquivo 3D (.glb ou .vrm)",
+    "uploadModel": "Enviar arquivo 3D",
     "uploadFailed": "Não consegui abrir esse arquivo. Envie um .glb ou .vrm.",
     "delete": "Excluir",
     "confirmDelete": "Excluir este personagem? Não dá para desfazer.",
