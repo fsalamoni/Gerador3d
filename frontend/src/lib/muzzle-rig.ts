@@ -218,7 +218,8 @@ export function buildMuzzleRig(
     return out
   }
   const g = opts.gain
-  // Bico não tem beiço: as formas de lábio e canto ficam com o nome (o driver as procura) e sem movimento.
+  // Bico não tem beiço: as formas de lábio ficam com o nome (o driver as procura) e sem movimento. A linha da boca curva
+  // assim mesmo: parada, a ave não sorria nem fazia cara triste.
   const soft = opts.mouthOptions?.beak ? 0 : g
   const moves: [string, Delta][] = [
     // Com gancho, a mandíbula que sobra é curta e fica atrás dele: de frente mal se via abrir.
@@ -239,9 +240,9 @@ export function buildMuzzleRig(
         // Boca que já vem aberta no modelo tem os dentes dela lá embaixo: só com o beiço, o sorriso não os mostrava (lobo).
         [`mouthUpperUp${name}`, gap ? sum(lip(s, true, 0.025 * soft), open(GAPE * 0.4 * soft)) : lip(s, true, 0.025 * soft)],
         [`mouthLowerDown${name}`, lip(s, false, 0.025 * soft)],
-        [`mouthSmile${name}`, sum(line(s, 0.06 * soft, 0.15 * soft, 0.04 * soft), lip(s, true, 0.008 * soft))],
-        [`mouthFrown${name}`, line(s, 0, -0.1 * soft, 0)],
-        [`mouthStretch${name}`, line(s, 0.06 * soft, 0, 0.035 * soft)],
+        [`mouthSmile${name}`, sum(line(s, 0.06 * g, 0.15 * g, 0.04 * g), lip(s, true, 0.008 * soft))],
+        [`mouthFrown${name}`, line(s, 0, -0.1 * g, 0)],
+        [`mouthStretch${name}`, line(s, 0.06 * g, 0, 0.035 * g)],
       ]
     }),
   ]
@@ -1303,7 +1304,10 @@ export function buildMuzzleRig(
   }
   // De boca fechada o dente comprido furava o beiço onde o focinho afina (pontinhas brancas): ele encurta até caber.
   const near = Array.from({ length: P.length / 3 }, (_, i) => i).filter((i) => Math.abs(P[i * 3 + 1]) < 0.4 && Math.hypot(P[i * 3], P[i * 3 + 2]) < 1.2 * Lz)
-  const PITCH = (132 * Math.PI) / 180 / TEETH
+  // Focinho curto e largo: a fila vai mais perto do canto, que de frente fica à mostra e aparecia como uma ponta preta (kobold).
+  const FIRST = 8 + 16 * smooth((Lz - 0.45) / 0.15)
+  const SPAN = 180 - 2 * FIRST
+  const PITCH = (SPAN * Math.PI) / 180 / TEETH
   const fits = ([x, , z]: V3, y: number) => {
     const far = Math.hypot(x, z)
     // Faixa estreita, que só alarga onde a malha é rala: larga de saída, ela contava o beiço de cima.
@@ -1324,7 +1328,7 @@ export function buildMuzzleRig(
     if (o2.beak || wish.kind === 'none') break
     const rho = isLower ? 0.78 : 0.84
     const row = Array.from({ length: TEETH }, (_, k) => {
-      const a = ((24 + ((k + (isLower ? 0.5 : 0)) * 132) / TEETH) * Math.PI) / 180
+      const a = ((FIRST + ((k + (isLower ? 0.5 : 0)) * SPAN) / TEETH) * Math.PI) / 180
       // Presas: os dentes a um terço do caminho entre a ponta e o canto, de cada lado.
       // Orc: só as de baixo crescem, e bem mais. Serrilhado: todos largos na base e encostados.
       const fang = (wish.kind ? wish.kind === 'vampire' || (wish.kind === 'orc' && isLower) : o2.fangs) ? Math.exp(-((Math.abs(a - Math.PI / 2) - 0.6) ** 2) / 0.02) : 0
