@@ -2,6 +2,22 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.81 — 2026-12-28 (A ave sorri; os cantos da boca do kobold)
+
+- Rig de focinho (`muzzle-rig.ts`), bico: a linha da boca agora curva em `mouthSmile`, `mouthFrown` e `mouthStretch`.
+  Antes ficava em zero de propósito, e a ave não sorria nem fazia cara triste. As formas de lábio seguem sem movimento.
+- Focinho curto e largo: a fila de dentes chega mais perto do canto da boca, que de frente aparecia como uma ponta preta
+  com a boca aberta (kobold). A partir de 0,60 de comprimento a conta é a mesma de antes.
+- Dois testes novos em `tests/rosto.ts`.
+- Conferido: rosto 271, painel do rig 14, mesa 22, olhar e resposta. Em fotos da 0.7.80 instalada contra esta, 14 poses
+  nos 10 personagens de focinho ou bico de uma cópia da biblioteca: 126 idênticas e 14 diferentes, todas do Aarakocra
+  (5) e do Kobold (9), sem dente furando o beiço; repouso idêntico em todos.
+- Medido na 0.7.80 instalada (parte da imagem que muda com o botão "Sorrir", antes e depois): Dragão vermelho 1,4% e
+  5,5%; Lobisomem 1,1% e 4,3%; Draconato azul 0,7% e 2,6%; Draconato vermelho 0,1% e 2,2%. Com vídeo no lugar da
+  câmera, a risada chega ao Draconato vermelho e ao Lobisomem.
+- Limites: o sorriso de boca fechada ao vivo chega fraco nas duas versões, e a medida não separou a causa (vídeo de
+  teste discreto, leitura do rosto ou mapeamento). Este pacote não foi visto com câmera, nem simulada.
+
 ## 0.7.80 — 2026-12-28 (O sorriso aparece nos personagens de focinho)
 
 - Rig de focinho (`muzzle-rig.ts`): `mouthSmile`, `mouthFrown` e `mouthStretch` mexiam só uma área pequena em volta do

@@ -840,6 +840,9 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   ok('ave: em repouso o bico de baixo encosta no de cima', near(shut, 0.18, 0.05), shut)
   ok('ave: o bico de baixo abre e o peito fica', bill > 0.3 && chest < 0.1 * bill, { bill, chest })
   ok('ave: a garganta quase não anda', throat < 0.1 * bill, { bill, throat })
+  const smile = geometry.morphAttributes.position.find((a) => a.name === 'mouthSmileRight')!
+  const curl = Math.max(...Array.from({ length: q.count }, (_, v) => (q.getX(v) > 0.4 && q.getZ(v) > 0.5 ? smile.getY(v) : 0)))
+  ok('ave: o sorriso curva a linha do bico', curl > 0.1, curl)
   // Focinho com a mesma boca aberta (lobo): os dentes do modelo estão na mandíbula, e o sorriso tem de mostrá-los.
   const wolf = buildMuzzleRig(geo, muzzleFrame(lm)!, { gain: 1, mouth: true, eyes: false }, [lm.eyeLeft as V3, lm.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l').geometry
   const down = (name: string) => { const go = wolf.morphAttributes.position.find((a) => a.name === name)!; return Math.max(...Array.from({ length: was.count }, (_, v) => (was.getZ(v) > 0.9 && near(was.getY(v), -0.2, 0.05) ? -go.getY(v) : 0))) }
@@ -1600,6 +1603,19 @@ for (const deep of [2, 4]) {
   const reach = Math.max(...Array.from({ length: spot.count }, (_, i) => spot.getZ(i)))
   const red = (from: number, to: number) => Math.max(...Array.from({ length: spot.count }, (_, i) => (spot.getZ(i) >= from * reach && spot.getZ(i) <= to * reach && tone.getZ(i) < 0.5 ? tone.getX(i) : 0)))
   ok('focinho: o fundo da boca e a raiz da língua ficam na sombra', red(-1, 0.12) < 0.4 * red(0.5, 1), [red(-1, 0.12), red(0.5, 1)])
+}
+
+// ── Focinho curto e largo (kobold): sem dente perto do canto, a boca aberta mostrava ali uma ponta preta ──
+{
+  const back = (tip: number) => {
+    const geo = new THREE.BoxGeometry(1, 2, tip + 2, 16, 32, 32).translate(0, 0, tip / 2 - 1)
+    const lm = { eyeLeft: [-0.5, 0.8, 0], eyeRight: [0.5, 0.8, 0], mouthLeft: [-0.5, 0, 0], mouthRight: [0.5, 0, 0], upperLip: [0, 0.02, tip], lowerLip: [0, -0.02, tip] } as FaceLandmarks
+    const { mouth } = buildMuzzleRig(geo, muzzleFrame(lm)!, { gain: 1, mouth: true, eyes: false }, [lm.eyeLeft as V3, lm.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
+    const [q, c] = [(mouth as THREE.Mesh).geometry.getAttribute('position'), (mouth as THREE.Mesh).geometry.getAttribute('color')]
+    return Math.min(...Array.from({ length: q.count }, (_, v) => (c.getY(v) > 0.5 ? q.getZ(v) : Infinity))) // só o esmalte é claro
+  }
+  const [short, long] = [back(0.5), back(0.9)]
+  ok('focinho curto: a fila de dentes chega perto do canto; no comprido, fica onde estava', short < 0.12 && long > 0.12 && long < 0.3, [short, long])
 }
 
 // ── Montar fora da linha principal dá o mesmo que na página, também ao remontar ──
