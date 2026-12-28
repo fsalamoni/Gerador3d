@@ -98,7 +98,7 @@ export default function BroadcastCard({ hasBackground, label, faceSeen, onNeedCa
           </button>
           <p role="status" className="mt-2 flex items-center gap-2 text-xs text-slate-300">
             <span className={`h-2 w-2 shrink-0 rounded-full ${{ off: 'bg-slate-500', wait: 'bg-amber-400', live: 'bg-emerald-400' }[state.tone]}`} />
-            {on ? state.text : !source ? 'Escolha um personagem na lista abaixo para transmitir.' : !room ? 'Cole o convite abaixo para transmitir.' : state.text}
+            {on ? state.text : !source ? 'Escolha um personagem na lista para transmitir.' : !room ? 'Cole o convite abaixo para transmitir.' : state.text}
           </p>
           {stream.problem && <p role="alert" className="mt-2 rounded-lg bg-red-500/10 px-2.5 py-2 text-[11px] text-red-300">{stream.problem}</p>}
           {!on && !cameraOn && !!source && !!room && <p className="mt-2 text-[11px] text-slate-400">Transmitir também liga a câmera.</p>}

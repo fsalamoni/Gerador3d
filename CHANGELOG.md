@@ -2,6 +2,19 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.78 — 2026-12-28 (Estúdio: o personagem vem primeiro; Configuração sem troca acidental de modelo)
+
+- Estúdio (`StudioPage.tsx`): o quadro "Personagem" sobe para o alto da coluna, antes da câmera e da transmissão, pois
+  escolher o personagem é o primeiro passo. A lista ganha busca pelo nome (com mais de oito personagens). O quadrinho
+  da webcam some com a câmera desligada; antes era um retângulo preto sobre o personagem.
+- Configuração (`SetupPage.tsx`): escolher um modelo de geração que o app não instala ("manual") pede confirmação;
+  antes um clique trocava o gerador em uso por um que podia não existir. Com tudo pronto, o botão de reinstalar a alta
+  qualidade deixa de ser o mais chamativo da tela, e some a frase que mandava instalar.
+- Conferido em navegador, largo e estreito: Biblioteca, Gerar, Mesa e Configuração 23 checagens, quadro de
+  transmissão 17, painel 10, painel do rig 14, mesa 22.
+- Limites: a confirmação do modelo "manual" não foi exercitada (a máquina de teste não lista esses modelos como
+  instalados nem tem placa de vídeo). Textos novos só em português.
+
 ## 0.7.77 — 2026-12-28 (Configuração em duas partes; o técnico vai para "Avançado")
 
 - Configuração (`SetupPage.tsx`): a tela abre só com "Rosto e expressões" e "Criação em 3D", em linguagem comum, cada
