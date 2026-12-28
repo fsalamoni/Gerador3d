@@ -34,6 +34,8 @@ export default function LibraryPage() {
   }
 
   useEffect(() => subscribeJobs(setJobs), [])
+  const [query, setQuery] = useState('')
+  const shown = query.trim() ? jobs.filter((j) => jobName(j).toLowerCase().includes(query.trim().toLowerCase())) : jobs
 
   // Advance any in-progress job (generation or rigging) until it completes.
   useJobPolling(jobs)
@@ -137,8 +139,17 @@ export default function LibraryPage() {
         </div>
       </header>
 
+      {jobs.length > 6 && (
+        <input
+          type="search" value={query} onChange={(e) => setQuery(e.target.value)}
+          placeholder={`Buscar pelo nome entre ${jobs.length} personagens`} aria-label="Buscar personagem pelo nome"
+          className="mb-5 w-full rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500"
+        />
+      )}
+      {shown.length === 0 && <p className="text-sm text-slate-400">Nenhum personagem com esse nome.</p>}
+
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {jobs.map((job) => (
+        {shown.map((job) => (
           <div
             key={job.id}
             className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]"

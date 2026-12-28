@@ -2,6 +2,19 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.75 — 2026-12-28 (Busca na Biblioteca; Gerar abre em imagem; Mesa em três passos)
+
+- Biblioteca (`LibraryPage.tsx`): campo de busca pelo nome, que aparece com mais de seis personagens.
+- Gerar 3D (`GeneratePage.tsx`): abre em "A partir de imagem", que vem primeiro; a área de envio diz que imagem dá
+  melhor resultado (de frente, dos ombros para cima, rosto à vista).
+- Mesa (`MesaPage.tsx`): três passos numerados (mandar o convite, colar a tela no OBS, ver quem entrou); o texto de
+  privacidade passa a dizer o que de fato é enviado (o arquivo do personagem e os números da expressão, nunca a imagem
+  da câmera); atalho para o Estúdio para quem transmite aparecer também. O pacote e as mensagens não mudam.
+- Quadro de transmissão (`BroadcastCard.tsx`): com a câmera desligada, avisa que "Transmitir também liga a câmera".
+- Conferido em navegador, largo e estreito: Biblioteca, Gerar e Mesa 19 checagens, quadro de transmissão 17, painel 10,
+  mesa 22.
+- Limites: textos novos só em português. A Biblioteca ainda não tem ordenação.
+
 ## 0.7.74 — 2026-12-28 (Chamada com um clique e uma câmera só; Biblioteca e Gerar mais claras)
 
 - "Estou numa chamada" (`BroadcastCard.tsx`): o botão da janela abre a `/mesa/tela` e já começa a transmitir. A câmera

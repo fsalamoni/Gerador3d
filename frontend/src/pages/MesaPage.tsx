@@ -4,7 +4,7 @@
  * sem pesar na transmissão.
  */
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Check, Copy, Video } from 'lucide-react'
 import { IS_LOCAL } from '../lib/runtime'
 import { inviteUrl, joinAsViewer, MAX_PLAYERS, myRoom, newRoom, parseRoom, screenUrl, type Seat } from '../lib/mesa'
@@ -50,14 +50,14 @@ export default function MesaPage() {
         <h1 className="text-2xl font-bold text-white">Mesa ao vivo</h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-400">
           Reúna os personagens de todos os jogadores no seu OBS. Cada um abre o convite no navegador e liga a câmera.
-          Só os números da expressão chegam aqui. A imagem real de ninguém é enviada.
+          Chegam aqui só o arquivo do personagem e os números da expressão. A imagem da câmera de ninguém é enviada.
         </p>
       </header>
 
       {problem && <p role="alert" className="mb-4 rounded-lg bg-red-500/10 px-4 py-3 text-sm text-red-300">{problem}</p>}
 
       <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-        <h2 className="text-lg font-semibold text-white">Convite para os jogadores</h2>
+        <h2 className="text-lg font-semibold text-white">1. Mande o convite aos jogadores</h2>
         <p className="mb-3 mt-1 text-sm text-slate-400">Mande este endereço para o grupo. O mesmo convite serve para todos, em todas as sessões.</p>
         <CopyLine label="Copiar convite" value={inviteUrl(room)} />
         {confirmNew ? (
@@ -74,7 +74,7 @@ export default function MesaPage() {
       </section>
 
       <section className="mt-5 rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-        <h2 className="flex items-center gap-2 text-lg font-semibold text-white"><Video className="h-5 w-5 text-brand-300" /> Tela para o OBS</h2>
+        <h2 className="flex items-center gap-2 text-lg font-semibold text-white"><Video className="h-5 w-5 text-brand-300" /> 2. Cole a tela no OBS</h2>
         <p className="mb-3 mt-1 text-sm text-slate-400">
           No OBS: Fontes, botão +, "Navegador". Cole este endereço em URL, com largura 1920 e altura 1080. O fundo é transparente.
         </p>
@@ -97,9 +97,12 @@ export default function MesaPage() {
       </section>
 
       <section className="mt-5 rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-        <h2 className="text-lg font-semibold text-white">Jogadores</h2>
+        <h2 className="text-lg font-semibold text-white">3. Veja quem entrou</h2>
         {seats.length === 0 ? (
-          <p className="mt-2 text-sm text-slate-400">Ninguém entrou ainda. Cada jogador aparece aqui assim que abre o convite. Cabem até {MAX_PLAYERS}.</p>
+          <p className="mt-2 text-sm text-slate-400">
+            Ninguém entrou ainda. Cada jogador aparece aqui assim que abre o convite. Cabem até {MAX_PLAYERS}. Para você
+            aparecer também, abra o <Link to="/app/studio" className="text-brand-300 underline hover:text-brand-200">Estúdio</Link> e clique em Transmitir.
+          </p>
         ) : (
           <>
             <p className="mt-1 text-sm text-slate-400">
@@ -132,7 +135,7 @@ export default function MesaPage() {
         onSubmit={(e) => { e.preventDefault(); if (otherRoom) navigate(`/mesa#sala=${otherRoom}`) }}
         className="mt-5 rounded-2xl border border-white/10 bg-white/[0.03] p-5"
       >
-        <h2 className="text-lg font-semibold text-white">Você é jogador?</h2>
+        <h2 className="text-lg font-semibold text-white">Vai jogar na mesa de outra pessoa?</h2>
         <label className="mt-1 block text-sm text-slate-400">
           Cole aqui o convite de quem transmite para entrar com um personagem da sua biblioteca.
           <span className="mt-3 flex gap-2">
