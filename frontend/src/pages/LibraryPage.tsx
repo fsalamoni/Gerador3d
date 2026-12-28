@@ -5,7 +5,8 @@ import { useEffect, useState, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Download, Sparkles, Video, UploadCloud, Trash2, Pencil, SlidersHorizontal, Undo2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { subscribeJobs, deleteJob, jobName, renameJob, fold } from '../lib/jobs-store'
+import { subscribeJobs, deleteJob, jobName, renameJob, fold, listTrash, restoreJob, TRASH_DAYS } from '../lib/jobs-store'
+import { IS_LOCAL } from '../lib/runtime'
 import { useJobPolling } from '../lib/job-poller'
 import type { GenerationJob } from '../lib/firestore-types'
 import ModelViewer from '../components/ModelViewer'
@@ -100,14 +101,51 @@ export default function LibraryPage() {
     navigate(`/app/studio?model=${encodeURIComponent(url)}&kind=${kind}&rig=1`)
   }
 
-  // Excluir: o card some na hora e o arquivo só é apagado quando o aviso de "Desfazer" some.
+  // Lixeira: o que foi excluído fica TRASH_DAYS dias no motor e pode voltar.
+  const [trash, setTrash] = useState<GenerationJob[]>([])
+  const loadTrash = () => void listTrash().then(setTrash).catch(() => {})
+  useEffect(loadTrash, [])
+  const restore = (job: GenerationJob) => void restoreJob(job.id).then(() => {
+    setHidden((list) => list.filter((id) => id !== job.id))
+    setJobs((list) => (list.some((j) => j.id === job.id) ? list : [{ ...job, deleted_at: undefined }, ...list]))
+    loadTrash()
+  }).catch(() => alert('Não consegui restaurar o personagem.'))
+  const daysLeft = (job: GenerationJob) => {
+    const gone = Math.floor((Date.now() - new Date(job.deleted_at ?? '').getTime()) / 86_400_000)
+    return Number.isFinite(gone) ? Math.min(TRASH_DAYS, Math.max(1, TRASH_DAYS - gone)) : TRASH_DAYS
+  }
+  const trashBox = trash.length > 0 && (
+    <details className="mt-10 w-full rounded-2xl border border-white/10 bg-white/[0.02] p-4 text-left">
+      <summary className="cursor-pointer text-sm font-medium text-slate-200">
+        Lixeira ({trash.length}) <span className="font-normal text-slate-400">· o que você excluiu fica {TRASH_DAYS} dias aqui e pode voltar</span>
+      </summary>
+      <ul className="mt-3 divide-y divide-white/5">
+        {trash.map((job) => (
+          <li key={job.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+            <span className="min-w-0 truncate text-slate-300">{jobName(job) || 'Personagem'}</span>
+            <span className="flex shrink-0 items-center gap-3">
+              <span className="text-xs text-slate-500">some em {daysLeft(job)} {daysLeft(job) === 1 ? 'dia' : 'dias'}</span>
+              <button
+                type="button" onClick={() => restore(job)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-slate-200 transition hover:bg-white/5"
+              >
+                <Undo2 className="h-3.5 w-3.5" /> Restaurar
+              </button>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+
+  // Excluir: o card some na hora e vai para a lixeira quando o aviso de "Desfazer" some.
   const handleDelete = (job: GenerationJob) => {
     const show = () => setHidden((list) => list.filter((id) => id !== job.id))
     setHidden((list) => [...list, job.id])
     offer({
-      text: `"${jobName(job) || 'Personagem'}" excluído.`,
+      text: IS_LOCAL ? `"${jobName(job) || 'Personagem'}" foi para a Lixeira.` : `"${jobName(job) || 'Personagem'}" excluído.`,
       back: show,
-      done: () => void deleteJob(job.id).catch((err) => {
+      done: () => void deleteJob(job.id).then(loadTrash).catch((err) => {
         console.error('Delete failed:', err)
         show()
         alert(t('library.deleteFailed') || 'Falha ao excluir o modelo.')
@@ -145,6 +183,7 @@ export default function LibraryPage() {
             {t('library.uploadCta') || 'Upload Model'}
           </button>
         </div>
+        {trashBox}
       </div>
     )
   }
@@ -304,6 +343,7 @@ export default function LibraryPage() {
           </div>
         ))}
       </div>
+      {trashBox}
     </div>
   )
 }

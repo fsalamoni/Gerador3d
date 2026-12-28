@@ -18,7 +18,7 @@ import {
 } from 'firebase/firestore'
 import { IS_FIREBASE, db } from './firebase'
 import { IS_LOCAL } from './runtime'
-import { localListJobs, localGetJob, localDeleteJob, localRenameJob } from './local-api'
+import { localListJobs, localGetJob, localDeleteJob, localRenameJob, localListTrash, localRestoreJob } from './local-api'
 import { getCurrentUserId } from './firestore-service'
 import type { GenerationJob } from './firestore-types'
 
@@ -112,6 +112,18 @@ export async function deleteJob(jobId: string, uid?: string): Promise<void> {
 
   const jobs = readDemoJobs(resolved)
   writeDemoJobs(resolved, jobs.filter((j) => j.id !== jobId))
+}
+
+/** Dias que um personagem excluído fica na lixeira (o motor apaga de vez depois disso: TRASH_DAYS). */
+export const TRASH_DAYS = 30
+
+/** Lixeira: só o app do computador tem (é o motor quem guarda os arquivos). */
+export async function listTrash(): Promise<GenerationJob[]> {
+  return IS_LOCAL ? localListTrash() : []
+}
+
+export async function restoreJob(jobId: string): Promise<void> {
+  if (IS_LOCAL) return localRestoreJob(jobId)
 }
 
 /** Fetch a single job. */

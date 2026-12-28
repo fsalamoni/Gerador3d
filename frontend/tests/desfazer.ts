@@ -84,6 +84,18 @@ ok('painel cancelado: o desfazer pula o passo que não muda nada', undoRecipe(ur
 step(4.2, 100)
 ok('depois de fechar o painel, a próxima mudança é um passo novo', undoRecipe(url) !== null && current() !== 4.2)
 
+// Personagem sem nada a desfazer: mexer e cancelar não pode deixar um botão que não faz nada.
+store.clear()
+const fresh = '/models/novo.glb'
+const set = (gain: number) => { now += 5000; saveRecipe(fresh, { ...DEFAULT_RECIPE, gain, savedAt: now }) }
+end = undoGroup(fresh)
+set(2)
+set(DEFAULT_RECIPE.gain)
+end()
+ok('painel cancelado sem nada antes: não oferece desfazer', undoCount(fresh) === 0 && undoRecipe(fresh) === null, undoCount(fresh))
+set(3)
+ok('e a mudança seguinte se desfaz em um clique', undoCount(fresh) > 0 && undoRecipe(fresh)?.gain === DEFAULT_RECIPE.gain && undoCount(fresh) === 0, undoCount(fresh))
+
 // Fundos com imagem grande em dois personagens, no limite do navegador (5 Mi caracteres).
 store.clear()
 room = 5 * 1024 * 1024

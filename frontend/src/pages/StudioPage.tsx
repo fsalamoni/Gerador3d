@@ -512,7 +512,7 @@ export default function StudioPage() {
                     type="button" className="ml-2 font-semibold text-brand-200 hover:text-white"
                     onClick={() => { putVersion(modelUrl, versionBack); setVersions(listVersions(modelUrl)); setVersionNote(`"${versionBack.name}" voltou como era.`); setVersionBack(null) }}
                   >
-                    Desfazer
+                    Voltar "{versionBack.name}"
                   </button>
                 )}
               </p>

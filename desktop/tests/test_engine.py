@@ -48,8 +48,23 @@ check("origem do app aceita", client.get(ru, headers={"origin": "http://127.0.0.
 check("outra origem barrada", client.post("/api/local/upload", headers={"origin": "https://exemplo.com"},
       files={"file": ("a.glb", b"x", "model/gltf-binary")}).status_code == 403)
 check("host estranho barrado", client.get("/api/local/health", headers={"host": "exemplo.com"}).status_code == 403)
+# lixeira: excluir guarda por 30 dias, com arquivo e receita, e dá para restaurar
+ids = lambda url: [j["id"] for j in client.get(url).json()]
 client.delete(f"/api/local/jobs/{job['id']}")
 check("deleted", client.get(f"/api/local/jobs/{job['id']}").status_code == 404)
+check("excluído sai da lista e entra na lixeira", job["id"] not in ids("/api/local/jobs") and ids("/api/local/trash") == [job["id"]])
+check("arquivo do excluído continua no disco", (data / "assets" / job["id"] / "model.glb").exists())
+check("restaurar devolve à lista, com nome e receita", client.post(f"/api/local/jobs/{job['id']}/restore").status_code == 200
+      and client.get(f"/api/local/jobs/{job['id']}").json()["name"] == "Orc do pântano"
+      and client.get(ru).json() == {"x": "a" * 900_000} and ids("/api/local/trash") == [])
+check("restaurar sem job -> 404", client.post("/api/local/jobs/nope/restore").status_code == 404)
+client.delete(f"/api/local/jobs/{job['id']}")
+check("reabrir o app antes de 30 dias mantém a lixeira", job["id"] in ls.Store(data).jobs)
+jf = data / "jobs.json"
+jf.write_text(jf.read_text("utf-8").replace('"deleted_at": "2', '"deleted_at": "1'), "utf-8")  # excluído no século passado
+check("passados 30 dias, sai de vez ao abrir o app", job["id"] not in ls.Store(data).jobs and not (data / "assets" / job["id"]).exists())
+client = TestClient(ls.create_app(data), base_url="http://127.0.0.1:8765")
+store = ls.Store(data)
 
 # generate (mock backend)
 def gen_ok(backend_name, task, prompt, image_path, out_path, progress=None, params=None):

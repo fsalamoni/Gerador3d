@@ -408,9 +408,17 @@ export function undoGroup(url: string): () => void {
 // ponytail: o "refazer" fica em memória e some ao fechar o app; guardar como o histórico se fizer falta.
 const redo = new Map<string, AvatarRecipe[]>()
 
+/** Os passos que voltam a algo diferente do que está valendo: mexer e cancelar no painel deixa um que não muda nada. */
+function undoSteps(url: string): AvatarRecipe[] {
+  const all = readHistory(url)
+  const now = latest(url) ?? DEFAULT_RECIPE
+  while (all.length && same(all[all.length - 1], now)) all.pop()
+  return all
+}
+
 /** Quantos passos dá para desfazer neste personagem. */
 export function undoCount(url: string): number {
-  return url ? readHistory(url).length : 0
+  return url ? undoSteps(url).length : 0
 }
 
 /** Quantos passos desfeitos dá para refazer. */
@@ -429,10 +437,9 @@ function jump(url: string, recipe: AvatarRecipe): AvatarRecipe {
 
 /** Volta um passo: a receita anterior passa a valer (e chega ao OBS). Quem chama recarrega o personagem. */
 export function undoRecipe(url: string): AvatarRecipe | null {
-  const all = readHistory(url)
+  const all = undoSteps(url)
   const now = latest(url) ?? DEFAULT_RECIPE
-  let prev = all.pop()
-  while (prev && same(prev, now)) prev = all.pop() // passo que não muda nada (cancelar no painel): pula
+  const prev = all.pop()
   writeHistory(url, all)
   if (!prev) return null
   redo.set(rigKey(url), [...(redo.get(rigKey(url)) ?? []), now])

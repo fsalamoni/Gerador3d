@@ -107,6 +107,16 @@ export async function localDeleteJob(jobId: string): Promise<void> {
   await fetch(`${LOCAL_API}/jobs/${jobId}`, { method: 'DELETE' })
 }
 
+/** Lixeira do motor: o que foi excluído nos últimos 30 dias, do mais recente ao mais antigo. */
+export async function localListTrash(): Promise<GenerationJob[]> {
+  return asJson<GenerationJob[]>(await fetch(`${LOCAL_API}/trash`))
+}
+
+export async function localRestoreJob(jobId: string): Promise<void> {
+  const res = await fetch(`${LOCAL_API}/jobs/${jobId}/restore`, { method: 'POST' })
+  if (!res.ok) throw new Error(`restaurar: ${res.status}`)
+}
+
 export async function localUpload(file: File): Promise<GenerationJob> {
   const form = new FormData()
   form.append('file', file, file.name)
