@@ -35,6 +35,8 @@ const MAX_NORMAL_VERTICES = 40_000
 export interface MouthOptions {
   /** Caninos longos e pontudos (criaturas). */
   fangs?: boolean
+  /** Altura dos dentes que não são presa em relação aos de gente (1): os do gato são miúdos. */
+  incisors?: number
   /** Bico: as duas metades são rígidas (sem beiço, sem sorriso) e não há dentes. Só no rig de focinho. */
   beak?: boolean
   /** Tamanho dos dentes do focinho (1 = o do réptil pequeno; lobo pede mais). */
@@ -54,6 +56,8 @@ export interface EyeOptions {
   pupilShape?: 'round' | 'slit-vertical' | 'slit-horizontal'
   /** Largura da fenda em relação à pupila redonda. */
   pupilNarrow?: number
+  /** O olho pintado no modelo vale mais que o da espécie: o de fábrica só entra onde não há pintura que sirva. */
+  keepPainted?: boolean
 }
 
 /** Escolhas do usuário por cima do que a espécie manda. Campo ausente = o da espécie. */
@@ -957,7 +961,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     mesh.add(group)
   }
   const eyeOptions = opts.eyeOptions ?? {}
-  if (eyes.length) mesh.add(buildEyes(eyeOptions.irisColor === undefined ? { ...eyeOptions, irisColor: seenIris() ?? drawnIris() } : eyeOptions))
+  if (eyes.length) mesh.add(buildEyes(eyeOptions.irisColor === undefined || eyeOptions.keepPainted ? { ...eyeOptions, irisColor: seenIris() ?? drawnIris() ?? eyeOptions.irisColor } : eyeOptions))
   return names
 
   // ── Auxiliares (usam o encaixe acima) ─────────────────────────────────────
@@ -2557,7 +2561,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const wish = opts.look?.teeth ?? {}
     const grow = TOOTH_SIZE[wish.size ?? 'medium']
     if (wish.kind === 'none') verts.set('teeth', [])
-    else if (grow !== 1 || wish.kind === 'serrated') for (const tooth of islands(tpl.parts.teeth)) {
+    const cut = wish.kind ? 1 : o.incisors ?? 1
+    if (wish.kind !== 'none' && (grow !== 1 || cut !== 1 || wish.kind === 'serrated')) for (const tooth of islands(tpl.parts.teeth)) {
+      const tall = grow * (tpl.canines.some((c) => c.includes(tooth[0])) ? 1 : cut)
       const up = below.has(tooth[0]) ? 1 : -1 // para onde a ponta aponta
       const tip = Math.max(...tooth.map((i) => up * spots.get(i)![1]))
       const crown = tooth.filter((i) => tip - up * spots.get(i)![1] < M[1])
@@ -2565,7 +2571,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       for (const i of crown) {
         const p = spots.get(i)!
         const t = 1 - (tip - up * p[1]) / M[1] // 1 = ponta
-        p[1] += up * t * M[1] * (grow - 1 + (wish.kind === 'serrated' ? 0.25 : 0))
+        p[1] += up * t * M[1] * (tall - 1 + (wish.kind === 'serrated' ? 0.25 : 0))
         if (wish.kind !== 'serrated') continue
         p[0] += (cx - p[0]) * t * 0.92
         p[2] += (cz - p[2]) * t * 0.92
@@ -2787,8 +2793,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
           z -= tuck.get(i) ?? 0
         }
         let y = p[1]
-        if (part !== 'teeth') {
+        if (part !== 'teeth' || below.has(i)) {
           // Visto de lado, o forro saía por baixo de um queixo raso: fica acima da pele dele, também com a boca aberta.
+          // E a raiz dos dentes de baixo também: com a boca marcada perto do queixo, ela furava o pescoço.
           const fall = jawAt.get(i) ?? [0, 0, 0]
           const floor = Math.max(...[-0.3, 0, 0.3].flatMap((dx) => [-0.3, 0, 0.3].flatMap((dz) => [under.at(p[0] + fall[0] + dx, z + fall[2] + dz) - fall[1], underShut.at(p[0] + dx, z + dz)]))) + 0.15
           if (y < floor) y = Math.min(floor, Math.max(y, lip))
@@ -3012,7 +3019,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     // Se a espécie não muda o olho, o globo de desenho leva a pintura original: íris, brilho e tudo.
     const own = opts.eyeOptions ?? {}
     const plain = opts.look?.iris === false
-    const keepsPaint = !plain && own.irisColor === undefined && own.irisFrac === undefined && own.size === undefined && !own.pupilShape?.startsWith('slit')
+    const keepsPaint = !plain && (own.keepPainted || (own.irisColor === undefined && own.irisFrac === undefined && own.size === undefined && !own.pupilShape?.startsWith('slit')))
     // Na íris a pintura fica dividida pela cor do material: o seletor de cor do painel continua valendo.
     const tone = iris.color.toArray().map((c) => Math.max(c, 0.02)) as V3
     if (keepsPaint && eyes.some((e) => e.drawn ?? e.own)) iris.color.setRGB(...tone)
