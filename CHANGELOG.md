@@ -2,6 +2,27 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.87 — 2026-12-28 (Reajustar um rosto já montado sem abrir buracos)
+
+- Corrigido: num rosto já montado, o clique para remarcar um ponto passava pelo furo do olho ou da boca e marcava
+  a nuca; o rosto seguinte saía furado e, às vezes, de costas. O clique agora é medido na malha original, sem os
+  cortes (`uncut` em `face-rig.ts`). Medido em cópias de 4 personagens da biblioteca do dono: remarcar o olho no
+  mesmo lugar fugia 332 a 360% da largura da boca; agora 0 a 5% nos olhos e até 12% nos lábios.
+- Personagem já salvo com o lábio na nuca se conserta ao ler a receita (`healLips` em `face-frame.ts`).
+- Corrigido: em criatura já montada (rosto estimado, sem detector), "achar os pontos" lia a malha cortada e
+  trocava todos os pontos.
+- Estúdio: cartão "Dentes, língua e íris" na tela principal. O rosto é remontado sozinho a cada ajuste, com os
+  mesmos pontos (`LookFields.tsx`, usado também no painel).
+- Painel de um rosto já montado: explica como corrigir um ponto só; "Montar de novo do zero" e "Achar todos os
+  pontos de novo" passam a ser botões secundários, com o aviso de que trocam os pontos ajustados. Durante a
+  montagem, aviso de que modelo pesado pode levar até 2 minutos.
+- Lixeira: registro sem id num `jobs.json` estragado não apaga mais a pasta inteira na limpeza de 30 dias.
+- Conferido: rosto, painel do rig, mesa, motor 55, e um teste novo de navegador (reabrir, achar pontos de novo,
+  dentes curtos e recarregar dão a mesma imagem).
+- Limites: o teste de navegador daqui usa uma cabeça sem rosto e sem o detector; os personagens de verdade foram
+  medidos em cópias, fora do app instalado. Dentes de baixo ainda podem atravessar o queixo quando a boca é
+  marcada mais baixa (próxima versão).
+
 ## 0.7.86 — 2026-12-28 (Lixeira: personagem excluído pode voltar)
 
 - Excluir um personagem deixou de apagar os arquivos. Ele vai para a **Lixeira**, no fim da Biblioteca, e fica lá

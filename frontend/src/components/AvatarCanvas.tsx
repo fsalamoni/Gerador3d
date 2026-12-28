@@ -48,7 +48,7 @@ import { detectFaceLandmarks } from '../lib/face-landmark-detect'
 import { undoDefaultMetal } from '../lib/gltf-metal'
 import { bakeSkinnedMeshes } from '../lib/bake-skinned'
 import { addMissingNormals } from '../lib/smooth-normals'
-import { sourceGeometry } from '../lib/face-rig'
+import { sourceGeometry, uncut } from '../lib/face-rig'
 import { applyRecipeOffthread } from '../lib/rig-offthread'
 import { bendNeck, type NeckBend } from '../lib/neck-bend'
 import type { Bounds3 } from '../lib/copilot-client'
@@ -237,7 +237,8 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
     },
     lipsFromCorners: (m) => {
       const mesh = faceMeshRef.current
-      return mesh ? lipsFromCorners(mesh, sourceGeometry(mesh), m) : null
+      mesh?.updateWorldMatrix(true, false)
+      return mesh ? lipsFromCorners(uncut(mesh), sourceGeometry(mesh), m) : null
     },
     guessLandmarks: async () => {
       const mesh = faceMeshRef.current
@@ -263,8 +264,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       const guess = (landmarks: FaceLandmarks) => ({ landmarks, detected: false })
       // Geometry-based estimate: snaps to the real surface + mirrors L/R, so it
       // works on stylized/drawn humanoids too. Falls back to a bbox guess.
-      // Sempre na malha como veio do arquivo: num rosto já montado, a malha cortada daria outros pontos.
-      const estimated = estimateFaceLandmarks(mesh, sourceGeometry(mesh))
+      const estimated = estimateFaceLandmarks(uncut(mesh))
       if (estimated) return guess(estimated)
       const geo = sourceGeometry(mesh)
       geo.computeBoundingBox()
@@ -402,10 +402,11 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       const quat = mesh.getWorldQuaternion(new THREE.Quaternion())
       // Cast from in front of the face plane (+z) straight back (−z, local).
       const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(quat).normalize()
+      const whole = uncut(mesh)
       const snap = (p: [number, number, number]): [number, number, number] => {
         const origin = mesh.localToWorld(new THREE.Vector3(p[0], p[1], bb.max.z + depth * 0.5 + 1e-3))
         rc.set(origin, dir)
-        const hits = rc.intersectObject(mesh, false)
+        const hits = rc.intersectObject(whole, false)
         if (!hits.length) return p
         const l = mesh.worldToLocal(hits[0].point.clone())
         return [l.x, l.y, l.z]
@@ -675,13 +676,14 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         -((ev.clientY - rect.top) / rect.height) * 2 + 1,
       )
       raycasterRef.current.setFromCamera(ndc, camera)
-      const hits = raycasterRef.current.intersectObject(root, true)
-      // Só malhas do modelo: remarcar o olho não pode eleger o globo que criamos.
-      const own = new Set<THREE.Object3D>(modelMeshes(root))
-      const hit = hits.find((h) => own.has(h.object))
-      if (!hit) return
+      // Só malhas do modelo: remarcar o olho não pode eleger o globo que criamos. E a malha original, sem os
+      // cortes e parada: pelo buraco do olho ou pela boca o clique atravessava a cabeça e marcava a nuca.
+      const [first] = modelMeshes(root)
+        .flatMap((m) => raycasterRef.current.intersectObject(uncut(m), false).slice(0, 1).map((h) => ({ m, h })))
+        .sort((a, b) => a.h.distance - b.h.distance)
+      if (!first) return
       // Prefer the clicked mesh as the face mesh (handles multi-mesh models).
-      const hitMesh = hit.object as THREE.Mesh
+      const { m: hitMesh, h: hit } = first
       if ((hitMesh.geometry as THREE.BufferGeometry)?.getAttribute('position')) {
         faceMeshRef.current = hitMesh
       }

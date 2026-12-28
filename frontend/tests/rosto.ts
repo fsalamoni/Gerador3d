@@ -4,12 +4,12 @@ import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { FaceLandmarks } from '../src/lib/face-frame'
-import { buildFaceRig, EYE_ANATOMY_NAME, withoutGlint, type FaceLook } from '../src/lib/face-rig'
+import { buildFaceRig, EYE_ANATOMY_NAME, uncut, withoutGlint, type FaceLook } from '../src/lib/face-rig'
 import { parseFaceTemplate, type V3 } from '../src/lib/face-template'
 import { findMouthGap, shutMouth, throatDark } from '../src/lib/mouth-gap'
 import { buttonEye, goggleEye, ownIrises, paintedEye, paleSkin } from '../src/lib/painted-eye'
 import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
-import { computeFaceFrame, restBoxes } from '../src/lib/face-frame'
+import { computeFaceFrame, movePoints, restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
 import { blunted, crease, crooked, facing, missesMouth, onBrows, sameFace, samePlace, snouted, sunk, tooLow } from '../src/lib/face-landmark-detect'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
@@ -479,6 +479,27 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
     }
     return best
   }
+}
+
+// Remarcar um ponto no rosto já montado: pelo buraco do olho o raio só batia na nuca, e o rosto seguinte saía furado.
+{
+  const { mesh } = rig(() => [120, 80, 60])
+  const eye = marks(false).eyeLeft
+  mesh.updateMatrixWorld(true)
+  const ray = new THREE.Raycaster(new THREE.Vector3(eye[0], eye[1], 9 * RZ), new THREE.Vector3(0, 0, -1))
+  const depth = (m: THREE.Mesh) => eye[2] - (ray.intersectObject(m, false)[0]?.point.z ?? -99)
+  ok('clique no olho de um rosto montado marca o olho, não a nuca', depth(mesh) > RZ && Math.abs(depth(uncut(mesh))) < 1, [depth(mesh), depth(uncut(mesh))])
+}
+
+// Receita já salva com o lábio na nuca (o clique atravessava a boca): volta para junto do outro lábio, com os pontos finos.
+{
+  const good = marks(true)
+  const far: V3 = [good.upperLip[0], good.upperLip[1], -RZ]
+  const bad = { ...good, upperLip: far, points: movePoints(good.points!, 'upperLip', good.upperLip, far) }
+  const healed = parseRecipe({ landmarks: bad })!.landmarks!
+  const off = (p: V3, q: V3) => Math.hypot(...p.map((x, k) => x - q[k])) / dist2(good.mouthLeft, good.mouthRight)
+  ok('lábio salvo na nuca volta para a boca ao ler a receita', off(healed.upperLip, good.upperLip) < 0.35 && off(healed.points![51], good.points![51]) < 0.35, [healed.upperLip, good.upperLip])
+  ok('receita boa passa sem mudança', JSON.stringify(parseRecipe({ landmarks: good })!.landmarks) === JSON.stringify(good))
 }
 
 // Olho pintado mais aberto que o contorno dos pontos: a pele tem de recomeçar onde a pintura acaba.

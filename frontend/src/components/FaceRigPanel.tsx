@@ -509,7 +509,9 @@ export default function FaceRigPanel({
         <Sparkles className="h-4 w-4" /> {busy === 'rig' ? 'Criando o rosto…' : built ? 'Montar de novo do zero' : 'Montar o rosto automaticamente'}
       </button>
       <p className="mt-1 text-center text-[10px] text-slate-500">
-        {built
+        {busy === 'rig'
+          ? 'Não feche: um modelo muito detalhado pode levar até 2 minutos.'
+          : built
           ? 'Troca todos os pontos pelos achados sozinho. Use só se o rosto inteiro saiu errado.'
           : 'Encontra o rosto, abre boca e olhos na malha e cria dentes, língua e expressões.'}
       </p>

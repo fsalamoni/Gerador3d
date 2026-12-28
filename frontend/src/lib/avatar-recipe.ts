@@ -10,7 +10,7 @@
  * só enxerga a segunda. Na versão web a receita viaja no próprio link do /obs.
  */
 import * as THREE from 'three'
-import { loadLandmarks, rigKey, type FaceLandmarks } from './face-frame'
+import { healLips, loadLandmarks, rigKey, type FaceLandmarks } from './face-frame'
 import { buildFaceRig, EYE_ANATOMY_NAME, MOUTH_INTERIOR_NAME } from './face-rig'
 import type { FaceTemplate } from './face-template'
 import { buildHair, HAIR_NAME } from './hair-anatomy'
@@ -230,6 +230,7 @@ export function parseRecipe(raw: unknown): AvatarRecipe | null {
     if (Array.isArray(lm.points) && lm.points.length === 68 && lm.points.every(isPoint)) {
       landmarks.points = lm.points as FaceLandmarks['points']
     }
+    landmarks = healLips(landmarks)
   }
   const mat = (o.material ?? {}) as Record<string, unknown>
   return {

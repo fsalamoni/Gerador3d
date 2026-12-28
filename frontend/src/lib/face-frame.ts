@@ -316,3 +316,39 @@ export function lipsFromCorners(
   if (up.dot(eL.clone().add(eR).multiplyScalar(0.5).sub(mid)) < 0) up.negate()
   return lips()
 }
+
+/** Que pontos do iBUG acompanham cada marca, quando o usuário a corrige. */
+const FOLLOW: Record<LandmarkKey, number[]> = {
+  eyeLeft: [36, 37, 38, 39, 40, 41],
+  eyeRight: [42, 43, 44, 45, 46, 47],
+  mouthLeft: [48, 60],
+  mouthRight: [54, 64],
+  upperLip: [49, 50, 51, 52, 53, 61, 62, 63],
+  lowerLip: [55, 56, 57, 58, 59, 65, 66, 67],
+  browLeft: [17, 18, 19, 20, 21],
+  browRight: [22, 23, 24, 25, 26],
+  jaw: [7, 8, 9],
+}
+
+/** Leva os pontos detectados junto com a marca corrigida à mão. */
+export function movePoints(points: V3[], key: LandmarkKey, from: V3, to: V3): V3[] {
+  const move = new Set(FOLLOW[key])
+  return points.map((p, i) => (move.has(i) ? [p[0] + to[0] - from[0], p[1] + to[1] - from[1], p[2] + to[2] - from[2]] : p))
+}
+
+/**
+ * Lábio marcado na nuca: até a 0.7.86, o clique atravessava a boca do rosto montado, e o personagem ficava salvo
+ * virado e furado. Os lábios se tocam na boca fechada (56 personagens medidos: até 0,54 da largura da boca
+ * entre eles; no estragado, 3,9), então o que fugiu volta para junto do outro, com os pontos finos dele.
+ */
+export function healLips(lm: FaceLandmarks): FaceLandmarks {
+  const v = (p: V3) => new THREE.Vector3(...p)
+  const [up, low, a, b] = [v(lm.upperLip), v(lm.lowerLip), v(lm.mouthLeft), v(lm.mouthRight)]
+  const eyes = v(lm.eyeLeft).add(v(lm.eyeRight)).multiplyScalar(0.5)
+  const [wide, gap, mid] = [a.distanceTo(b), up.distanceTo(low), a.clone().add(b).multiplyScalar(0.5)]
+  if (!(gap > 1.5 * wide && gap > v(lm.eyeLeft).distanceTo(v(lm.eyeRight)))) return lm
+  const lost = up.distanceTo(mid) > low.distanceTo(mid) ? 'upperLip' : 'lowerLip'
+  const step = eyes.sub(mid).normalize().multiplyScalar(0.15 * wide * (lost === 'upperLip' ? 1 : -1))
+  const back = (lost === 'upperLip' ? low : up).clone().add(step).toArray() as V3
+  return { ...lm, [lost]: back, ...(lm.points && { points: movePoints(lm.points, lost, lm[lost], back) }) }
+}

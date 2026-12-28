@@ -41,7 +41,8 @@ const PROPORTIONS = {
  * Estimate landmarks for `mesh`. Returns null if the geometry is missing or
  * degenerate (caller should fall back to a manual/bounding-box guess).
  */
-export function estimateFaceLandmarks(mesh: THREE.Mesh, geo = mesh.geometry as THREE.BufferGeometry | undefined): FaceLandmarks | null {
+export function estimateFaceLandmarks(mesh: THREE.Mesh): FaceLandmarks | null {
+  const geo = mesh.geometry as THREE.BufferGeometry | undefined
   const pos = geo?.getAttribute('position') as THREE.BufferAttribute | undefined
   if (!pos || pos.count < 4) return null
 
