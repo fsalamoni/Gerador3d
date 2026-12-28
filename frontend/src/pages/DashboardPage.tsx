@@ -44,7 +44,7 @@ export default function DashboardPage() {
             <h2 className="font-semibold text-amber-100">Falta instalar uma parte</h2>
             <p className="mt-1 text-sm text-amber-200/90">
               Rosto e expressões: {rigReady ? 'pronto' : 'falta instalar'}. Criação em 3D: {genReady ? 'pronto' : 'falta instalar'}.
-              Um clique instala o que falta.
+              A tela Configuração mostra o que falta e instala com um clique.
             </p>
           </div>
           <Link

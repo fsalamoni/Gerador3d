@@ -105,15 +105,36 @@ export default function SetupPage() {
         <div>
           <h1 className="text-2xl font-bold text-white">Configuração</h1>
           <p className="text-sm text-slate-400">
-            Tudo roda no seu PC. Instale os recursos abaixo direto por aqui.
+            Tudo roda no seu PC. São duas partes: a que dá expressões ao rosto e a que cria personagens em 3D. O que estiver marcado como pronto não precisa de nada.
           </p>
         </div>
       </header>
 
-      <ConnectionsCard diag={diag} />
-
       {error && (
         <div className="mb-4 rounded-lg bg-red-500/10 px-4 py-2 text-sm text-red-300">{error}</div>
+      )}
+
+      {/* PROGRESSO AO VIVO */}
+      {prov && (prov.active || prov.done) && (
+        <section className="mb-4 rounded-2xl border border-white/10 bg-slate-900/60 p-5">
+          <div className="mb-2 flex items-center gap-2 text-sm">
+            {prov.active
+              ? <><Loader2 className="h-4 w-4 animate-spin text-brand-300" /> Instalando ({prov.target})… {prov.progress}%</>
+              : prov.ok
+                ? <><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Concluído!</>
+                : <><XCircle className="h-4 w-4 text-red-400" /> Falhou{prov.error ? `: ${prov.error}` : ''}</>}
+          </div>
+          {prov.active && (
+            <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+              <div className="h-full bg-brand-500 transition-all" style={{ width: `${prov.progress}%` }} />
+            </div>
+          )}
+          {prov.log?.length > 0 && (
+            <pre ref={logRef} className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg bg-black/40 p-3 text-[11px] leading-relaxed text-slate-400">
+              {prov.log.join('\n')}
+            </pre>
+          )}
+        </section>
       )}
 
       {/* RIGGING */}
@@ -122,9 +143,9 @@ export default function SetupPage() {
           <div className="flex items-start gap-3">
             <Bone className="mt-0.5 h-5 w-5 text-brand-300" />
             <div>
-              <h2 className="font-semibold text-white">Rigging facial (Blender)</h2>
+              <h2 className="font-semibold text-white">Rosto e expressões</h2>
               <p className="mt-1 text-sm text-slate-400">
-                Cria as 52 expressões ARKit no seu modelo e exporta o avatar `.vrm`.
+                Monta boca, olhos e as expressões do personagem para ele seguir o seu rosto na câmera. Já vem com o app.
               </p>
               <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-300">
                 <span className="flex items-center gap-1.5"><Dot ok={!!rig?.blender} /> Blender</span>
@@ -140,7 +161,7 @@ export default function SetupPage() {
             onClick={() => install('blender')}
             className="mt-4 inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-500 disabled:opacity-50"
           >
-            <Download className="h-4 w-4" /> Instalar Blender + recursos
+            <Download className="h-4 w-4" /> Instalar
           </button>
         )}
       </section>
@@ -151,12 +172,10 @@ export default function SetupPage() {
           <div className="flex items-start gap-3">
             <Sparkles className="mt-0.5 h-5 w-5 text-brand-300" />
             <div>
-              <h2 className="font-semibold text-white">Geração 3D por IA (texto/imagem → 3D)</h2>
+              <h2 className="font-semibold text-white">Criação em 3D</h2>
               <p className="mt-1 text-sm text-slate-400">
-                Roda modelos open-source na sua GPU (placa NVIDIA). Instale na ordem:
-                <b className="text-slate-200"> 1) Geração 3D</b> (PyTorch + TripoSR, obrigatório) e,
-                se quiser muito mais qualidade,
-                <b className="text-slate-200"> 2) Hunyuan3D-2mini</b> (opcional).
+                Cria o personagem 3D a partir de uma imagem ou de um texto, na placa de vídeo NVIDIA deste PC.
+                Instale primeiro a parte básica e, se a placa tiver 12 GB ou mais, a de alta qualidade.
               </p>
               <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-300">
                 <span className="flex items-center gap-1.5"><Dot ok={!!gen?.torch} /> PyTorch</span>
@@ -227,7 +246,7 @@ export default function SetupPage() {
           }`}
         >
           <Download className="h-4 w-4" />
-          {gen?.ready ? 'Reinstalar / reparar (só se der erro)' : '1) Instalar geração 3D (PyTorch + TripoSR)'}
+          {gen?.ready ? 'Reinstalar / reparar (só se der erro)' : 'Instalar a criação em 3D'}
         </button>
         <p className="mt-2 text-xs text-slate-500">
           {gen?.ready
@@ -241,7 +260,7 @@ export default function SetupPage() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="flex items-center gap-2 text-sm font-semibold text-fuchsia-100">
-                  <Sparkles className="h-4 w-4" /> Upgrade: Hunyuan3D-2mini
+                  <Sparkles className="h-4 w-4" /> Alta qualidade (Hunyuan3D-2mini)
                   {vram >= 12 && <span className="rounded bg-brand-500/20 px-1.5 py-0.5 text-[10px] text-brand-200">recomendado p/ sua GPU</span>}
                 </p>
                 <p className="mt-1 text-xs text-slate-400">
@@ -257,36 +276,11 @@ export default function SetupPage() {
               className="mt-3 inline-flex items-center gap-2 rounded-lg border border-fuchsia-500/40 bg-fuchsia-600/15 px-4 py-2 text-sm font-semibold text-fuchsia-100 transition hover:bg-fuchsia-600/25 disabled:opacity-50"
             >
               <Download className="h-4 w-4" />
-              {gen?.hunyuan ? '✓ Instalado — reinstalar só se der erro' : '2) Instalar Hunyuan3D-2mini (opcional)'}
+              {gen?.hunyuan ? '✓ Instalado — reinstalar só se der erro' : 'Instalar a alta qualidade (opcional)'}
             </button>
           </div>
         )}
       </section>
-
-      <AiKeysCard />
-
-      {/* PROGRESSO AO VIVO */}
-      {prov && (prov.active || prov.done) && (
-        <section className="mb-4 rounded-2xl border border-white/10 bg-slate-900/60 p-5">
-          <div className="mb-2 flex items-center gap-2 text-sm">
-            {prov.active
-              ? <><Loader2 className="h-4 w-4 animate-spin text-brand-300" /> Instalando ({prov.target})… {prov.progress}%</>
-              : prov.ok
-                ? <><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Concluído!</>
-                : <><XCircle className="h-4 w-4 text-red-400" /> Falhou{prov.error ? `: ${prov.error}` : ''}</>}
-          </div>
-          {prov.active && (
-            <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-              <div className="h-full bg-brand-500 transition-all" style={{ width: `${prov.progress}%` }} />
-            </div>
-          )}
-          {prov.log?.length > 0 && (
-            <pre ref={logRef} className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg bg-black/40 p-3 text-[11px] leading-relaxed text-slate-400">
-              {prov.log.join('\n')}
-            </pre>
-          )}
-        </section>
-      )}
 
       {/* PASSO A PASSO */}
       <section className="rounded-2xl border border-white/10 bg-white/[0.03]">
@@ -299,17 +293,25 @@ export default function SetupPage() {
         </button>
         {helpOpen && (
           <div className="space-y-3 border-t border-white/10 px-5 py-4 text-sm text-slate-300">
-            <p><b className="text-white">Rigging</b> já vem pronto no instalador (Blender embutido). Se aparecer faltando, clique em <i>Instalar Blender + recursos</i> acima.</p>
+            <p><b className="text-white">Rigging</b> já vem pronto no instalador (Blender embutido). Se aparecer faltando, clique em <i>Instalar</i> em Rosto e expressões.</p>
             <p><b className="text-white">Geração 3D</b> precisa de uma <b>GPU NVIDIA</b>. Para o melhor resultado, instale antes:</p>
             <ul className="list-disc space-y-1 pl-5 text-slate-400">
               <li>Driver NVIDIA atualizado — <Ext href="https://www.nvidia.com/Download/index.aspx">nvidia.com/Download</Ext></li>
               <li>Microsoft C++ Build Tools (marque “Desktop development with C++”) — <Ext href="https://visualstudio.microsoft.com/visual-cpp-build-tools/">visualstudio.com/visual-cpp-build-tools</Ext></li>
             </ul>
-            <p>Depois, clique em <i>Instalar geração 3D</i> acima — o app baixa e instala o PyTorch e o TripoSR sozinho, mostrando o progresso. Na 1ª geração, os pesos do modelo são baixados (uma vez).</p>
-            <p className="text-slate-400">Pronto isso, vá em <Link to="/app/generate" className="text-brand-300 underline">Gerar</Link> (texto/imagem → 3D) ou em <Link to="/app/library" className="text-brand-300 underline">Biblioteca</Link> (enviar um modelo e <i>Preparar Rig</i>).</p>
+            <p>Depois, clique em <i>Instalar a criação em 3D</i> acima — o app baixa e instala o PyTorch e o TripoSR sozinho, mostrando o progresso. Na 1ª geração, os pesos do modelo são baixados (uma vez).</p>
+            <p className="text-slate-400">Pronto isso, vá em <Link to="/app/generate" className="text-brand-300 underline">Gerar</Link> (texto/imagem → 3D) ou em <Link to="/app/library" className="text-brand-300 underline">Biblioteca</Link> (enviar um arquivo 3D e clicar em <i>Editar rosto</i>).</p>
           </div>
         )}
       </section>
+
+      <details className="mt-4 rounded-2xl border border-white/10 bg-white/[0.03] px-5 py-4">
+        <summary className="cursor-pointer text-sm font-medium text-white">Avançado: estado de cada parte e chaves de IA</summary>
+        <div className="mt-4">
+          <ConnectionsCard diag={diag} />
+          <AiKeysCard />
+        </div>
+      </details>
     </div>
   )
 }

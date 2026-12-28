@@ -74,7 +74,7 @@ export default function MesaPage() {
       </section>
 
       <section className="mt-5 rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-        <h2 className="flex items-center gap-2 text-lg font-semibold text-white"><Video className="h-5 w-5 text-brand-300" /> 2. Cole a tela no OBS</h2>
+        <h2 className="flex items-center gap-2 text-lg font-semibold text-white"><Video className="h-5 w-5 text-brand-300" /> 2. Coloque a mesa no OBS</h2>
         <p className="mb-3 mt-1 text-sm text-slate-400">
           No OBS: Fontes, botão +, "Navegador". Cole este endereço em URL, com largura 1920 e altura 1080. O fundo é transparente.
         </p>
