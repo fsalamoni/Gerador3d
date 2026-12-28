@@ -200,11 +200,14 @@ export function buildMuzzleRig(
     const k = side(x, s) * along(z, 0.1, 0.85) * (1 - smooth(Math.abs(y - seamAt(x, z)) / 0.22))
     return k > 1e-4 ? [0, (upper ? 1 : -1) * amount * k, 0] : null
   }
-  /** O canto da boca de um lado: puxa para trás e para cima (sorriso) ou para baixo. */
-  const corner = (s: number, back: number, lift: number): Delta => (x, y, z) => {
-    const d = Math.hypot(x - 0.5 * s, y, z)
-    const k = Math.exp(-(d * d) / (2 * 0.22 * 0.22))
-    return k > 0.02 ? [0, lift * k, -back * k] : null
+  /**
+   * A linha da boca de um lado, mais quanto mais longe do meio, com os dois beiços juntos (não abre fresta). O canto fica
+   * lá atrás do focinho: mexer só nele, para trás, de frente não se via (sorriso do draconato).
+   */
+  const line = (s: number, out: number, lift: number, back: number): Delta => (x, y, z) => {
+    const d = y - seamAt(x, z)
+    const k = smooth((x * s) / 0.38) * (z > 0 ? 1 : Math.exp(-((z / 0.3) ** 2))) * Math.exp(-((d / 0.24) ** 2))
+    return k > 0.02 ? [out * s * k, lift * k, -back * k] : null
   }
   const sum = (...parts: Delta[]): Delta => (x, y, z, lower) => {
     let out: V3 | null = null
@@ -236,9 +239,9 @@ export function buildMuzzleRig(
         // Boca que já vem aberta no modelo tem os dentes dela lá embaixo: só com o beiço, o sorriso não os mostrava (lobo).
         [`mouthUpperUp${name}`, gap ? sum(lip(s, true, 0.025 * soft), open(GAPE * 0.4 * soft)) : lip(s, true, 0.025 * soft)],
         [`mouthLowerDown${name}`, lip(s, false, 0.025 * soft)],
-        [`mouthSmile${name}`, sum(corner(s, 0.04 * soft, 0.03 * soft), lip(s, true, 0.008 * soft))],
-        [`mouthFrown${name}`, corner(s, 0, -0.03 * soft)],
-        [`mouthStretch${name}`, corner(s, 0.035 * soft, 0)],
+        [`mouthSmile${name}`, sum(line(s, 0.06 * soft, 0.15 * soft, 0.04 * soft), lip(s, true, 0.008 * soft))],
+        [`mouthFrown${name}`, line(s, 0, -0.1 * soft, 0)],
+        [`mouthStretch${name}`, line(s, 0.06 * soft, 0, 0.035 * soft)],
       ]
     }),
   ]

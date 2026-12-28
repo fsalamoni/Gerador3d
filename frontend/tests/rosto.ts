@@ -866,6 +866,15 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
     if (q.getZ(v) > 0.7 && q.getY(v) < -0.45 && Math.abs(q.getX(v)) < 0.3) chest = Math.max(chest, go)
   }
   ok('focinho sobre o peito: o queixo desce e o peito fica', chin > 0.3 && chest < 0.25 * chin, { chin, chest })
+  // Sorriso visto de frente: só o canto, lá atrás, andava, e no draconato não se notava.
+  const lift = (name: string, at: (x: number, y: number) => boolean) => {
+    const m = geometry.morphAttributes.position.find((a) => a.name === name)!
+    return Array.from({ length: q.count }, (_, v) => v).filter((v) => q.getZ(v) > 1.1 && at(q.getX(v), q.getY(v))).map((v) => m.getY(v))
+  }
+  const [above, below] = [lift('mouthSmileRight', (x, y) => x > 0.4 && y > 0 && y < 0.1), lift('mouthSmileRight', (x, y) => x > 0.4 && y < 0 && y > -0.1)]
+  const middle = lift('mouthSmileRight', (x, y) => Math.abs(x) < 0.05 && Math.abs(y) < 0.1)
+  ok('focinho: o sorriso ergue o lado da boca na frente, e o meio fica', Math.max(...above) > 0.1 && Math.max(...middle) < 0.03, [Math.max(...above), Math.max(...middle)])
+  ok('focinho: o sorriso leva os dois beiços juntos, sem abrir fresta', below.length > 0 && Math.max(...above) - Math.max(...below) < 0.03, [Math.max(...above), Math.max(...below)])
 }
 
 // ── Focinho com olhos: sem buraco no fundo da garganta, e a marca na borda do olho ainda acha o globo ──
