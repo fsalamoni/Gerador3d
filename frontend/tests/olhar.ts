@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { parseFaceTemplate } from '../src/lib/face-template'
 import { applyFaceToGlbMorphs } from '../src/lib/avatar-mapping'
-import { blinkAtLevel, blinkWhileSmiling, CHEEK_WITH_SMILE, eyesTogether, FaceStabilizer, FUNNEL_MAX, jawWhileSmiling, READ_GAIN } from '../src/lib/face-smoothing'
+import { blinkAtLevel, blinkWhileSmiling, CHEEK_WITH_SMILE, eyesTogether, FaceStabilizer, FUNNEL_MAX, jawWhileSmiling, READ_GAIN, smileFull } from '../src/lib/face-smoothing'
 import { blinkBesidesGaze } from '../src/lib/avatar-mapping'
 import templateFile from '../src/assets/ict-face.bin'
 
@@ -97,8 +97,12 @@ ok('cabeça reta ou baixa: a leitura não muda', [-20, 0, 3].every((up) => blink
   ok('fala: o "o" lido a 0,18 sai a 0,36', near(out.mouthFunnel, 0.36), out.mouthFunnel)
   ok('lábio de cima erguido lido a 0,61 sai acima de 0,9', out.mouthUpperUpLeft > 0.9, out.mouthUpperUpLeft)
   ok('boca esticada lida a 0,49 sai perto de 0,9', near(out.mouthStretchLeft, 0.882), out.mouthStretchLeft)
-  ok('sorriso, bico e queixo, que já chegam inteiros, não mudam', near(out.mouthSmileLeft, 0.91) && near(out.mouthPucker, 0.95) && near(out.jawOpen, 0.81))
-  ok('risada: a bochecha sobe com o sorriso', near(out.cheekSquintLeft, CHEEK_WITH_SMILE * 0.91) && !('cheekSquintRight' in out), out.cheekSquintLeft)
+  ok('bico e queixo, que já chegam inteiros, não mudam; o sorriso inteiro quase não', near(out.mouthSmileLeft, smileFull(0.91)) && out.mouthSmileLeft < 0.96 && near(out.mouthPucker, 0.95) && near(out.jawOpen, 0.81))
+  ok('risada: a bochecha sobe com o sorriso', near(out.cheekSquintLeft, CHEEK_WITH_SMILE * smileFull(0.91)) && !('cheekSquintRight' in out), out.cheekSquintLeft)
+  // Sorriso de boca fechada: meio sorriso (50%) lê 0,39 em média, em 4 rostos.
+  const half = new FaceStabilizer()
+  for (let t = 0; t < 60; t++) out = half.process({ blendshapes: { mouthSmileLeft: 0.39 }, matrix: null }, t * 33).blendshapes
+  ok('meio sorriso lido a 0,39 sai perto de 0,5', near(out.mouthSmileLeft, 0.509), out.mouthSmileLeft)
   ok('nenhum ganho passa de 2 nem fica abaixo de 1', Object.values(READ_GAIN).every((g) => g > 1 && g <= 2))
   const loud = new FaceStabilizer()
   for (let t = 0; t < 60; t++) out = loud.process({ blendshapes: { mouthFunnel: 0.5 }, matrix: null }, t * 33).blendshapes

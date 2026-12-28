@@ -941,6 +941,13 @@ queixo 0,81, mas o "o" da fala (`mouthFunnel`) 0,18, canto para baixo 0,18, boca
 bochecha (`cheekSquint`) 0. `READ_GAIN` (face-smoothing.ts) multiplica essas formas por 1,5 a 2, e a bochecha passa a subir com
 o sorriso (`CHEEK_WITH_SMILE` 0,6). O ganho para em 2 porque a medida é de um rosto só, em render: falta medir em pessoa.
 O "o" da fala para em 0,45 (`FUNNEL_MAX`, 0.7.35): a 0,7, em 4 personagens, virava bico e mostrava dente.
+
+**Meio sorriso lido pela metade (0.7.82).** O sorriso inteiro chega (0,80 a 0,91), mas o de boca fechada não: em renders de
+4 personagens humanos com `mouthSmile` a 25, 50, 75 e 100%, o MediaPipe leu 0,08, 0,39, 0,65 e 0,80 (média). Suavização,
+calibração e morph não perdem nada. `smileFull` (face-smoothing.ts) aplica `v * (1,5 - 0,5 v)` só em `mouthSmileLeft/Right`:
+0,39 vira 0,51 e 0,65 vira 0,76; perto do zero multiplica por 1,5 no máximo, para o tremor não virar sorriso (parado, falando
+"o" e "a", piscando e bravo, o sorriso fica em 0,007 ou menos). A piscada e a mandíbula durante o sorriso seguem usando a
+leitura crua. O sorriso de 25% continua fraco. Falta medir em pessoa, durante a fala e com câmera real.
 Câmera (0.7.35): `startWebcam` pede `frameRate: { ideal: 60 }` e o laço usa `requestVideoFrameCallback` onde existe.
 Fundo enviado (0.7.36): o motor recusava receita acima de 64 mil letras, e a imagem vai dentro dela. Foto grande
 aparecia no Estúdio e não chegava ao `/obs`, nem os ajustes seguintes. Limite do motor em 1,5 milhão; a imagem é
