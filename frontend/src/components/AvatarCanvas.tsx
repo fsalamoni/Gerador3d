@@ -263,9 +263,10 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       const guess = (landmarks: FaceLandmarks) => ({ landmarks, detected: false })
       // Geometry-based estimate: snaps to the real surface + mirrors L/R, so it
       // works on stylized/drawn humanoids too. Falls back to a bbox guess.
-      const estimated = estimateFaceLandmarks(mesh)
+      // Sempre na malha como veio do arquivo: num rosto já montado, a malha cortada daria outros pontos.
+      const estimated = estimateFaceLandmarks(mesh, sourceGeometry(mesh))
       if (estimated) return guess(estimated)
-      const geo = mesh.geometry as THREE.BufferGeometry
+      const geo = sourceGeometry(mesh)
       geo.computeBoundingBox()
       const bb = geo.boundingBox
       if (!bb) return null

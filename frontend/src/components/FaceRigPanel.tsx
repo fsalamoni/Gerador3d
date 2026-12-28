@@ -16,6 +16,7 @@ import { ScanFace, RotateCcw, Sparkles, Check, X, Download, Save, Wand2, Pencil,
 import type { AvatarCanvasHandle } from './AvatarCanvas'
 import type { FaceLandmarks, LandmarkKey } from '../lib/face-frame'
 import { movePoints } from '../lib/face-landmark-detect'
+import LookFields from './LookFields'
 import { DEFAULT_RECIPE, loadRecipe, saveRecipe, undoGroup, type AvatarLook, type AvatarRecipe } from '../lib/avatar-recipe'
 import { CREATURE_PRESETS } from '../lib/creature-presets'
 import { upload3DModel } from '../lib/upload-service'
@@ -485,20 +486,32 @@ export default function FaceRigPanel({
         </button>
       </div>
 
-      <p className="text-xs text-slate-300">
-        Mais rápido: clique em <b className="text-brand-200">"Montar o rosto automaticamente"</b>.
-        Para ajustar, gire o modelo e clique nos pontos da lista.
-      </p>
+      {built ? (
+        <p className="text-xs text-slate-300">
+          Este rosto já está montado. Para corrigir um ponto, clique nele na lista e depois no lugar certo do modelo;
+          no fim, <b className="text-brand-200">"Atualizar expressões"</b>. Os outros pontos ficam onde estão.
+        </p>
+      ) : (
+        <p className="text-xs text-slate-300">
+          Mais rápido: clique em <b className="text-brand-200">"Montar o rosto automaticamente"</b>.
+          Para ajustar, gire o modelo e clique nos pontos da lista.
+        </p>
+      )}
 
       <button
         onClick={autoRigAll}
         disabled={busy !== ''}
-        className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-500 disabled:opacity-50"
+        title={built ? 'Procura o rosto de novo e troca os pontos que você ajustou. O Cancelar e o Desfazer trazem de volta.' : undefined}
+        className={built
+          ? 'mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 bg-slate-800/40 px-3 py-1.5 text-xs text-slate-200 transition hover:bg-slate-800/70 disabled:opacity-50'
+          : 'mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-500 disabled:opacity-50'}
       >
-        <Sparkles className="h-4 w-4" /> {busy === 'rig' ? 'Criando o rosto…' : 'Montar o rosto automaticamente'}
+        <Sparkles className="h-4 w-4" /> {busy === 'rig' ? 'Criando o rosto…' : built ? 'Montar de novo do zero' : 'Montar o rosto automaticamente'}
       </button>
       <p className="mt-1 text-center text-[10px] text-slate-500">
-        Encontra o rosto, abre boca e olhos na malha e cria dentes, língua e expressões.
+        {built
+          ? 'Troca todos os pontos pelos achados sozinho. Use só se o rosto inteiro saiu errado.'
+          : 'Encontra o rosto, abre boca e olhos na malha e cria dentes, língua e expressões.'}
       </p>
 
       <button
@@ -506,7 +519,7 @@ export default function FaceRigPanel({
         disabled={busy !== ''}
         className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-slate-800/40 px-3 py-1.5 text-xs text-slate-200 transition hover:bg-slate-800/70"
       >
-        <Wand2 className="h-3.5 w-3.5" /> Só achar os pontos (ajustar antes de gerar)
+        <Wand2 className="h-3.5 w-3.5" /> {built ? 'Achar todos os pontos de novo (troca os ajustados)' : 'Só achar os pontos (ajustar antes de gerar)'}
       </button>
 
       <CopilotPhotoButton avatar={avatar} onLandmarks={applyCopilotLandmarks} />
@@ -714,67 +727,7 @@ export default function FaceRigPanel({
       {built && recipeRef.current.landmarks && (
         <div className="mt-2 rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-2">
           <p className="text-[11px] font-medium text-slate-300">Dentes, língua e íris</p>
-          <div className="mt-1.5 grid grid-cols-2 gap-2 text-[11px] text-slate-300">
-            <label>
-              Tipo de dente
-              <select
-                value={look.teeth?.kind ?? ''}
-                onChange={(e) => setLook({ ...look, teeth: { ...look.teeth, kind: (e.target.value || undefined) as NonNullable<AvatarLook['teeth']>['kind'] } })}
-                className="mt-0.5 w-full rounded-md border border-white/10 bg-slate-800/60 px-1.5 py-1 text-xs text-slate-100"
-              >
-                <option value="">Do personagem</option>
-                <option value="normal">Normal</option>
-                <option value="vampire">Vampiro</option>
-                <option value="serrated">Serrilhado</option>
-                <option value="orc">Orc</option>
-                <option value="flat">Retos (herbívoro)</option>
-                <option value="none">Sem dentes</option>
-              </select>
-            </label>
-            <label>
-              Tamanho
-              <select
-                value={look.teeth?.size ?? 'medium'}
-                onChange={(e) => setLook({ ...look, teeth: { ...look.teeth, size: e.target.value as NonNullable<AvatarLook['teeth']>['size'] } })}
-                className="mt-0.5 w-full rounded-md border border-white/10 bg-slate-800/60 px-1.5 py-1 text-xs text-slate-100"
-              >
-                <option value="short">Curto</option>
-                <option value="medium">Médio</option>
-                <option value="long">Longo</option>
-              </select>
-            </label>
-            <label className="flex items-center justify-between gap-2">
-              <span>Cor dos dentes</span>
-              <span className="flex items-center gap-1">
-                {look.teeth?.color && (
-                  <button type="button" onClick={() => setLook({ ...look, teeth: { ...look.teeth, color: undefined } })} className="text-slate-500 hover:text-white">
-                    original
-                  </button>
-                )}
-                <input
-                  type="color" value={look.teeth?.color ?? '#f3eee4'}
-                  onChange={(e) => setLook({ ...look, teeth: { ...look.teeth, color: e.target.value } })}
-                  className="h-6 w-10 cursor-pointer rounded border border-white/10 bg-transparent"
-                />
-              </span>
-            </label>
-            <label>
-              Sombra dos dentes
-              <input
-                type="range" min={0} max={1} step={0.05} value={look.teeth?.shade ?? 0.5}
-                onChange={(e) => setLook({ ...look, teeth: { ...look.teeth, shade: Number(e.target.value) } })}
-                className="w-full accent-brand-500"
-              />
-            </label>
-            <label className="flex items-center gap-1.5">
-              <input type="checkbox" checked={look.tongue !== false} onChange={(e) => setLook({ ...look, tongue: e.target.checked ? undefined : false })} />
-              Língua
-            </label>
-            <label className="flex items-center gap-1.5">
-              <input type="checkbox" checked={look.iris !== false} onChange={(e) => setLook({ ...look, iris: e.target.checked ? undefined : false })} />
-              Íris e pupila
-            </label>
-          </div>
+          <LookFields look={look} onChange={setLook} />
           <button
             type="button" disabled={busy !== ''}
             onClick={() => { setError(null); applyAndSave({ look }).catch((e) => setError(e instanceof Error ? e.message : 'Falha ao remontar.')) }}
