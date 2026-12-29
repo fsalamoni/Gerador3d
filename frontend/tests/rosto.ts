@@ -414,7 +414,8 @@ if (gap) {
 import templateFile from '../src/assets/ict-face.bin'
 const bin = readFileSync(new URL(templateFile, `file:///${__dirname.replace(/\\/g, '/')}/`))
 const tpl = parseFaceTemplate(bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLength) as ArrayBuffer)
-const ref = (i: number): V3 => [0, 1, 2].map((k) => tpl.positions[tpl.landmarks[i] * 3 + k]) as V3
+const ref3 = (i: number): V3 => [0, 1, 2].map((k) => tpl.positions[i * 3 + k]) as V3
+const ref = (i: number): V3 => ref3(tpl.landmarks[i])
 const mid = (...q: V3[]): V3 => [0, 1, 2].map((k) => q.reduce((s, v) => s + v[k], 0) / q.length) as V3
 const dist2 = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1])
 const heart = mid(ref(27), ref(8))
@@ -504,6 +505,44 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
   const [human, small] = [build(1), build(cat.mouth?.incisors)]
   ok('felino: o olho pintado do modelo continua', small.names.some((n) => n.endsWith('_painted')), small.names)
   ok('felino: dentes da frente miúdos', small.high > 0 && small.high < 0.95 * human.high, [human.high, small.high, small.names])
+}
+
+// Felino sem olho pintado que sirva: íris que enche o olho, com fenda alta. E presa em cone, não em bloco.
+{
+  const { mesh } = rig(() => SKIN, true)
+  const cat = presetById('feline')!
+  buildFaceRig(mesh, marks(true), tpl, { gain: 1, mouth: true, eyes: true, mouthOptions: cat.mouth, eyeOptions: cat.eye })
+  const part = (end: string) => { let g: THREE.BufferGeometry | undefined; mesh.traverse((o) => { if (o.name.endsWith(end)) g = (o as THREE.Mesh).geometry }); return g?.getAttribute('position') }
+  const size = (end: string, k: 0 | 1) => { const q = part(end); const l = q ? Array.from({ length: q.count }, (_, v) => q.getComponent(v, k)) : [0]; return Math.max(...l) - Math.min(...l) }
+  const wide = size('Left_iris', 0) / (Math.max(...tpl.landmarks.slice(36, 42).map((i) => tpl.positions[i * 3])) - Math.min(...tpl.landmarks.slice(36, 42).map((i) => tpl.positions[i * 3])))
+  ok('felino: a íris de fábrica enche o olho', wide > 0.75, wide)
+  ok('felino: a pupila é uma fenda alta', size('Left_pupil', 1) > 2 * size('Left_pupil', 0), [size('Left_pupil', 0), size('Left_pupil', 1)])
+  const at = part('_teeth')!
+  const mx = (marks(true).mouthLeft[0] + marks(true).mouthRight[0]) / 2
+  // A presa de cima é o dente que mais desce, fora do meio da boca e acima dos de baixo.
+  const canine = tpl.canines.map((c) => c.map((i) => ref3(i))).filter((c) => c[0][1] > ref(62)[1] - 1.5)[0]
+  const x = canine.reduce((sum, q) => sum + q[0], 0) / canine.length
+  const near1 = Array.from({ length: at.count }, (_, v): V3 => [at.getX(v), at.getY(v), at.getZ(v)]).filter((q) => Math.abs(q[0] - x) < 0.35 && Math.sign(q[0] - mx) === Math.sign(x - mx) && q[1] < ref(62)[1])
+  const low = Math.min(...near1.map((q) => q[1]))
+  const across = (a: number, b: number) => { const l = near1.filter((q) => q[1] >= low + a && q[1] <= low + b).map((q) => q[0]); return Math.max(...l) - Math.min(...l) }
+  ok('felino: a presa acaba em ponta', across(0, 0.3) < 0.15 && across(0, 1.2) > 0.4, [across(0, 0.3), across(0, 1.2)])
+}
+
+// Focinho curto: a pele de baixo do queixo, parada, aparecia na boca aberta à frente do forro (tabaxi preto).
+{
+  // Aqui quem faz o papel dela é a folha de trás, funda o bastante para não sair com o recorte da boca. A cara
+  // da esfera é inclinada: lá no fundo, a altura da boca fica uns 2 abaixo do lábio.
+  const { mesh } = rig(() => SKIN, true, 0, undefined, undefined, 7)
+  buildFaceRig(mesh, marks(true), tpl, { gain: 1, mouth: true, eyes: true, mouthOptions: presetById('feline')!.mouth })
+  const [at, tone] = [mesh.geometry.getAttribute('position'), mesh.geometry.getAttribute('color')]
+  const jaw = mesh.geometry.morphAttributes.position[mesh.morphTargetDictionary!.jawOpen]
+  const [l, r, low] = [marks(true).mouthLeft, marks(true).mouthRight, marks(true).lowerLip]
+  const used = [...new Set(mesh.geometry.index!.array)].filter((v) => Math.abs(at.getX(v) - (l[0] + r[0]) / 2) < 0.2 * (r[0] - l[0]) && at.getZ(v) > 0)
+  const throat = used.filter((v) => tone.getX(v) < 0.01 && at.getY(v) < low[1] - 1.4 && at.getY(v) > low[1] - 2.2).map((v) => at.getY(v) + jaw.getY(v))
+  const lipY = Math.min(...used.filter((v) => tone.getX(v) > 0.01 && Math.abs(at.getY(v) - low[1]) < 0.3).map((v) => at.getY(v) + jaw.getY(v)))
+  ok('felino: aberta a boca, a pele de baixo do queixo desce até o lábio de baixo', throat.length > 5 && Math.max(...throat) < lipY + 0.3, [throat.length, Math.max(...throat), lipY])
+  const nape = Math.max(...[...new Set(mesh.geometry.index!.array)].filter((v) => at.getZ(v) < -0.5 * RZ).map((v) => Math.abs(jaw.getY(v))))
+  ok('felino: a nuca não desce com a mandíbula', nape < 0.01, nape)
 }
 
 // Remarcar um ponto no rosto já montado: pelo buraco do olho o raio só batia na nuca, e o rosto seguinte saía furado.

@@ -2,6 +2,19 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.93 — 2026-12-29 (tabaxis: olho, presas e boca de gato)
+
+- Felino sem olho pintado que sirva: a íris enche o olho (`irisFrac` 0,74) com pupila em fenda alta. Olho pintado
+  bom continua como está.
+- Presa de criatura em cone de raiz grossa e ponta aguda, no lugar de bloco. Incisivos de gato menores e soltos;
+  gengiva e língua mais claras.
+- Focinho curto (`throat: 'sink'`): a pele de baixo do queixo desce com a mandíbula e não aparece mais pela boca
+  aberta, à frente do forro (placa parda no tabaxi preto). A nuca não se mexe.
+- Conferido: `tests/rosto.ts` 305, `tests/ombros.ts` 24, painel do rig 14, mesa 22, reajuste 10, transmitir 17,
+  painel 11, `tsc` e builds. Na bancada: 38 personagens de boca aberta e rosnando, só o tabaxi preto muda.
+- Limites: pupila não reage à luz; sem terceira pálpebra; bigodes e orelhas sem movimento próprio. Testado só nos
+  dois tabaxis da biblioteca. Sem teste com câmera de verdade nem dentro do OBS.
+
 ## 0.7.92 — 2026-12-29 (répteis, camadas e personagem escondido enquanto monta)
 
 - Répteis (draconato, dragão, kobold, lagarto): o sorriso sobe pelos cantos, sem virar "V"; o rosnado ergue a ponta

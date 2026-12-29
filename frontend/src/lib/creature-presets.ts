@@ -25,8 +25,8 @@ export const CREATURE_PRESETS: CreaturePreset[] = [
   {
     id: 'feline',
     label: 'Felino (gato)',
-    eye: { pupilShape: 'slit-vertical', pupilNarrow: 0.22, irisColor: 0x9ac24a, keepPainted: true },
-    mouth: { fangs: true, incisors: 0.5 },
+    eye: { pupilShape: 'slit-vertical', pupilNarrow: 0.3, irisColor: 0x9ac24a, keepPainted: true, irisFrac: 0.74, pupilFrac: 0.3 },
+    mouth: { fangs: true, incisors: 0.3, gumColor: 0xb87772, tongueColor: 0xc9807e, throat: 'sink' },
   },
   {
     id: 'reptile',

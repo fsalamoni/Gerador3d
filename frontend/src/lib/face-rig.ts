@@ -44,6 +44,8 @@ export interface MouthOptions {
   teethColor?: number
   tongueColor?: number
   gumColor?: number
+  /** 'sink' = a pele de baixo do queixo desce com a mandíbula, para não aparecer pela boca aberta. */
+  throat?: 'sink'
 }
 
 export interface EyeOptions {
@@ -52,7 +54,7 @@ export interface EyeOptions {
   /** Tamanho do olho em relação ao humano (1). */
   size?: number
   irisColor?: number
-  /** Raio da íris / raio do globo. */
+  /** Raio da íris / raio do globo. Com `keepPainted`, só no olho sem pintura que sirva. */
   irisFrac?: number
   pupilFrac?: number
   pupilShape?: 'round' | 'slit-vertical' | 'slit-horizontal'
@@ -953,6 +955,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     edit.addTriangle(b, fa, fb, edit.group[t / 3])
   }
 
+  if (opts.mouth && !gap && opts.mouthOptions?.throat === 'sink') sinkThroat()
   const n = edit.count
   const weld = new Int32Array(n)
   const seen = new Map<string, number>()
@@ -2567,6 +2570,32 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     }
   }
 
+  /**
+   * Focinho curto: a pele de baixo do queixo fica quase na altura da boca e desce pouco com a mandíbula. Com a boca aberta ela
+   * aparecia por dentro, à frente do forro, como uma placa parda (tabaxi preto). Ela desce até o lábio de baixo aberto.
+   */
+  function sinkThroat(): void {
+    const [mx, half] = [(xL + xR) / 2, Math.abs(xR - xL) / 2]
+    const jaw = moves.get('jawOpen')!
+    const fall = Math.min(0, ...[...lip].filter(([v, side]) => side < 0 && Math.abs(P[v * 3] - mx) < 0.2 * half && Math.abs(P[v * 3 + 1] - along(seam, P[v * 3])[1]) < 0.3).map(([v]) => jaw[v * 3 + 1]))
+    const [back, ahead] = [new Set<number>(), new Set<number>()]
+    for (let t = 0; t < skinTri.length; t += 3) {
+      const [a, b, c] = [skinTri[t] * 3, skinTri[t + 1] * 3, skinTri[t + 2] * 3]
+      const nz = ((P[b] - P[a]) * (P[c + 1] - P[a + 1]) - (P[c] - P[a]) * (P[b + 1] - P[a + 1])) * (mirrored ? -1 : 1)
+      for (const v of [a, b, c]) (nz < 0 ? back : ahead).add(v / 3)
+    }
+    for (const v of back) {
+      if (v >= n0 || ahead.has(v) || rimOf.has(v)) continue
+      const [x, y, z] = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]
+      const [, sy, sz] = along(seam, x)
+      if (z > sz - 1.5 || !(depth.at(x, y) > z + 0.4)) continue
+      const off = y - sy
+      const k = (1 - smooth((Math.abs(x - mx) - half) / (0.4 * half))) * (1 - smooth((off - 1) / 1)) * (1 - smooth((-off - 1.5) / 1)) * (1 - smooth((sz - z - 9) / 2)) // mais fundo que isso já é a nuca
+      const goal = sy + fall - 0.3 - y
+      if (goal < jaw[v * 3 + 1]) jaw[v * 3 + 1] += k * (goal - jaw[v * 3 + 1])
+    }
+  }
+
   function buildMouth(o: MouthOptions): THREE.Group {
     const group = new THREE.Group()
     group.name = MOUTH_INTERIOR_NAME
@@ -2617,6 +2646,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         const p = spots.get(i)!
         const t = 1 - (tip - up * p[1]) / M[1] // 1 = ponta
         p[1] += up * t * M[1] * (tall - 1 + (wish.kind === 'serrated' ? 0.25 : 0))
+        // Incisivo de gato é um dentinho solto, de ponta arredondada, e não um bloco encostado no vizinho.
+        if (tall < 1) p[0] += (cx - p[0]) * t * t * 0.5
         if (wish.kind !== 'serrated') continue
         p[0] += (cx - p[0]) * t * 0.92
         p[2] += (cz - p[2]) * t * 0.92
@@ -2638,8 +2669,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
           const p = spots.get(i)!
           const t = clamp01(down ? (hi - p[1]) / (hi - lo) : (p[1] - lo) / (hi - lo)) // 1 = ponta
           p[1] += (down ? -1 : 1) * t * t * (wish.kind && !down ? 0.4 : 1) * long
-          p[0] += (cx - p[0]) * t * 0.75
-          p[2] += (cz - p[2]) * t * 0.75
+          // Na criatura, cone de raiz grossa e ponta aguda, curvado para trás: só afinada em 0,75, a presa acabava quadrada.
+          const thin = wish.kind ? 1 - 0.75 * t : 1.7 * (1 - t) + 0.12
+          p[0] = cx + (p[0] - cx) * thin
+          p[2] = cz + (p[2] - cz) * thin - (wish.kind ? 0 : 0.12 * t * t)
         }
       }
     }
@@ -3112,7 +3145,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       // Olho de desenho: a íris ocupa quase o olho todo; vale o tamanho da que está pintada.
       const seen = eye.drawn ?? (keepsPaint ? eye.own : undefined)
       const drawn = eye.drawn?.iris ? Math.min(0.62, Math.max(0.34, eye.drawn.iris.radius / R)) : 0.34
-      const irisAt = Math.asin(o.irisFrac ?? drawn)
+      const irisAt = Math.asin((seen && own.keepPainted ? undefined : o.irisFrac) ?? drawn)
       const narrow = o.pupilNarrow ?? 0.28
       const [w0, w1] = o.pupilShape === 'slit-vertical' ? [narrow, 1.7] : o.pupilShape === 'slit-horizontal' ? [1.7, narrow] : [1, 1]
       const size = Math.min(o.pupilFrac ?? (0.13 * drawn) / 0.34, Math.sin(irisAt) * 0.55)
