@@ -1,5 +1,6 @@
 // Confere o rig do rosto em casos que já falharam: olho de desenho maior que o humano e boca que já vem aberta.
 // Rodar em frontend/:  npx esbuild tests/rosto.ts --bundle --platform=node --define:import.meta.env={} --loader:.bin=file --outfile=node_modules/.cache/rosto.cjs && node node_modules/.cache/rosto.cjs
+import { grainOf, twinSkin } from '../src/lib/twin-skin'
 import { FUR_NAME, furLength, growFur, shorn, thinFur } from '../src/lib/fur'
 import { finishHide } from '../src/lib/hide'
 import { readFileSync } from 'node:fs'
@@ -1535,7 +1536,8 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
     return g.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => [(which(new THREE.Vector3().fromBufferAttribute(q, i)) + 0.5) / inks.length, 0.5]).flat(), 2))
   }
   /** Cor média (vermelho, verde, azul) da pálpebra fechada de cada olho. `skin`: tinta da pele naquele ponto, a tantos raios do olho. `part`: só esse pedaço, de 0 a 1 de um canto ao outro. */
-  const lidTone = (skin: (far: number, p: THREE.Vector3) => number, scaly = false, part = [0, 1]) => {
+  let shell: THREE.Mesh | null = null
+  const lidTone = (skin: (far: number, p: THREE.Vector3) => number, scaly = false, part = [0, 1], facing?: V3) => {
     const ball = (s: number) => ink(new THREE.SphereGeometry(r, 160, 120).translate(c[0] * s, c[1], c[2]), (p) => {
       const d = p.sub(new THREE.Vector3(c[0] * s, c[1], c[2])).normalize()
       return Math.abs(d.x * 0.7 * s - d.z * 0.5) < 0.12 ? 2 : 1
@@ -1543,7 +1545,10 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
     const head = ink(new THREE.SphereGeometry(1, 480, 360).scale(0.6, 0.5, 1.5), (p) => skin(Math.hypot(Math.abs(p.x) - c[0], p.y - c[1], p.z - c[2]) / r, p))
     const eyeOf = (s: number) => new THREE.Vector3(c[0] * s, c[1], c[2]).addScaledVector(look(s), r).toArray() as V3
     const m = { eyeLeft: eyeOf(-1), eyeRight: eyeOf(1), mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
-    const { lids } = buildMuzzleRig(mergeGeometries([head, ball(-1), ball(1)])!, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true, ...(scaly && { eyeOptions: { lowerLid: 0.6 } }) }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ map: new THREE.Texture({ width: 6, height: 1 } as unknown as HTMLImageElement) }), 'm', 'l')
+    const whole = mergeGeometries([head, ball(-1), ball(1)])!
+    if (facing) for (let i = 0; i < whole.attributes.normal.count; i++) whole.attributes.normal.setXYZ(i, ...facing)
+    const { lids } = buildMuzzleRig(whole, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true, ...(scaly && { eyeOptions: { lowerLid: 0.6 } }) }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ map: new THREE.Texture({ width: 6, height: 1 } as unknown as HTMLImageElement) }), 'm', 'l')
+    shell = lids
     const px = (lids!.material as THREE.MeshStandardMaterial).map!.image as { data: Uint8Array; width: number; height: number }
     const at = lids!.geometry.getAttribute('uv')
     return [0, 1].map((e) => [0, 1, 2].map((k) => {
@@ -1558,12 +1563,49 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
   const split = (_: number, p: THREE.Vector3) => (Math.abs(p.x) > c[0] ? 4 : 0)
   const [one, other, flat] = [lidTone(split, true, [0, 0.42]), lidTone(split, true, [0.58, 1]), lidTone(() => 0, true)]
   const scaleRing = lidTone((far, p) => (far < 1.35 && p.x > 0 ? 3 : 0), true)
+  // Com a luz de uma bola, a claridade quebrava na beira e a pálpebra fechada parecia um ovo encaixado na órbita (dragões).
+  lidTone(() => 0, true, [0, 1], [0, -1, 0])
+  const tilt = shell!.geometry.getAttribute('normal')
+  const down = [...Array(275).keys()].map((i) => -tilt.getY(i)) // a folha de cima: 11 fileiras de 25, da beira para o encontro
   ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = own
   ok('réptil: a pálpebra é clara do lado da pele clara e escura do lado da escura', [0, 1].every((e) => Math.max(one[e][0], other[e][0]) > 1.4 * Math.min(one[e][0], other[e][0])), [one, other])
   ok('réptil: em pele de uma cor só, a pálpebra tem essa cor, sem o aro do globo', flat.every((q) => near(q[0], 150, 12)) && scaleRing[1][1] / scaleRing[1][0] < 0.45, [flat, scaleRing])
+  ok('pálpebra: na beira a luz é a da pele vizinha, e no miolo é a do globo', down.slice(0, 25).every((q) => q > 0.6) && Math.min(...down.slice(137, 175)) < 0, [Math.min(...down.slice(0, 25)), Math.min(...down.slice(137, 175))])
   ok('pálpebra: o aro da cor do globo não vira pele', ring[1][1] / ring[1][0] < 0.45, ring)
   ok('pálpebra: pele escura num olho só não escurece a do outro', dusk[1][0] > 0.9 * 150 && dusk[0][0] < 80, dusk)
   ok('pálpebra: espinho azul de cima não risca a pálpebra', spike.every((q) => q[2] / q[0] < 0.28), spike)
+}
+
+// ── Pintura nítida de um lado e borrada do outro: o grão vem do lado bom (draconato vermelho) ──
+{
+  const head = new THREE.SphereGeometry(1, 96, 64)
+  const side = (u: number, v: number) => -Math.cos(u * 2 * Math.PI) * Math.sin(v * Math.PI) // x da esfera em (u, v)
+  const scales = (u: number, v: number) => (Math.floor(u * 128) + Math.floor(v * 64)) % 2 ? 190 : 70
+  const paint = (blurred: boolean) => (u: number, v: number): V3 => { const q = blurred && side(u, 1 - v) < 0 ? 130 : scales(u, v); return [q, q, q] }
+  const same = (x: number, y: number, z: number): V3 => [x, y, z]
+  const grain = twinSkin(head, same, (p) => p[1] > 0.6, paint(true))
+  const spread = (test: (x: number, y: number) => boolean) => {
+    let [low, high] = [255, 0]
+    for (let y = 100; y < 924; y += 3) for (let x = 0; x < 1024; x += 3) {
+      const [u, v] = [(x + 0.5) / 1024, (y + 0.5) / 1024]
+      if (!grain || !test(side(u, 1 - v), -Math.cos(v * Math.PI))) continue
+      low = Math.min(low, grain.data[y * 1024 + x]); high = Math.max(high, grain.data[y * 1024 + x])
+    }
+    return high - low
+  }
+  const [dull, sharp, kept] = [spread((x, y) => x < -0.3 && Math.abs(y) < 0.4), spread((x) => x > 0.2), spread((x, y) => x < -0.3 && y > 0.75)]
+  ok('escama: o lado borrado ganha o grão do lado nítido', dull > 60, dull)
+  ok('escama: o lado nítido e o que é para pular ficam como estão', !!grain && sharp === 0 && kept === 0, [sharp, kept])
+  const bent = head.clone()
+  for (let i = 0; i < bent.attributes.position.count; i++) if (bent.attributes.position.getX(i) > 0) bent.attributes.position.setX(i, 1.25 * bent.attributes.position.getX(i))
+  ok('escama: com um lado mais largo que o outro não se copia, que sairia riscado', twinSkin(bent, same, () => false, paint(true)) === null)
+  ok('escama: com os dois lados nítidos não se empresta nada', twinSkin(head, same, () => false, paint(false)) === null)
+  const skin = new THREE.Mesh(head, new THREE.MeshStandardMaterial({ map: new THREE.Texture() }))
+  if (grain) grainOf.set(head, grain)
+  finishHide(skin, { ...DEFAULT_RECIPE, presetId: 'reptile', landmarks: {} } as never)
+  const shader = { uniforms: {} as Record<string, unknown>, vertexShader: '', fragmentShader: THREE.ShaderLib.standard.fragmentShader }
+  skin.material.onBeforeCompile(shader as never, null as never)
+  ok('escama: o grão emprestado entra na cor e no relevo', !!shader.uniforms.uGrain && (shader.fragmentShader.match(/texture2D\( ?uGrain/g) ?? []).length === 4, (shader.fragmentShader.match(/uGrain/g) ?? []).length)
 }
 
 // ── Minotauro: sem globo esculpido, a esfera assentava na bochecha e a pálpebra saía três vezes maior que o olho ──

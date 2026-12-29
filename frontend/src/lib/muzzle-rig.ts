@@ -12,6 +12,7 @@
  * cantos para a ponta do focinho. O plano da boca é y = 0.
  */
 import * as THREE from 'three'
+import { grainOf, twinSkin } from './twin-skin'
 import { EditMesh } from './face-mesh-cut'
 import type { FaceLandmarks, V3 } from './face-frame'
 import type { EyeOptions, FaceLook, MouthOptions } from './face-rig'
@@ -1238,7 +1239,7 @@ export function buildMuzzleRig(
           const scale = grain(x, base - band + Math.abs(band - (Math.max(0, el - base) % (2 * band))))
           // Dobra em volta do globo: sem sombra na beira e claridade no meio, a pálpebra parecia um disco colado na órbita.
           const inward = deepIn - SHADE
-          const fold = (1 - 0.6 * Math.exp(-(((inward + 0.02) / 0.13) ** 2))) * (1 + 0.15 * smooth(inward / 0.5))
+          const fold = (1 - 0.3 * Math.exp(-(((inward + 0.02) / 0.13) ** 2))) * (1 + 0.15 * smooth(inward / 0.5))
           for (let c = 0; c < 3; c++) px[((k - x) * eyes.length + e * N + x) * 4 + c] = Math.min(255, fold * own[c] * ((1 - mix) * read(x, el, c) + mix * skinTone[c] * scale))
           continue
         }
@@ -1268,6 +1269,38 @@ export function buildMuzzleRig(
     map.generateMipmaps = true
     map.needsUpdate = true
     return { map, at: (e, az, el) => { const [x, y] = facing(eyes[e].paint!, az, el); return [(e + (x + WIDE) / (2 * WIDE)) / eyes.length, (y + WIDE) / (2 * WIDE)] } }
+  }
+
+  /** Para onde a pele em volta da abertura aponta, junto de um ponto da pálpebra, e quanto ela manda ali: tudo na beira, nada no miolo. */
+  function skinTilt(p: Paint): (d: V3) => { tilt: THREE.Vector3; share: number } | null {
+    const facing = source.getAttribute('normal')
+    if (!facing) return () => null
+    const angles = (d: V3) => {
+      const [x, y, z] = [p.a, p.b, p.n].map((q) => d[0] * q[0] + d[1] * q[1] + d[2] * q[2])
+      return [Math.atan2(x, z), Math.asin(Math.max(-1, Math.min(1, y / (Math.hypot(...d) || 1))))]
+    }
+    /** Quanto o ponto está para dentro da abertura, em ângulo. */
+    const under = (az: number, el: number) => {
+      const [low, high] = p.edge(Math.max(p.az[0], Math.min(p.az[1], az)))
+      return Math.min(el - low, high - el, az - p.az[0], p.az[1] - az)
+    }
+    const skin: number[][] = []
+    for (let i = 0; i < facing.count; i++) {
+      const d = [0, 1, 2].map((k) => P[i * 3 + k] - p.c[k]) as V3
+      if (Math.hypot(...d) > 2 * p.R) continue
+      const [az, el] = angles(d)
+      const deep = under(az, el)
+      // Só o que se vê: a parte do globo escondida dentro da cabeça não é pele.
+      if (deep < -0.05 && deep > -0.5 && Math.hypot(...d) > 0.97 * p.skin(az, el)) skin.push([az, el, facing.getX(i), facing.getY(i), facing.getZ(i)])
+    }
+    return (d) => {
+      const [az, el] = angles(d)
+      const share = 0.8 * (1 - smooth(under(az, el) / 0.45)) // inteira, a luz rasante no relevo soltava pontinhos brancos na beira
+      if (share <= 0) return null
+      const tilt = new THREE.Vector3()
+      for (const q of skin) tilt.addScaledVector(new THREE.Vector3(q[2], q[3], q[4]), Math.exp(-((q[0] - az) ** 2 + (q[1] - el) ** 2) / 0.03))
+      return tilt.length() > 1e-9 ? { tilt: tilt.normalize(), share } : null
+    }
   }
 
   /** Pálpebras: duas cascas sobre o globo; a de cima desce a maior parte, a de baixo sobe o resto. */
@@ -1394,9 +1427,14 @@ export function buildMuzzleRig(
     eyes.forEach((ball, e) => {
       const eye = { ...ball, ...ball.paint }
       const per = 2 * (ROWS + 1) * (COLS + 1)
+      const skin = fit && ball.paint ? skinTilt(ball.paint) : null
       for (let i = e * per; i < (e + 1) * per; i++) {
         const d = [0, 1, 2].map((k) => at[i * 3 + k] + shut.get(eye.name)![i * 3 + k] - eye.c[k])
-        normal.set(new THREE.Vector3(...turn(d[0], d[1], d[2])).normalize().toArray(), i * 3)
+        const out = new THREE.Vector3(...turn(d[0], d[1], d[2])).normalize()
+        // Na beira a luz é a da pele vizinha: com a de uma bola, a claridade quebrava no contorno e a pálpebra parecia um ovo encaixado.
+        const near = skin?.(d as V3)
+        if (near) out.lerp(near.tilt, near.share).normalize()
+        normal.set(out.toArray(), i * 3)
       }
     })
     geo.setAttribute('normal', new THREE.BufferAttribute(normal, 3))
@@ -1457,6 +1495,12 @@ export function buildMuzzleRig(
   const names = [...morphs.map((q) => q.name), ...(lids ? eyes : []).flatMap((eye) => [`eyeBlink${eye.name}`, `eyeSquint${eye.name}`])]
   const geometry = edit.toGeometry(toMesh, morphs, new Float32Array(n * 3), n)
   if (!source.getAttribute('normal')) geometry.computeVertexNormals()
+  // Escama nítida de um lado e borrada do outro: o lado bom empresta o grão. No pelo não: lá quem cobre a pintura são os fios.
+  const texelFine = opts.eyeOptions?.lowerLid !== undefined && source.getAttribute('uv') ? readTexels(material as THREE.MeshStandardMaterial, 1024) : null
+  // Nuca, pescoço e roupa ficam de fora: a câmera quase não os vê, e eram a maior parte da conta.
+  const back = Math.min(...eyes.map((eye) => eye.c[2])) - 0.8 * eyeSpan
+  const lent = texelFine && twinSkin(geometry, toFace, (p) => p[2] < back || p[1] < -0.9 || eyes.some((eye) => Math.hypot(...p.map((q, k) => q - (eye.paint?.c ?? eye.c)[k])) < 1.35 * (eye.paint?.R ?? eye.R)), texelFine)
+  if (lent) grainOf.set(geometry, lent)
 
   // ── Interior da boca ──────────────────────────────────────────────────────
   if (!opts.mouth || twin.size < 8) return { geometry, mouth: shade && throatFilm(geometry, edit.tri, shade, `${groupName}_throat`), lids, names, eyes: eyes.length }

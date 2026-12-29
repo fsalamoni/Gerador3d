@@ -13,6 +13,7 @@ import { HAIR_NAME } from './hair-anatomy'
 import { presetById } from './creature-presets'
 import { growFur } from './fur'
 import { finishHide } from './hide'
+import { grainOf, type Grain } from './twin-skin'
 
 type Attr = { array: THREE.TypedArray; size: number; normalized: boolean; name: string }
 interface Geo {
@@ -23,6 +24,8 @@ interface Geo {
   groups: THREE.BufferGeometry['groups']
   /** Esfera que envolve a malha com os movimentos: calculada no Worker, senão o primeiro desenho para até 47 ms nela. */
   sphere?: number[]
+  /** Grão emprestado do outro lado do rosto (`twinSkin`). */
+  grain?: Grain
 }
 interface Mat { json: unknown; color?: number[] }
 interface Node {
@@ -68,6 +71,7 @@ function openGeo(p: Geo): THREE.BufferGeometry {
   g.morphTargetsRelative = p.relative
   if (p.index) g.setIndex(openAttr(p.index))
   g.groups = p.groups
+  if (p.grain) grainOf.set(g, p.grain)
   if (p.sphere) g.boundingSphere = new THREE.Sphere(new THREE.Vector3().fromArray(p.sphere), p.sphere[3])
   return g
 }
@@ -77,7 +81,7 @@ function openGeo(p: Geo): THREE.BufferGeometry {
 function packBuilt(g: THREE.BufferGeometry): Geo {
   g.computeBoundingSphere()
   const { center, radius } = g.boundingSphere!
-  return { ...packGeo(g), sphere: [...center.toArray(), radius] }
+  return { ...packGeo(g), sphere: [...center.toArray(), radius], grain: grainOf.get(g) }
 }
 
 export async function runRigJob(job: RigJob): Promise<{ reply: RigReply; buffers: ArrayBuffer[] }> {

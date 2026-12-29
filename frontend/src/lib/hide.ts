@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { AvatarRecipe } from './avatar-recipe'
 import { presetById } from './creature-presets'
+import { GRAIN_TOP, grainOf, type Grain } from './twin-skin'
 
 /**
  * Acabamento do focinho e da boca do felino, só no desenho: a malha, os pontos e o arquivo do personagem não mudam. Chamar com o rosto montado.
@@ -16,9 +17,41 @@ export function finishHide(mesh: THREE.Mesh, r: AvatarRecipe): void {
     m.bumpScale = on ? 3 : plain.bumpScale
     // O brilho escolhido por quem usa manda.
     m.roughness = r.material?.roughness ?? (on ? Math.min(plain.roughness, 0.62) : plain.roughness)
+    lend(m, on ? grainOf.get(mesh.geometry) : undefined)
   }
   const cat = !!presetById(r.presetId)?.mouth?.cat
   mesh.traverse((o) => { if (o.name.endsWith('_muzzle') || (cat && /_(tongue|gums|inner)$/.test(o.name))) wet(o as THREE.Mesh) })
+}
+
+const lent = new WeakMap<THREE.Material, { value: THREE.DataTexture | null }>()
+
+/** Onde a pintura saiu borrada, o grão vem do mesmo ponto do outro lado do rosto (`twinSkin`): só o claro e escuro fino, a cor é a daqui. */
+function lend(m: THREE.MeshStandardMaterial, grain?: Grain): void {
+  const had = lent.get(m)
+  if (!had && !grain) return
+  const uGrain = had ?? { value: null }
+  uGrain.value?.dispose()
+  const { side, data } = grain ?? { side: 1, data: new Uint8Array([Math.round(255 / GRAIN_TOP)]) }
+  const map = new THREE.DataTexture(data, side, side, THREE.RedFormat)
+  map.magFilter = THREE.LinearFilter
+  map.minFilter = THREE.LinearMipmapLinearFilter
+  map.generateMipmaps = true
+  map.needsUpdate = true
+  uGrain.value = map
+  if (had) return
+  lent.set(m, uGrain)
+  const own = m.onBeforeCompile
+  m.onBeforeCompile = (shader, renderer) => {
+    own.call(m, shader, renderer)
+    shader.uniforms.uGrain = uGrain
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform sampler2D uGrain;')
+      .replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.rgb *= texture2D(uGrain, vMapUv).r * ${GRAIN_TOP.toFixed(1)};`)
+      .replace('#include <bumpmap_pars_fragment>', THREE.ShaderChunk.bumpmap_pars_fragment
+        .replace(/texture2D\( bumpMap, ([^)]+) \)\.x/g, `(texture2D( bumpMap, $1 ).x * texture2D( uGrain, $1 ).r * ${GRAIN_TOP.toFixed(1)})`))
+  }
+  m.customProgramCacheKey = () => 'grain' + m.onBeforeCompile
+  m.needsUpdate = true
 }
 
 /** Língua e gengiva com grão de carne e saliva; dente liso. O fundo escuro continua fosco: liso, refletia a luz e virava cinza de plástico. */
