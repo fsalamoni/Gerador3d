@@ -1,7 +1,7 @@
 // Confere o recorte dos ombros para cima (só a conta; o detector precisa de navegador).
 // Rodar em frontend/:  npx esbuild tests/ombros.ts --bundle --platform=node --define:import.meta.env={} | node
 import * as THREE from 'three'
-import { bendNeck, bentShader } from '../src/lib/neck-bend'
+import { bendNeck, bentShader, neckWeight } from '../src/lib/neck-bend'
 import { boxAround } from '../src/lib/shoulder-crop'
 
 let failed = 0
@@ -31,5 +31,13 @@ root.quaternion.setFromEuler(new THREE.Euler(0.3, -0.2, 0.25)).multiply(base); s
 ;(scene.onBeforeRender as () => void)()
 const turned = root.localToWorld(shoulder.clone())
 ok('com a cabeça virada, o ombro volta ao lugar', turned.distanceTo(stood) > 0.1 && turned.applyMatrix4(neck.uNeckUndo.value).distanceTo(stood) < 1e-6)
+
+// Gato sem pescoço: a ombreira sobe ao lado do queixo, acima da faixa do pescoço. Olhos a 0,2 um do outro, em y 1,5; boca em 1,4.
+const cat = { x: 0, half: 0.3, front: 0.2, eyes: 0.2, mouthY: 1.4, eyesY: 1.5 }
+const band: [number, number] = [1.24, 1.33]
+ok('ombreira alta ao lado da cabeça fica parada', neckWeight([0.5, 1.36, 0], band, cat) === 0 && neckWeight([0.5, 1.36, 0], band) === 1)
+ok('queixo, lenço sob ele e bigode para o lado seguem a cabeça', neckWeight([0, 1.36, 0.1], band, cat) === 1 && neckWeight([0.25, 1.34, 0], band, cat) === 1 && neckWeight([0.45, 1.38, 0.2], band, cat) === 1)
+ok('orelha e chifre para o lado, na altura dos olhos, seguem a cabeça', neckWeight([0.5, 1.5, -0.1], band, cat) === 1)
+ok('ombro abaixo da faixa fica parado de qualquer jeito', neckWeight([0, 1.2, 0], band, cat) === 0)
 
 process.exit(failed ? 1 : 0)

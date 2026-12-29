@@ -50,7 +50,7 @@ import { bakeSkinnedMeshes } from '../lib/bake-skinned'
 import { addMissingNormals } from '../lib/smooth-normals'
 import { sourceGeometry, uncut } from '../lib/face-rig'
 import { applyRecipeOffthread } from '../lib/rig-offthread'
-import { bendNeck, type NeckBend } from '../lib/neck-bend'
+import { bendNeck, type HeadSpan, type NeckBend } from '../lib/neck-bend'
 import type { Bounds3 } from '../lib/copilot-client'
 import { convertModelLocal } from '../lib/local-api'
 import { exportGlb, exportVrm, exportObj, exportUsdz, EXPORTED_MESH_NAME, type VrmMeta } from '../lib/avatar-export'
@@ -525,7 +525,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       if (!root) return
       const line = shoulderLine(root, mesh, lm)
       // No VRM quem vira é o osso da cabeça: os ombros já ficam parados.
-      if (!vrm) neck = bendNeck(scene, root, baseTurnRef.current, line.neck, neck)
+      if (!vrm) neck = bendNeck(scene, root, baseTurnRef.current, line.neck, neck, line.head)
       const next = headFit(root, Math.min(line.bottom, floor), Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)))
       // Remontar por um ajuste miúdo não tira a câmera de onde a pessoa a pôs.
       if (fit && Math.abs(next.y - fit.y) + Math.abs(next.halfH - fit.halfH) < 0.03 * fit.halfH) return
@@ -912,13 +912,16 @@ function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks 
 }
 
 /** Altura dos ombros, pela distância dos olhos à boca. Num busto curto para antes do fim, para o corte de baixo não aparecer. */
-function shoulderLine(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks): { bottom: number; neck: [number, number] } {
+function shoulderLine(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks): { bottom: number; neck: [number, number]; head: HeadSpan } {
   root.updateWorldMatrix(true, true)
-  const y = (a: FaceLandmarks['eyeLeft'], b: FaceLandmarks['eyeLeft']) => mesh.localToWorld(new THREE.Vector3(...a).add(new THREE.Vector3(...b)).multiplyScalar(0.5)).y
-  const [eyes, mouth] = [y(lm.eyeLeft, lm.eyeRight), y(lm.mouthLeft, lm.mouthRight)]
+  const mid = (a: FaceLandmarks['eyeLeft'], b: FaceLandmarks['eyeLeft']) => mesh.localToWorld(new THREE.Vector3(...a).add(new THREE.Vector3(...b)).multiplyScalar(0.5))
+  const between = mid(lm.eyeLeft, lm.eyeRight)
+  const [eyes, mouth] = [between.y, mid(lm.mouthLeft, lm.mouthRight).y]
   const face = Math.max(0, eyes - mouth)
   const bottom = Math.max(new THREE.Box3().setFromObject(root).min.y + 0.1 * face, mouth - 1.6 * face)
-  return { bottom, neck: [bottom, Math.max(mouth - 0.7 * face, bottom + 0.3 * face)] }
+  const apart = mesh.localToWorld(new THREE.Vector3(...lm.eyeLeft)).distanceTo(mesh.localToWorld(new THREE.Vector3(...lm.eyeRight)))
+  // Meia largura da cabeça: 1,5 distância entre os olhos (gente: 1,2; gato: perto de 1). O lenço cabe, a ombreira não.
+  return { bottom, neck: [bottom, Math.max(mouth - 0.7 * face, bottom + 0.3 * face)], head: { x: between.x, half: 1.5 * apart, front: between.z, eyes: apart, mouthY: mouth, eyesY: eyes } }
 }
 
 /**
