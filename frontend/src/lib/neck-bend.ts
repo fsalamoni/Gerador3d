@@ -20,6 +20,9 @@ export interface NeckBend {
 /** Onde está o rosto, no mundo, com a cabeça parada. */
 export interface HeadSpot { eyes: THREE.Vector3; mouth: THREE.Vector3[] }
 
+/** Nome do material que vai inteiro com a cabeça: a ponta do bigode cai na altura do ombro e dobrava. */
+export const HEAD_ONLY = 'so-cabeca'
+
 const bent = new WeakSet<THREE.Material>()
 
 /** Chamar com a raiz na pose de repouso (`rest`), sem a pose da cabeça. */
@@ -46,9 +49,10 @@ export function bendNeck(scene: THREE.Scene, root: THREE.Object3D, rest: THREE.Q
   root.traverse((o) => {
     const m = (o as THREE.Mesh).material
     for (const material of m ? [m].flat() : []) {
-      if (bent.has(material)) continue
+      if (bent.has(material) || material.name === HEAD_ONLY) continue
       bent.add(material)
-      material.onBeforeCompile = (shader) => { Object.assign(shader.uniforms, { uNeckUndo, uNeckMap, uNeckMin, uNeckSize }); shader.vertexShader = bentShader(shader.vertexShader) }
+      const own = material.onBeforeCompile // o pelo já tem o seu
+      material.onBeforeCompile = (shader, renderer) => { own.call(material, shader, renderer); Object.assign(shader.uniforms, { uNeckUndo, uNeckMap, uNeckMin, uNeckSize }); shader.vertexShader = bentShader(shader.vertexShader) }
       material.needsUpdate = true
     }
   })

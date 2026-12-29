@@ -14,6 +14,7 @@ import { healLips, loadLandmarks, rigKey, type FaceLandmarks } from './face-fram
 import { buildFaceRig, EYE_ANATOMY_NAME, MOUTH_INTERIOR_NAME } from './face-rig'
 import type { FaceTemplate } from './face-template'
 import { buildHair, HAIR_NAME } from './hair-anatomy'
+import { FUR_NAME } from './fur'
 import { presetById } from './creature-presets'
 import { IS_LOCAL } from './runtime'
 import { localGetRecipe, localPutRecipe } from './local-api'
@@ -75,6 +76,8 @@ export interface AvatarLook {
   iris?: boolean
   /** Óculos fundidos na pele: a armação fica firme nas expressões. */
   glasses?: boolean
+  /** Pelo em camadas. Ausente = o da espécie; false desliga, para placa de vídeo fraca. */
+  fur?: boolean
 }
 // A câmera lê baixo a boca bem aberta: de saída o personagem abre um quarto a mais.
 export const DEFAULT_LIVE: AvatarLive = { blink: 1, jaw: 1.25, expr: 1, shine: 1 }
@@ -139,7 +142,7 @@ const ANATOMY = [MOUTH_INTERIOR_NAME, EYE_ANATOMY_NAME, HAIR_NAME]
 export function modelMeshes(root: THREE.Object3D): THREE.Mesh[] {
   const out: THREE.Mesh[] = []
   const visit = (o: THREE.Object3D) => {
-    if (ANATOMY.includes(o.name)) return
+    if (ANATOMY.includes(o.name) || o.name === FUR_NAME) return
     const m = o as THREE.Mesh
     if (m.isMesh && (m.geometry as THREE.BufferGeometry)?.getAttribute('position')) out.push(m)
     o.children.forEach(visit)
@@ -282,6 +285,7 @@ function parseLook(raw: unknown): AvatarLook | undefined {
     tongue: v.tongue === false ? false : undefined,
     iris: v.iris === false ? false : undefined,
     glasses: v.glasses === true ? true : undefined,
+    fur: typeof v.fur === 'boolean' ? v.fur : undefined,
   }
 }
 

@@ -982,3 +982,9 @@ três linhas. Não visto: câmera de verdade e o navegador do OBS (textura 3D é
 Simulado com o filtro atual, desenho a 60: câmera a 15/30/60 quadros entrega 77/88/93% da fala a 3 Hz com 57/41/28 ms
 de atraso. Falta medir com câmera real.
 Sobrancelha e olhar não foram tirados dessa medida (o render não os mostra como um rosto de verdade). `tests/olhar.ts`.
+
+
+**Pelo (0.7.95).** O pelo dos felinos é só desenho (`fur.ts`, 28 camadas instanciadas), montado na página depois do
+Worker, igual no Studio e em `/obs`. Custo medido: 1 ms a mais por quadro em placa dedicada, 7 ms a mais com dois
+felinos em vídeo integrado. Sem aceleração de vídeo ele fica de fora (`softwareGl`). Falta um limite por tempo de
+quadro para três ou mais felinos em vídeo fraco.

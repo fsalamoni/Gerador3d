@@ -18,6 +18,7 @@ import * as THREE from 'three'
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
 import { OBJExporter } from 'three/examples/jsm/exporters/OBJExporter.js'
 import { USDZExporter } from 'three/examples/jsm/exporters/USDZExporter.js'
+import { FUR_NAME, shorn } from './fur'
 
 /** Nome da malha principal nos .vrm exportados daqui. */
 export const EXPORTED_MESH_NAME = 'GR3D_Avatar'
@@ -28,26 +29,26 @@ const dec = new TextDecoder()
 /** Export an object subtree to a binary glTF (.glb) ArrayBuffer, morphs included. */
 export function exportGlb(root: THREE.Object3D): Promise<ArrayBuffer> {
   const exporter = new GLTFExporter()
-  return new Promise((resolve, reject) => {
+  return shorn(root, () => new Promise<ArrayBuffer>((resolve, reject) => {
     exporter.parse(
       root,
       (result) => resolve(result as ArrayBuffer),
       (err) => reject(err),
       { binary: true, onlyVisible: false, includeCustomExtensions: true },
     )
-  })
+  }))
 }
 
 /** Export the full subtree to Wavefront OBJ (static geometry, no rig/morphs). */
-export function exportObj(root: THREE.Object3D): ArrayBuffer {
-  const text = new OBJExporter().parse(root)
+export async function exportObj(root: THREE.Object3D): Promise<ArrayBuffer> {
+  const text = await shorn(root, () => new OBJExporter().parse(root))
   const u8 = enc.encode(text)
   return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) as ArrayBuffer
 }
 
 /** Export the full subtree to USDZ (static geometry + materials, no morphs). */
 export async function exportUsdz(root: THREE.Object3D): Promise<ArrayBuffer> {
-  const u8 = await new USDZExporter().parseAsync(root)
+  const u8 = await shorn(root, () => new USDZExporter().parseAsync(root))
   return (u8.buffer as ArrayBuffer).slice(u8.byteOffset, u8.byteOffset + u8.byteLength)
 }
 
@@ -166,6 +167,7 @@ export function buildSkinned(mesh: THREE.Mesh, facesBack = false): { scene: THRE
   // mesh's local space (the anatomy builders construct in that frame).
   const headPos = world['head']
   for (const child of mesh.children) {
+    if (child.name === FUR_NAME) continue
     child.traverse((o) => {
       const m = o as THREE.Mesh
       const g = m.isMesh ? (m.geometry as THREE.BufferGeometry) : undefined
