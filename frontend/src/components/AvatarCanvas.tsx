@@ -51,6 +51,7 @@ import { bakeSkinnedMeshes } from '../lib/bake-skinned'
 import { addMissingNormals } from '../lib/smooth-normals'
 import { sourceGeometry, uncut } from '../lib/face-rig'
 import { applyRecipeOffthread } from '../lib/rig-offthread'
+import { thinFur } from '../lib/fur'
 import { bendNeck, neckAtRest, turnAtNeck, type NeckBend } from '../lib/neck-bend'
 import type { Bounds3 } from '../lib/copilot-client'
 import { convertModelLocal } from '../lib/local-api'
@@ -742,9 +743,14 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
     const _tmpE = new THREE.Euler()
     const _headTgt = new THREE.Quaternion()
     let raf = 0
+    // Segundos seguidos com o quadro acima de 22 ms (menos de 45 por segundo).
+    let slow = 0
     function animate() {
       raf = requestAnimationFrame(animate)
       const delta = clock.getDelta()
+      // Placa fraca com vários felinos: o pelo cede antes de a transmissão engasgar. Aba parada (delta enorme) não conta.
+      slow = delta > 0.022 && delta < 0.25 && glbRoot?.visible ? slow + delta : 0
+      if (slow > 3) { slow = 0; thinFur(scene) }
       const frame = frameRef.current
       controls?.update()
 

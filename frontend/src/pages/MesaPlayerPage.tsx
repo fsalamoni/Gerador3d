@@ -11,7 +11,7 @@ import { Camera, CameraOff, Check, ScanFace, ShieldCheck, Upload } from 'lucide-
 import AvatarCanvas, { type AvatarCanvasHandle } from '../components/AvatarCanvas'
 import { useFaceTracking } from '../hooks/useFaceTracking'
 import { DEFAULT_RECIPE, loadRecipe } from '../lib/avatar-recipe'
-import { subscribeJobs } from '../lib/jobs-store'
+import { jobName, subscribeJobs } from '../lib/jobs-store'
 import {
   decodeFrame, encodeFrame, FRAME_BYTES, joinAsPlayer, myPlayerId, packCharacter, parsePlayer,
   parseRoom, readFile, restFrame, toRest, type Character, type PlayerLink, type PlayerStatus,
@@ -165,7 +165,7 @@ export default function MesaPlayerPage() {
     const src = j.status === 'succeeded' ? j.outputs?.vrmUrl || j.outputs?.glbUrl : undefined
     if (!src) return []
     const kind: 'vrm' | 'glb' = j.outputs?.vrmUrl || src.toLowerCase().endsWith('.vrm') ? 'vrm' : 'glb'
-    return [{ id: j.id, src, kind, label: String(j.name || j.params?.prompt || 'Modelo').slice(0, 40) }]
+    return [{ id: j.id, src, kind, label: (jobName(j) || 'Modelo').slice(0, 40) }]
   })
 
   if (!room) return <EnterCode onRoom={(r) => { window.location.hash = `sala=${r}` }} />

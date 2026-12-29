@@ -25,7 +25,7 @@ export function growFur(mesh: THREE.Mesh, lm: FaceLandmarks | undefined, on: boo
   const apart = eyesApart(lm)
   const nose = noseOf(lm)
   const uniforms = {
-    uFurLong: { value: 0.15 * apart }, uFurFine: { value: 68 / apart },
+    uFurLayers: { value: LAYERS }, uFurLong: { value: 0.15 * apart }, uFurFine: { value: 68 / apart },
     // De onde o pelo penteia para fora: um pouco acima do nariz e atrás dele, como no gato.
     uFurFrom: { value: nose.addScaledVector(up, 0.35 * apart).addScaledVector(fwd, -0.1 * apart) },
   }
@@ -45,6 +45,7 @@ export function growFur(mesh: THREE.Mesh, lm: FaceLandmarks | undefined, on: boo
     shader.vertexShader = shader.vertexShader
       .replace('void main() {', `attribute float furLong;
 uniform float uFurLong;
+uniform float uFurLayers;
 uniform vec3 uFurFrom;
 varying float vFurLong;
 varying float vFurUp;
@@ -52,7 +53,7 @@ varying vec3 vFurRoot;
 void main() {`)
       .replace('#include <morphtarget_vertex>', `#include <morphtarget_vertex>
 vFurLong = furLong;
-vFurUp = float(gl_InstanceID + 1) / ${LAYERS}.0;
+vFurUp = float(gl_InstanceID + 1) / uFurLayers;
 vFurRoot = position;
 vec3 furOut = normalize(normal);
 vec3 furAway = normalize(position - uFurFrom);
@@ -88,10 +89,24 @@ diffuseColor.rgb *= mix(1.0, (0.68 + 0.62 * vFurUp) * (0.85 + 0.3 * furOwn.y), s
   fur.name = FUR_NAME
   fur.frustumCulled = false
   fur.raycast = () => {}
+  fur.userData.layers = uniforms.uFurLayers
   // Começa na mesma expressão em que a pele está agora.
   fur.morphTargetInfluences = mesh.morphTargetInfluences?.slice()
   fur.morphTargetDictionary = { ...mesh.morphTargetDictionary }
   mesh.add(fur)
+}
+
+/**
+ * Quadro lento: o mesmo pelo com metade das camadas e, se ainda não der, sem pelo. Só desce, para não ficar piscando.
+ * ponytail: dois degraus fixos (28, 14, nada); com 7 os fios viram degraus de perto.
+ */
+export function thinFur(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    if (o.name !== FUR_NAME || !o.visible) return
+    const g = (o as THREE.Mesh).geometry as THREE.InstancedBufferGeometry
+    if (g.instanceCount > LAYERS / 2) (o.userData.layers as { value: number }).value = g.instanceCount = LAYERS / 2
+    else o.visible = false
+  })
 }
 
 /** O arquivo exportado leva a pele, não as camadas: noutro programa elas virariam cascas maciças. */

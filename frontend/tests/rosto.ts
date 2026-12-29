@@ -1,6 +1,6 @@
 // Confere o rig do rosto em casos que já falharam: olho de desenho maior que o humano e boca que já vem aberta.
 // Rodar em frontend/:  npx esbuild tests/rosto.ts --bundle --platform=node --define:import.meta.env={} --loader:.bin=file --outfile=node_modules/.cache/rosto.cjs && node node_modules/.cache/rosto.cjs
-import { FUR_NAME, furLength, growFur, shorn } from '../src/lib/fur'
+import { FUR_NAME, furLength, growFur, shorn, thinFur } from '../src/lib/fur'
 import { finishHide } from '../src/lib/hide'
 import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
@@ -650,6 +650,11 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
   const shader = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader }
   ;(furs[0].material as THREE.Material).onBeforeCompile(shader as never, null as never)
   ok('pelo: entra nos dois lados do desenho', shader.vertexShader.includes('gl_InstanceID') && shader.fragmentShader.includes('furDice(c + 100.0)') && 'uFurLong' in shader.uniforms)
+  const coat = furs[0].geometry as THREE.InstancedBufferGeometry
+  thinFur(mesh)
+  const half = [coat.instanceCount, (furs[0].userData.layers as { value: number }).value, furs[0].visible]
+  thinFur(mesh)
+  ok('pelo: quadro lento corta as camadas pela metade, na mesma altura, e depois tira o pelo', half.join() === '14,14,true' && !furs[0].visible, half)
   void shorn(mesh, () => mesh.children.length).then((inside) => {
     ok('pelo: o arquivo exportado sai sem as camadas e a tela continua com elas', inside === parts && mesh.children.length === parts + 1, [inside, parts, mesh.children.length])
     return exportObj(mesh)
@@ -726,6 +731,39 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
   const cheek = head(1, 1, true)
   ok('gato: furo na bochecha é tapado rente à pele', cheek.made > 0 && near(cheek.z.at(3, 1), 0, 0.1), [cheek.made, cheek.z.at(3, 1)])
   ok('sem furo, ou só com uma fresta, a malha não muda', whole.made === 0 && slit.made === 0, [whole.made, slit.made])
+}
+
+// Furo no lenço do gato: o remendo é um pedaço do mesmo pano. Vão entre duas peças, ou pano sem nada parecido por perto, fica.
+{
+  const scarf = (hole: number, step: number, tone: (x: number, y: number) => V3, chin = 99) => {
+    const [at, paint, ids]: number[][] = [[], [], []]
+    for (const [z, open] of [[0, hole], [-3, 0]]) {
+      const base = at.length / 3
+      for (let j = 0; j <= 80; j++) for (let i = 0; i <= 80; i++) { at.push(i / 5 - 8, j / 5 - 11, !z && j / 5 - 11 > chin ? 1.5 : !z && i / 5 > 11 ? step : z); paint.push(i / 5 - 8, j / 5 - 11) }
+      for (let j = 0; j < 80; j++) for (let i = 0; i < 80; i++) {
+        if (Math.abs((i + 0.5) / 5 - 11) < open && Math.abs((j + 0.5) / 5 - 8) < open / 2) continue
+        const v = base + j * 81 + i
+        ids.push(v, v + 1, v + 82, v, v + 82, v + 81)
+      }
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(at, 3))
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(paint, 2))
+    geo.setIndex(ids)
+    const edit = new EditMesh(geo, (x, y, z) => [x, y, z], new Set())
+    const before = edit.count
+    const made = closeHoles(edit, (...box) => new DepthMap(edit.p, edit.tri, ...box), [[-3, 5, 0], [3, 5, 0]], false, true, () => tone)
+    const uv = (edit as unknown as { channels: { size: number; data: number[] }[] }).channels.find((c) => c.size === 2)!.data
+    const from = Array.from({ length: edit.count - before }, (_, i) => tone(uv[(before + i) * 2], uv[(before + i) * 2 + 1])[0])
+    const front = Math.max(...Array.from({ length: edit.count - before }, (_, i) => edit.p[(before + i) * 3 + 2]))
+    return { made, front, red: from.filter((r) => r === 200).length / (from.length || 1), z: new DepthMap(edit.p, edit.tri, 2, -4, 41, 41, 0.05).at(3, -3) }
+  }
+  // Vermelho em volta do furo e couro logo abaixo.
+  const [torn, gap, odd] = [scarf(1, 0, (_, y) => (y < -4 ? [90, 80, 70] : [200, 20, 30])), scarf(1, 4, () => [200, 20, 30]), scarf(1, 0, (x, y) => (Math.hypot(x - 3, y + 3) < 1.8 ? [200, 20, 30] : [20, 200, 30]))]
+  ok('gato: furo no lenço é tapado com o mesmo pano', torn.made > 0 && near(torn.z, 0, 0.1) && torn.red === 1, torn)
+  const under = scarf(1, 0, () => [200, 20, 30], -2.5)
+  ok('gato: o remendo do lenço passa por baixo do queixo', under.made > 0 && under.front < 0.6, [under.made, under.front])
+  ok('gato: vão entre duas peças e pano sem par ficam como estão', gap.made === 0 && odd.made === 0, [gap.made, odd.made])
 }
 
 // Remarcar um ponto no rosto já montado: pelo buraco do olho o raio só batia na nuca, e o rosto seguinte saía furado.

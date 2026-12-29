@@ -78,6 +78,15 @@ export class EditMesh {
     return this.lerp(v, v, 0)
   }
 
+  /** Um vértice novo dentro de um triângulo, com o peso de cada canto. */
+  blend(v: [number, number, number], k: [number, number, number]): number {
+    const mix = (data: number[], size: number, c: number) => v.reduce((s, q, i) => s + data[q * size + c] * k[i], 0)
+    const main = v[k.indexOf(Math.max(...k))]
+    for (let c = 0; c < 3; c++) this.p.push(mix(this.p, 3, c))
+    for (const ch of this.channels) for (let c = 0; c < ch.size; c++) ch.data.push(ch.discrete ? ch.data[main * ch.size + c] : mix(ch.data, ch.size, c))
+    return this.count - 1
+  }
+
   /**
    * Divide toda aresta em que `cut` devolve 0 < t < 1 e retriangula sem deixar frestas.
    * Com até dois cortes por triângulo, nenhum pedaço fica dos dois lados do corte.

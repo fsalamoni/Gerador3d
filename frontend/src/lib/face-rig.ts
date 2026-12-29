@@ -460,6 +460,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const P = edit.p
   const catEyes = opts.mouthOptions?.cat ? [here(lm.eyeLeft), here(lm.eyeRight)] as Eyes : null
   if (catEyes) shave(P, edit.tri, catEyes, mirrored)
+  // Antes do remendo do rosto: os vértices novos ainda não têm cor para ler.
+  const paintOn = opts.mouth || opts.eyes ? painter() : null
+  if (catEyes && paintOn) closeHoles(edit, (...box) => new DepthMap(P, edit.tri, ...box), catEyes, mirrored, true, paintOn)
   if (opts.eyes) closeHoles(edit, (...box) => new DepthMap(P, edit.tri, ...box), [here(lm.eyeLeft), here(lm.eyeRight)], mirrored, !!catEyes)
 
   // ── 1. Encaixe ────────────────────────────────────────────────────────────
@@ -560,7 +563,6 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     for (let i = 1; i < s.length; i++) s[i][0] = Math.max(s[i][0], s[i - 1][0] + 1e-3)
     return s
   }
-  const paintOn = opts.mouth || opts.eyes ? painter() : null
   if (opts.mouth) crease = gap ?? dent ? gapLine((gap ?? dent)!, placeSeam()) : findCrease(placeSeam())
   const seam = placeSeam()
   const [xL, xR] = [seam[0][0], seam[seam.length - 1][0]]
