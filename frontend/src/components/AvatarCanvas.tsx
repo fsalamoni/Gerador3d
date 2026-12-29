@@ -743,14 +743,14 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
     const _tmpE = new THREE.Euler()
     const _headTgt = new THREE.Quaternion()
     let raf = 0
-    // Segundos seguidos com o quadro acima de 22 ms (menos de 45 por segundo).
-    let slow = 0
+    // Tempo de quadro médio dos últimos segundos. Contar quadros lentos seguidos não serve: com 20 ms de trabalho a tela alterna 16 e 33 ms.
+    let pace = 1 / 60
     function animate() {
       raf = requestAnimationFrame(animate)
       const delta = clock.getDelta()
       // Placa fraca com vários felinos: o pelo cede antes de a transmissão engasgar. Aba parada (delta enorme) não conta.
-      slow = delta > 0.022 && delta < 0.25 && glbRoot?.visible ? slow + delta : 0
-      if (slow > 3) { slow = 0; thinFur(scene) }
+      if (delta < 0.25 && glbRoot?.visible) pace += (Math.min(delta, 0.05) - pace) * Math.min(delta, 0.05) / 4
+      if (pace > 0.022) { pace = 1 / 60; thinFur(scene) }
       const frame = frameRef.current
       controls?.update()
 

@@ -165,7 +165,7 @@ export default function MesaPlayerPage() {
     const src = j.status === 'succeeded' ? j.outputs?.vrmUrl || j.outputs?.glbUrl : undefined
     if (!src) return []
     const kind: 'vrm' | 'glb' = j.outputs?.vrmUrl || src.toLowerCase().endsWith('.vrm') ? 'vrm' : 'glb'
-    return [{ id: j.id, src, kind, label: (jobName(j) || 'Modelo').slice(0, 40) }]
+    return [{ id: j.id, src, kind, label: (jobName(j) || 'Personagem').slice(0, 40) }]
   })
 
   if (!room) return <EnterCode onRoom={(r) => { window.location.hash = `sala=${r}` }} />
