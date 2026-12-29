@@ -220,12 +220,15 @@ export function buildMuzzleRig(
   // do focinho como duas manchas escuras soltas (kobold do dono).
   const cheek = beak || gap ? 0 : 0.35 * smooth((Lz - 0.8) / 0.2)
   const hinge = (z: number) => smooth((z / Lz - cheek) / (HINGE_BLEND + 0.3 * cheek))
-  const open = (angle: number): Delta => (_x, y, z, lower) => {
+  // Herbívoro: a arcada de baixo é mais estreita que a de cima. Aberta na largura do focinho, de frente a boca virava uma caixa
+  // com duas abas escuras dos lados (minotauro).
+  const flat = opts.look?.teeth?.kind === 'flat'
+  const open = (angle: number): Delta => (x, y, z, lower) => {
     if (!lower) return null
     // Some para baixo: o corte seco em y = -1,2 deixava um degrau no pescoço (visto na ave de teste).
     const a = angle * hinge(z) * (1 - smooth((-y - 0.8) / 0.4))
     const r = z + (gap ? HINGE_BACK : 0)
-    return [0, y * Math.cos(a) - r * Math.sin(a) - y, y * Math.sin(a) + r * Math.cos(a) - r]
+    return [flat ? (-0.28 * x * a) / GAPE : 0, y * Math.cos(a) - r * Math.sin(a) - y, y * Math.sin(a) + r * Math.cos(a) - r]
   }
   const along = (z: number, a: number, b: number) => smooth((z - a * Lz) / (0.2 * Lz)) * (1 - smooth((z - b * Lz) / (0.2 * Lz)))
   /** Beiço de cima (ou de baixo) de um lado: sobe mostrando os dentes. */
@@ -265,7 +268,8 @@ export function buildMuzzleRig(
     ['jawForward', (_x, _y, z, lower) => (lower ? [0, 0, 0.06 * g * hinge(z)] : null)],
     // Vogais fechadas: num focinho o que se vê é a mandíbula abrir um pouco.
     ['mouthFunnel', open(GAPE * 0.25 * g)],
-    ['mouthPucker', open(GAPE * 0.15 * g)],
+    // Beiço grosso de herbívoro mal se abre no bico: aberto como os outros, mostrava a fila toda de dentes.
+    ['mouthPucker', open(GAPE * (flat ? 0.05 : 0.15) * g)],
     ...(['Left', 'Right'] as const).flatMap((name): [string, Delta][] => {
       const s = name === 'Left' ? -1 : 1
       return [
@@ -278,7 +282,8 @@ export function buildMuzzleRig(
         [`mouthUpperUp${name}`, gap ? sum(lip(s, true, 0.025 * soft), open(GAPE * 0.4 * soft)) : lip(s, true, 0.025 * soft)],
         [`mouthLowerDown${name}`, lip(s, false, 0.025 * soft)],
         // Só a linha: o beiço de cima subindo 0,008 a mais abria uma fresta com os dentes aparecendo (kobold).
-        [`mouthSmile${name}`, line(s, 0.09 * g, 0.22 * g, 0.05 * g)],
+        // Focinho de herbívoro é quase um bloco: com a curva inteira, os lados dele viravam duas orelhas na risada (minotauro).
+        [`mouthSmile${name}`, flat ? line(s, 0.02 * g, 0.12 * g, 0.05 * g) : line(s, 0.09 * g, 0.22 * g, 0.05 * g)],
         [`mouthFrown${name}`, line(s, 0, -0.17 * g, 0)],
         [`mouthStretch${name}`, line(s, 0.06 * g, 0, 0.035 * g)],
       ]
@@ -357,6 +362,9 @@ export function buildMuzzleRig(
     if (jaws) { lower[i] = Math.abs(x) < REACH ? jaws[i] : 0; continue }
     if (healed.has(i) || hook.has(find(i))) continue
     // Malha com furos ou dobras pode ligar os dois lados por fora do corte: aí vale a posição.
+    // Rente à linha a altura erra: vale o lado dos triângulos dele, senão um só ficava preso em cima e virava um fio
+    // atravessado na boca aberta (minotauro).
+    if (leak && i < n0 && (touch[i] === 1 || touch[i] === 2)) { lower[i] = touch[i] - 1; continue }
     lower[i] = leak ? Number((y < seamAt(x, z) || lowerRim.has(i)) && !twin.has(i) && y > -1.2 && Math.abs(x) < REACH) : Number(jawRoots.has(find(i)))
   }
 
@@ -616,6 +624,7 @@ export function buildMuzzleRig(
         const [az, el] = [((k % SIDE) - HALF) * STEP, (Math.floor(k / SIDE) - HALF) * STEP]
         return new THREE.Vector3(...[0, 1, 2].map((x) => Math.cos(el) * (Math.cos(az) * eye.n[x] + Math.sin(az) * eye.a[x]) + Math.sin(el) * eye.b[x]) as V3)
       })
+      const [onward, aside, above] = [eye.n, eye.a, eye.b].map((q) => new THREE.Vector3(...q))
       for (let t = 0; t < edit.tri.length; t += 3) {
         const ids = [edit.tri[t], edit.tri[t + 1], edit.tri[t + 2]]
         const tri = new THREE.Triangle(...ids.map((i) => new THREE.Vector3(P[i * 3], P[i * 3 + 1], P[i * 3 + 2])) as [THREE.Vector3, THREE.Vector3, THREE.Vector3])
@@ -624,7 +633,14 @@ export function buildMuzzleRig(
         const middle = tri.getMidpoint(new THREE.Vector3())
         const wide = Math.max(...[tri.a, tri.b, tri.c].map((q) => q.distanceTo(middle)))
         middle.sub(ray.origin)
-        for (let k = 0; k < dirs.length; k++) {
+        // Só as direções dentro do cone do triângulo: varrer a grade inteira levava 7 s num kobold de malha densa.
+        const [size, side, up, front] = [middle.length(), middle.dot(aside), middle.dot(above), middle.dot(onward)]
+        const cone = size > wide ? Math.asin(wide / size) : Math.PI
+        const tilt = Math.asin(Math.max(-1, Math.min(1, up / (size || 1))))
+        const turn = Math.abs(tilt) + cone < Math.PI / 2 - 0.01 ? Math.asin(Math.min(1, Math.sin(cone) / Math.cos(tilt))) : Math.PI
+        const cells = (at: number, reach: number) => [Math.max(0, Math.floor((at - reach) / STEP) + HALF - 1), Math.min(SIDE - 1, Math.ceil((at + reach) / STEP) + HALF + 1)]
+        const [[x0, x1], [y0, y1]] = [cells(Math.atan2(side, front), turn), cells(tilt, cone)]
+        for (let row = y0; row <= y1; row++) for (let k = row * SIDE + x0; k <= row * SIDE + x1; k++) {
           const ahead = middle.dot(dirs[k])
           if (ahead < 0 || middle.lengthSq() - ahead * ahead > wide * wide) continue
           ray.direction.copy(dirs[k])
@@ -1669,7 +1685,15 @@ export function buildMuzzleRig(
     const z = (0.08 + 0.68 * t) * tip
     const round = Math.sqrt(Math.max(0.0004, 1 - Math.pow(t, 5)))
     const half = 0.42 * widthAt(z) * round
-    const floor = -0.8 * dome(z)
+    let floor = -0.8 * dome(z)
+    const top = (c: number) => 0.02 + (0.034 * Math.sqrt(1 - c * c) * (1 - 0.4 * t) - 0.014 * Math.exp(-((c / 0.3) ** 2))) * round
+    // Focinho de frente larga: ali o assoalho sobe para os lados e atravessava a língua em riscos escuros (minotauro).
+    let rise = 0
+    for (let v = 0; v < bone; v++) {
+      const c = pos[v * 3] / half
+      if (low[v] && Math.abs(c) < 1 && Math.abs(pos[v * 3 + 2] - z) < 0.06 * tip) rise = Math.max(rise, pos[v * 3 + 1] + 0.004 - floor - top(c))
+    }
+    floor += Math.min(rise, 0.4 * dome(z) * smooth((widthAt(z) - 0.2) / 0.15)) // bico fino não tem altura para isso
     const row: number[] = []
     for (let k = 0; k < AROUND; k++) {
       const a = (k / AROUND) * 2 * Math.PI

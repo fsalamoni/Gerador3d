@@ -73,6 +73,8 @@ export interface AvatarLook {
   teeth?: { size?: 'short' | 'medium' | 'long'; kind?: 'normal' | 'vampire' | 'serrated' | 'orc' | 'flat' | 'none'; color?: string; shade?: number }
   tongue?: boolean
   iris?: boolean
+  /** Óculos fundidos na pele: a armação fica firme nas expressões. */
+  glasses?: boolean
 }
 // A câmera lê baixo a boca bem aberta: de saída o personagem abre um quarto a mais.
 export const DEFAULT_LIVE: AvatarLive = { blink: 1, jaw: 1.25, expr: 1, shine: 1 }
@@ -279,6 +281,7 @@ function parseLook(raw: unknown): AvatarLook | undefined {
     teeth: { size: pick(t.size, ['short', 'medium', 'long'] as const), kind: pick(t.kind, ['normal', 'vampire', 'serrated', 'orc', 'flat', 'none'] as const), color: hex(t.color), shade: num(t.shade, 0, 1) },
     tongue: v.tongue === false ? false : undefined,
     iris: v.iris === false ? false : undefined,
+    glasses: v.glasses === true ? true : undefined,
   }
 }
 

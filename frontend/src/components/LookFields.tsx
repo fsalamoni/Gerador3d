@@ -57,6 +57,10 @@ export default function LookFields({ look, onChange }: { look: AvatarLook; onCha
         <input type="checkbox" checked={look.iris !== false} onChange={(e) => onChange({ ...look, iris: e.target.checked ? undefined : false })} />
         Íris e pupila
       </label>
+      <label className="flex items-center gap-1.5" title="Para personagem que já veio de óculos: a armação não entorta quando ele ri ou franze o nariz. Vale em rosto sem focinho.">
+        <input type="checkbox" checked={look.glasses === true} onChange={(e) => onChange({ ...look, glasses: e.target.checked ? true : undefined })} />
+        Usa óculos
+      </label>
     </div>
   )
 }

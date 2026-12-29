@@ -2,6 +2,20 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.94 — 2026-12-29 (Minotauro, tabaxis, pupila em fenda, óculos)
+
+- Minotauro: some o fio de pele que atravessava a boca aberta; mandíbula de herbívoro.
+- Tabaxis: lenço e gola ficam parados quando a mandíbula abre; recorte do olho pintado de gato; `face-holes.ts`
+  (`closeHoles`) tapa furos da pele junto da sobrancelha, com a pintura da pele em volta.
+- Focinho comprido: `looked` só testa as direções da grade dentro do cone do triângulo. O Bill Kobold (1 milhão de
+  vértices) monta em 6,4 s em vez de 13,2 s na bancada do PC; 10 personagens de focinho saem byte a byte iguais.
+- Pupila em fenda abre com `eyeWide` e estreita com `eyeSquint` (morphs nas faixas da pupila e da íris).
+- Óculos fundidos na pele: `look.glasses` na receita e a caixa "Usa óculos" na tela; a armação fica firme nas
+  expressões (`holdGlasses`). Desligado por padrão.
+- Conferido: `tests/rosto.ts` 315, `tests/ombros.ts` 24, painel do rig 14, mesa 22, reajuste 10, transmitir 17,
+  painel 11, `tsc` e builds.
+- Limites: a pupila reage à expressão, não à luz. Sem teste com câmera de verdade nem dentro do OBS.
+
 ## 0.7.93 — 2026-12-29 (tabaxis: olho, presas e boca de gato)
 
 - Felino sem olho pintado que sirva: a íris enche o olho (`irisFrac` 0,74) com pupila em fenda alta. Olho pintado
