@@ -200,21 +200,26 @@ export default function StudioPage() {
   const [lookNote, setLookNote] = useState('')
   const lookTimer = useRef<ReturnType<typeof setTimeout>>()
   useEffect(() => () => clearTimeout(lookTimer.current), [])
+  const urlNow = useRef(modelUrl)
+  urlNow.current = modelUrl
   const relook = (next: AvatarLook) => {
     setLook(next)
     clearTimeout(lookTimer.current)
     lookTimer.current = setTimeout(() => void (async () => {
       const r = await loadRecipe(modelUrl)
       const a = avatarRef.current
-      if (!r?.landmarks || !a) return
+      // Trocou de personagem no meio: a receita lida é do anterior e não pode ir para o novo.
+      if (!r?.landmarks || !a || urlNow.current !== modelUrl) return
       const recipe = { ...r, look: next, savedAt: Date.now() }
       setLookNote('Remontando o rosto…')
+      // Gravado antes de remontar: quem saía da página durante a remontagem (5 s num tabaxi) perdia o ajuste sem aviso.
+      saveRecipe(modelUrl, recipe)
       try {
         await a.buildFaceRig(recipe)
-        saveRecipe(modelUrl, recipe)
         setLookNote('')
         setEdits((n) => n + 1)
       } catch {
+        saveRecipe(modelUrl, r, undefined, false)
         setLookNote('Não consegui remontar o rosto com esse ajuste. Nada foi gravado.')
       }
     })(), 500)
@@ -235,8 +240,15 @@ export default function StudioPage() {
   const [faceSet, setFaceSet] = useState(true)
   useEffect(() => {
     let stale = false
-    void loadRecipe(modelUrl).then((r) => { if (!stale) setFaceSet(!!r?.landmarks) })
-    return () => { stale = true }
+    const timers: ReturnType<typeof setTimeout>[] = []
+    void loadRecipe(modelUrl).then((r) => {
+      if (stale) return
+      setFaceSet(!!r?.landmarks)
+      // Arquivo exportado daqui traz o rosto dentro, sem receita: vale o que o modelo carregado tem.
+      // ponytail: duas olhadas com hora marcada, porque a tela não avisa quando o modelo termina de carregar; trocar por um aviso do AvatarCanvas se falhar em arquivo grande.
+      if (!r?.landmarks) for (const ms of [1500, 6000]) timers.push(setTimeout(() => { if (!stale && avatarRef.current?.hasArkitMorphs()) setFaceSet(true) }, ms))
+    })
+    return () => { stale = true; timers.forEach(clearTimeout) }
   }, [modelUrl, reload, edits, rigMode])
   // Desfazer: quantos passos há guardados para este personagem (muda a cada ajuste).
   const [undos, setUndos] = useState(0)

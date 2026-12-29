@@ -986,5 +986,5 @@ Sobrancelha e olhar não foram tirados dessa medida (o render não os mostra com
 
 **Pelo (0.7.95).** O pelo dos felinos é só desenho (`fur.ts`, 28 camadas instanciadas), montado na página depois do
 Worker, igual no Studio e em `/obs`. Custo medido: 1 ms a mais por quadro em placa dedicada, 7 ms a mais com dois
-felinos em vídeo integrado. Sem aceleração de vídeo ele fica de fora (`softwareGl`). Falta um limite por tempo de
-quadro para três ou mais felinos em vídeo fraco.
+felinos em vídeo integrado. Sem aceleração de vídeo ele fica de fora (`softwareGl`). Desde a 0.7.96, quadro acima de 22 ms por 3 s
+seguidos corta as camadas pela metade e depois tira o pelo (`thinFur`); falta medir isso em placa fraca.

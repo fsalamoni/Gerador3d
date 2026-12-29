@@ -2,6 +2,23 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.96 — 2026-12-29 (lenço dos felinos, pelo que cede, três consertos de tela)
+
+- Felino: furo no lenço, na gola e na armadura é tapado com um pedaço vizinho do mesmo pano, escolhido pela cor da
+  beira (`closeHoles` com `clothes`, `EditMesh.blend`). Vão entre duas peças e furo sem pano parecido ficam.
+- Pelo: `thinFur` corta as camadas pela metade (uniform `uFurLayers`, mesma altura do pelo) e depois tira o pelo,
+  quando o quadro fica acima de 22 ms por 3 s seguidos no `AvatarCanvas`. Só desce.
+- Estúdio: ajuste de dentes, língua, íris, óculos ou pelo é gravado antes de remontar o rosto e a receita anterior
+  volta se a remontagem falhar. Antes, sair da página durante a remontagem (5 s num tabaxi) perdia o ajuste.
+  Trocar de personagem no meio não leva mais a receita do anterior.
+- Estúdio: modelo que já traz o rosto no arquivo (exportado daqui) não mostra mais "o rosto não foi montado".
+- Mesa: a lista da biblioteca usa `jobName` (sem "Upload: " nem extensão).
+- Conferido: `tests/rosto.ts` 341, `tests/ombros.ts` 24, painel do rig 14, mesa 22, reajuste 10, transmitir 17,
+  painel 11, `tsc` e builds.
+- Limites: o limite do pelo não foi medido em placa fraca de verdade (só a lógica, em teste); os três consertos de
+  tela não têm teste automático próprio. Sobra um resto de furo junto da fivela do Tabaxi preto. Sem teste com
+  câmera de verdade nem dentro do OBS.
+
 ## 0.7.95 — 2026-12-29 (répteis: pálpebra, boca e escamas; felinos: pelo, bigodes e orelhas)
 
 - Réptil, pálpebra fechada: a cor entra pelas beiras e se encontra no meio (`tautSkin`), com as escamas copiadas sem
