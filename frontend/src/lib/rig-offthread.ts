@@ -12,6 +12,7 @@ import { loadFaceTemplate } from './face-template'
 import { HAIR_NAME } from './hair-anatomy'
 import { presetById } from './creature-presets'
 import { growFur } from './fur'
+import { finishHide } from './hide'
 
 type Attr = { array: THREE.TypedArray; size: number; normalized: boolean; name: string }
 interface Geo {
@@ -194,6 +195,7 @@ export async function applyRecipeOffthread(mesh: THREE.Mesh, r: AvatarRecipe): P
   const reply = r.landmarks ? await askFor(mesh, source, r) : null
   if (!reply) {
     applyRecipe(mesh, r, await loadFaceTemplate())
+    finishHide(mesh, r)
     growFur(mesh, r.landmarks, r.look?.fur ?? presetById(r.presetId)?.fur)
     return
   }
@@ -218,6 +220,7 @@ export async function applyRecipeOffthread(mesh: THREE.Mesh, r: AvatarRecipe): P
   hair?.removeFromParent()
   for (const c of reply.children) mesh.add(open(c))
   tintRecipe(mesh, r)
+  finishHide(mesh, r)
   growFur(mesh, r.landmarks, r.look?.fur ?? presetById(r.presetId)?.fur)
 }
 

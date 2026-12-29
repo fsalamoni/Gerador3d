@@ -135,7 +135,7 @@ const PLAIN: Reach = { blink: 1, jaw: 1 }
 /** Olhar e pálpebra não entram na força das expressões: o olhar ampliado entorta o olho. */
 const EYES = /^eye/
 // Medido nos personagens do dono: os lábios não rasgam nem em 2, mas em 1,6 o queixo já entra na gola.
-const JAW_MAX = 1.3
+export const JAW_MAX = 1.3
 /** Da piscada quase inteira para a inteira: a 0,9 ainda sobra 7% do olho à mostra (medido), a 1 nada. */
 const shutTight = (x: number): number => (x < 0.8 ? x : Math.min(1, 0.8 + (x - 0.8) * 2))
 

@@ -1,6 +1,7 @@
 // Confere o rig do rosto em casos que já falharam: olho de desenho maior que o humano e boca que já vem aberta.
 // Rodar em frontend/:  npx esbuild tests/rosto.ts --bundle --platform=node --define:import.meta.env={} --loader:.bin=file --outfile=node_modules/.cache/rosto.cjs && node node_modules/.cache/rosto.cjs
 import { FUR_NAME, furLength, growFur, shorn } from '../src/lib/fur'
+import { finishHide } from '../src/lib/hide'
 import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -598,6 +599,32 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
   }
   const [worn, bare] = [made(true), made(false)]
   ok('óculos: a armação fica firme, a piscada e o sorriso não mudam', bare.frame > 0.1 && worn.frame < 0.02 * bare.frame && worn.blink === bare.blink && worn.smile > 0.95 * bare.smile, [worn, bare])
+}
+
+// Escamas com relevo e boca molhada: só desenho, e trocar a espécie devolve a pele como veio.
+{
+  const paint = new THREE.Texture()
+  const hide = new THREE.MeshStandardMaterial({ map: paint, roughness: 0.9 })
+  const body = new THREE.Mesh(new THREE.BoxGeometry(), hide)
+  const inside = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }))
+  inside.name = 'x_muzzle'
+  body.add(inside)
+  const worn = (presetId: string, material = {}) => { finishHide(body, { ...DEFAULT_RECIPE, presetId, material, landmarks: marks(true) }); return [hide.bumpMap === paint, hide.roughness] as const }
+  const [dragon, person, chosen, again] = [worn('reptile'), worn('human'), worn('reptile', { roughness: 0.8 }), worn('human')]
+  ok('réptil: escama com relevo e menos fosca; outra espécie volta à pele que veio', dragon[0] && dragon[1] < 0.7 && !person[0] && person[1] === 0.9 && !again[0] && again[1] === 0.9, [dragon, person, again])
+  ok('réptil: o brilho escolhido por quem usa continua valendo', chosen[0] && chosen[1] === 0.8, chosen)
+  const shader = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader }
+  ;(inside.material as THREE.Material).onBeforeCompile(shader as never, null as never)
+  ok('boca de focinho: a saliva entra em todos os passos do desenho', shader.vertexShader.includes('vWetAt = position') && ['float wetTooth', 'wetSwell + ', 'vec3(0.1), wetHere'].every((q) => shader.fragmentShader.includes(q)) && 'uWetFine' in shader.uniforms)
+  const licked = (presetId: string) => {
+    const tongue = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial())
+    tongue.name = 'mouth_tongue'
+    const face = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial())
+    face.add(tongue)
+    finishHide(face, { ...DEFAULT_RECIPE, presetId })
+    return tongue.material.customProgramCacheKey().startsWith('wet')
+  }
+  ok('felino: a língua também fica molhada; a de gente não muda', licked('feline') && !licked('human'))
 }
 
 // Pelo do felino: só desenho por cima da pele. Olho e boca ficam limpos, a pele não muda e o arquivo exportado sai sem ele.
@@ -2198,6 +2225,39 @@ for (const deep of [2, 4]) {
   }
   const [far, near] = [drop(1.05), drop(0.7)]
   ok('focinho comprido: a boca abre na frente e fica fechada na bochecha; no curto, abre como antes', far[0] < 0.01 && far[1] > 0.4 && near[0] > 0.05, [far, near])
+  const longest = drop(1.3)[1]
+  ok('focinho muito comprido: a mandíbula não cai mais do que no de tamanho normal', longest < 0.55, longest)
+
+  // Focinho que aponta para baixo com o beiço pendendo na ponta (dragão vermelho): de frente os dentes de cima sumiam atrás dele.
+  const [cos, sin] = [Math.cos(0.5), Math.sin(0.5)]
+  const nose = new THREE.BoxGeometry(1, 1, 1.8, 24, 24, 48).translate(0, 0, 0.1)
+  const skin = nose.getAttribute('position')
+  for (let i = 0; i < skin.count; i++) if (skin.getZ(i) > 0.8 && skin.getY(i) > 0.02) skin.setZ(i, skin.getZ(i) + 0.12)
+  nose.rotateX(0.5)
+  const at = (y: number, z: number): V3 => [0, y * cos - z * sin, y * sin + z * cos]
+  const lm = { eyeLeft: [-0.5, 0.8, 0], eyeRight: [0.5, 0.8, 0], mouthLeft: [-0.5, 0, 0], mouthRight: [0.5, 0, 0], upperLip: at(0.02, 1.08), lowerLip: at(-0.02, 1.08) } as FaceLandmarks
+  const down = buildMuzzleRig(nose, muzzleFrame(lm)!, { gain: 1, mouth: true, eyes: false }, [lm.eyeLeft as V3, lm.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
+  const [face, bite] = [down.geometry, (down.mouth as THREE.Mesh).geometry]
+  const still = (g: THREE.BufferGeometry, i: number) => { const d = g.morphAttributes.position.find((q) => q.name === 'jawOpen')!; return Math.hypot(d.getY(i), d.getZ(i)) < 1e-6 }
+  const middle = (g: THREE.BufferGeometry, keep: (i: number) => boolean) => { const p = g.getAttribute('position'); return Math.min(...Array.from({ length: p.count }, (_, i) => (Math.abs(p.getX(i)) < 0.1 && p.getZ(i) > 0.75 && still(g, i) && keep(i) ? p.getY(i) : Infinity))) }
+  const white = bite.getAttribute('color')
+  const shown = middle(face, () => true) - middle(bite, (i) => white.getX(i) > 0.8)
+  ok('focinho que aponta para baixo: os dentes de cima passam do beiço', shown > 0.015, shown)
+
+  // Pescoço logo abaixo do queixo: a câmera leva a mandíbula além de 1, e ali ele atravessava o assoalho da boca.
+  const [jaw, neck] = [new THREE.BoxGeometry(1, 0.6, 2, 16, 16, 40), new THREE.BoxGeometry(0.8, 1, 0.6, 16, 20, 12).translate(0, -0.85, 0.35)]
+  const both = new THREE.BufferGeometry()
+  for (const name of ['position', 'normal', 'uv']) both.setAttribute(name, new THREE.Float32BufferAttribute([...jaw.getAttribute(name).array, ...neck.getAttribute(name).array], name === 'uv' ? 2 : 3))
+  both.setIndex([...jaw.index!.array, ...Array.from(neck.index!.array, (i) => i + jaw.getAttribute('position').count)])
+  const wideOpen = { eyeLeft: [-0.5, 0.8, 0], eyeRight: [0.5, 0.8, 0], mouthLeft: [-0.5, 0, 0], mouthRight: [0.5, 0, 0], upperLip: [0, 0.02, 1], lowerLip: [0, -0.02, 1] } as FaceLandmarks
+  const built = buildMuzzleRig(both, muzzleFrame(wideOpen)!, { gain: 1, mouth: true, eyes: false }, [wideOpen.eyeLeft as V3, wideOpen.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
+  const posed = (g: THREE.BufferGeometry, w: number) => { const [p, d] = [g.getAttribute('position'), g.morphAttributes.position.find((q) => q.name === 'jawOpen')!]; return Array.from({ length: p.count }, (_, i): V3 => [p.getX(i) + w * d.getX(i), p.getY(i) + w * d.getY(i), p.getZ(i) + w * d.getZ(i)]) }
+  const over = [1, 1.3].map((w) => {
+    const [flesh, mouth] = [posed(built.geometry, w), posed((built.mouth as THREE.Mesh).geometry, w)]
+    const throat = flesh.filter((q, i) => built.geometry.getAttribute('position').getY(i) < -0.33 && Math.abs(q[0]) < 0.25 && q[2] > 0.1)
+    return throat.filter((q) => mouth.some((b) => Math.hypot(b[0] - q[0], b[2] - q[2]) < 0.05 && b[1] < q[1] - 0.02)).length
+  })
+  ok('pescoço embaixo do queixo não atravessa a boca, nem na abertura máxima da câmera', over.every((c) => c === 0), over)
 }
 
 // ── Montar fora da linha principal dá o mesmo que na página, também ao remontar ──

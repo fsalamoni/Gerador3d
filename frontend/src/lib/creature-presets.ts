@@ -15,6 +15,8 @@ export interface CreaturePreset {
   hair?: HairOptions
   /** Pelo em camadas por cima da pele pintada. */
   fur?: boolean
+  /** Escamas com relevo, tirado da própria pintura. */
+  scales?: boolean
 }
 
 export const CREATURE_PRESETS: CreaturePreset[] = [
@@ -36,6 +38,7 @@ export const CREATURE_PRESETS: CreaturePreset[] = [
     label: 'Réptil / Dragão',
     eye: { pupilShape: 'slit-vertical', pupilNarrow: 0.18, irisColor: 0xc9a227, keepPainted: true, lowerLid: 0.55 },
     mouth: { fangs: true },
+    scales: true,
   },
   {
     id: 'canine',
