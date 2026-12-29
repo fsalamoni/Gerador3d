@@ -2,6 +2,30 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.95 — 2026-12-29 (répteis: pálpebra, boca e escamas; felinos: pelo, bigodes e orelhas)
+
+- Réptil, pálpebra fechada: a cor entra pelas beiras e se encontra no meio (`tautSkin`), com as escamas copiadas sem
+  entortar, dobra com sombra e mais relevo. Antes era um disco de uma cor só.
+- Réptil, boca: `sinkThroat` mede até `JAW_MAX` (a câmera leva a mandíbula a 1,3; o pescoço atravessava a língua no
+  grito); dente de cima cresce o que o beiço esconde; focinho muito comprido (Lz > 0,96) abre em ângulo menor.
+- `hide.ts` (`finishHide`): escama com relevo tirado da própria pintura e menos fosca no preset Réptil; boca de focinho
+  e língua/gengiva do felino com grão e saliva. Só desenho; a receita continua mandando no brilho.
+- Felino: `cat-face.ts` recolhe os bigodes esculpidos e põe 24 fios finos que reagem; orelhas reagem a susto, raiva e
+  riso; `closeHoles` tapa furos da bochecha. `fur.ts`: pelo em 28 camadas instanciadas por cima da pele, fora do
+  arquivo exportado (`shorn`). Desligável: `look.fur` na receita e a caixa "Pelo em 3D (felinos)".
+- Custo do pelo (medido no PC do dono): RTX 5060 Ti, 1920x1080, um personagem 0,5 a 0,6 ms sem e 1,5 a 1,6 ms com;
+  Mesa com dois, 1,1 ms sem e 3,0 a 3,1 ms com. Radeon 760M integrada, Mesa com dois: 5,1 a 6,3 ms sem e 12,9 a
+  13,1 ms com. `growFur` leva 30 a 45 ms por montagem.
+- Sem placa de vídeo (SwiftShader, llvmpipe) o pelo da espécie fica de fora (`softwareGl` em `rig-offthread.ts`): no
+  /obs o rosto levava 46 a 47 s para aparecer contra 11 s sem pelo. `look.fur: true` ainda força.
+- `rig-worker.ts` responde com erro quando a resposta não pode ser copiada; antes a página esperaria para sempre.
+- Mesa: a lista "Da sua biblioteca" mostra o nome dado ao personagem.
+- Conferido: `tests/rosto.ts` 337, `tests/ombros.ts` 24, painel do rig 14, mesa 22, reajuste 10, transmitir 17,
+  painel 11, `tsc` e builds.
+- Limites: três ou mais felinos com pelo em vídeo integrado devem passar de 16,7 ms (estimado, sem limite automático
+  ainda); GLB e USDZ com pelo não foram exportados de verdade (só OBJ testado); o `bumpMap` das escamas pode sair no
+  GLB como extensão. Sem teste com câmera de verdade nem dentro do OBS.
+
 ## 0.7.94 — 2026-12-29 (Minotauro, tabaxis, pupila em fenda, óculos)
 
 - Minotauro: some o fio de pele que atravessava a boca aberta; mandíbula de herbívoro.

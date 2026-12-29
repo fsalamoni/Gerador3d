@@ -130,6 +130,22 @@ function buffersOf(x: unknown, out = new Set<ArrayBuffer>()): ArrayBuffer[] {
 // ── Na página ─────────────────────────────────────────────────────────────────
 
 let worker: Worker | null = null
+
+let software: boolean | undefined
+/**
+ * Sem placa de vídeo o navegador desenha no processador, e as camadas do pelo deixavam o rosto 4 vezes mais lento para
+ * aparecer (46 s contra 10 s, medido). Aí o pelo da espécie fica de fora; `look.fur: true` na receita ainda o liga.
+ * ponytail: decide pelo nome do desenhista; medir o tempo de quadro e desligar seria mais justo com placa fraca de verdade.
+ */
+export function softwareGl(): boolean {
+  if (software !== undefined) return software
+  if (typeof document === 'undefined') return (software = false)
+  const gl = document.createElement('canvas').getContext('webgl2')
+  const info = gl?.getExtension('WEBGL_debug_renderer_info')
+  const name = gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : ''
+  gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  return (software = !gl || /swiftshader|llvmpipe|software|basic render/i.test(name))
+}
 let next = 0
 const waiting = new Map<number, (r: RigReply | null) => void>()
 
@@ -196,7 +212,7 @@ export async function applyRecipeOffthread(mesh: THREE.Mesh, r: AvatarRecipe): P
   if (!reply) {
     applyRecipe(mesh, r, await loadFaceTemplate())
     finishHide(mesh, r)
-    growFur(mesh, r.landmarks, r.look?.fur ?? presetById(r.presetId)?.fur)
+    growFur(mesh, r.landmarks, r.look?.fur ?? (presetById(r.presetId)?.fur && !softwareGl()))
     return
   }
   if ('error' in reply) throw new Error(reply.error)
@@ -221,7 +237,7 @@ export async function applyRecipeOffthread(mesh: THREE.Mesh, r: AvatarRecipe): P
   for (const c of reply.children) mesh.add(open(c))
   tintRecipe(mesh, r)
   finishHide(mesh, r)
-  growFur(mesh, r.landmarks, r.look?.fur ?? presetById(r.presetId)?.fur)
+  growFur(mesh, r.landmarks, r.look?.fur ?? (presetById(r.presetId)?.fur && !softwareGl()))
 }
 
 async function askFor(mesh: THREE.Mesh, source: THREE.BufferGeometry, recipe: AvatarRecipe): Promise<RigReply | null> {
