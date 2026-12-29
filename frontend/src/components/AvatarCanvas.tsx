@@ -28,7 +28,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm'
 import type { FaceFrame } from '../lib/face-tracking'
 import { applyFaceToProcedural, applyFaceToVrm, applyFaceToGlbMorphs, headLerp, renderLerp } from '../lib/avatar-mapping'
-import { computeFaceFrame, lipsFromCorners, restBoxes, type FaceLandmarks } from '../lib/face-frame'
+import { computeFaceFrame, faceYaw, lipsFromCorners, restBoxes, type FaceLandmarks } from '../lib/face-frame'
 import {
   applyEyeShine,
   applyRecipe,
@@ -50,7 +50,7 @@ import { bakeSkinnedMeshes } from '../lib/bake-skinned'
 import { addMissingNormals } from '../lib/smooth-normals'
 import { sourceGeometry, uncut } from '../lib/face-rig'
 import { applyRecipeOffthread } from '../lib/rig-offthread'
-import { bendNeck, type NeckBend } from '../lib/neck-bend'
+import { bendNeck, neckAtRest, turnAtNeck, type NeckBend } from '../lib/neck-bend'
 import type { Bounds3 } from '../lib/copilot-client'
 import { convertModelLocal } from '../lib/local-api'
 import { exportGlb, exportVrm, exportObj, exportUsdz, EXPORTED_MESH_NAME, type VrmMeta } from '../lib/avatar-export'
@@ -190,6 +190,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null)
   const rootRef = useRef<THREE.Object3D | null>(null) // vrm.scene or glbRoot
   const faceMeshRef = useRef<THREE.Mesh | null>(null)
+  const neckRef = useRef<NeckBend | null>(null)
   const baseTurnRef = useRef(new THREE.Quaternion()) // giro que põe o rosto de frente (modelo que olha de lado)
   const facesBackRef = useRef(false) // modelo de origem é VRM 0.x (olha para −Z)
   const markersRef = useRef<THREE.Group | null>(null)
@@ -232,7 +233,9 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       for (const p of points) {
         v.set(p.local[0], p.local[1], p.local[2])
         mesh.localToWorld(v)
-        group.add(makeMarker([v.x, v.y, v.z], p.color ?? 0x34d399, r))
+        const marker = makeMarker([v.x, v.y, v.z], p.color ?? 0x34d399, r)
+        marker.userData.local = new THREE.Vector3(...p.local)
+        group.add(marker)
       }
     },
     lipsFromCorners: (m) => {
@@ -298,13 +301,8 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       relookRef.current?.() // os globos são novos: o brilho escolhido volta
       const root = rootRef.current
       if (root) {
-        // As bolinhas dos pontos ficam na cena, não no modelo: giram junto, senão sobram no ar.
-        root.updateWorldMatrix(true, false)
-        const before = root.matrixWorld.clone().invert()
+        if (neckRef.current) neckAtRest(root, neckRef.current)
         turnToCamera(root, mesh, r.landmarks, baseTurnRef.current)
-        root.updateWorldMatrix(true, false)
-        const moved = root.matrixWorld.clone().multiply(before)
-        for (const c of markersRef.current?.children ?? []) c.position.applyMatrix4(moved)
         if (r.landmarks) settleRef.current?.(mesh, r.landmarks)
       }
       return names
@@ -486,11 +484,11 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       ? 'none'
       : (modelKind ?? (modelUrl.toLowerCase().endsWith('.vrm') ? 'vrm' : 'glb'))
 
-    function setHeadCam(y: number, dist: number, x = 0) {
-      camera.position.set(x, y, dist)
-      camera.lookAt(x, y, 0)
+    function setHeadCam(y: number, dist: number) {
+      camera.position.set(0, y, dist)
+      camera.lookAt(0, y, 0)
       if (controls) {
-        controls.target.set(x, y, 0)
+        controls.target.set(0, y, 0)
         controls.update()
       }
     }
@@ -512,21 +510,29 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
     function applyFit() {
       if (!fit) return
       const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
-      const v = viewRef.current
+      const v = interactive ? DEFAULT_VIEW : viewRef.current // ao marcar pontos, o rosto fica sempre no meio
       const half = Math.max(fit.halfH, fit.halfW / camera.aspect) / v.zoom // meia altura do que aparece
-      setHeadCam(fit.y - v.y * half, half / tan, -v.x * half * camera.aspect)
+      setHeadCam(fit.y, half / tan)
+      // Desloca a imagem, não a câmera: com a câmera andando, o personagem no canto era visto de lado e de cima, como se estivesse torto.
+      const [w, h] = [container!.clientWidth || 1, container!.clientHeight || 1]
+      if (v.x || v.y) camera.setViewOffset(w, h, (-v.x * w) / 2, (v.y * h) / 2, w, h)
+      else camera.clearViewOffset()
     }
     refitRef.current = applyFit
-    let neck: NeckBend | null = null
+    neckRef.current = null
     /** Base do quadro antes de haver rosto: o quadro nunca corta acima dela. */
     let floor = Infinity
     function settle(mesh: THREE.Mesh, lm: FaceLandmarks) {
       const root = rootRef.current
       if (!root) return
-      const line = shoulderLine(root, mesh, lm)
+      const bottom = shoulderLine(root, mesh, lm)
       // No VRM quem vira é o osso da cabeça: os ombros já ficam parados.
-      if (!vrm) neck = bendNeck(scene, root, baseTurnRef.current, line.neck, neck)
-      const next = headFit(root, Math.min(line.bottom, floor), Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)))
+      if (!vrm) {
+        const at = (p: FaceLandmarks['eyeLeft']) => mesh.localToWorld(new THREE.Vector3(...p))
+        const spot = { eyes: at(lm.eyeLeft).lerp(at(lm.eyeRight), 0.5), mouth: [lm.mouthLeft, lm.mouthRight, lm.upperLip, lm.lowerLip].map(at) }
+        neckRef.current = bendNeck(scene, root, baseTurnRef.current, modelMeshes(root), spot, neckRef.current)
+      }
+      const next = headFit(root, Math.min(bottom, floor), Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)))
       // Remontar por um ajuste miúdo não tira a câmera de onde a pessoa a pôs.
       if (fit && Math.abs(next.y - fit.y) + Math.abs(next.halfH - fit.halfH) < 0.03 * fit.halfH) return
       fit = next
@@ -740,10 +746,18 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
           _poseE.setFromQuaternion(_poseQ, 'YXZ')
           _headTgt.setFromEuler(_tmpE.set(_poseE.x * 0.55, -_poseE.y * 0.55, -_poseE.z * 0.55, 'YXZ'))
           glbRoot.quaternion.slerp(_headTgt.multiply(baseTurnRef.current), headLerp(delta))
+          if (neckRef.current) turnAtNeck(glbRoot, neckRef.current)
         }
         applyFaceToGlbMorphs(glbRoot, frame, renderLerp(delta), liveRef.current)
       } else if (proceduralHead) {
         if (frame) applyFaceToProcedural(proceduralHead, jaw, eyeL, eyeR, frame, 0.4)
+      }
+
+      // As marcas seguem o rosto: postas antes de o modelo ser virado para a frente, ficavam soltas no ar.
+      const marked = markersRef.current?.children
+      if (marked?.length && faceMeshRef.current) {
+        faceMeshRef.current.updateWorldMatrix(true, false)
+        for (const m of marked) if (m.userData.local) faceMeshRef.current.localToWorld(m.position.copy(m.userData.local))
       }
 
       renderer.render(scene, camera)
@@ -880,8 +894,10 @@ function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks 
   // Focinho comprido: a linha dos olhos até a ponta do lábio dá a frente com mais precisão.
   const eyes = new THREE.Vector3(...lm.eyeLeft).add(new THREE.Vector3(...lm.eyeRight)).multiplyScalar(0.5)
   const snout = new THREE.Vector3(...lm.upperLip).sub(eyes)
-  if (snout.length() > new THREE.Vector3(...lm.eyeLeft).distanceTo(new THREE.Vector3(...lm.eyeRight))) fwd.copy(snout)
+  const long = snout.length() > new THREE.Vector3(...lm.eyeLeft).distanceTo(new THREE.Vector3(...lm.eyeRight))
+  if (long) fwd.copy(snout)
   fwd.transformDirection(mesh.matrixWorld)
+  const dir = (a: FaceLandmarks['eyeLeft'], b: FaceLandmarks['eyeLeft']) => new THREE.Vector3(...b).sub(new THREE.Vector3(...a)).transformDirection(mesh.matrixWorld)
   // Arquivo deitado ou de cabeça para baixo (visto num busto gerado por IA, com a cabeça para +X):
   // primeiro põe o rosto de pé, pela linha da boca e pelos olhos acima dela.
   const up = frame.up.clone().transformDirection(mesh.matrixWorld)
@@ -895,7 +911,9 @@ function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks 
     fwd.applyQuaternion(stand)
   }
   const lying = stand.w < 0.999
-  const yaw = Math.atan2(fwd.x, fwd.z)
+  const turned = (d: THREE.Vector3) => d.applyQuaternion(stand)
+  const chin = long ? [turned(new THREE.Vector3(...lm.lowerLip).sub(eyes).transformDirection(mesh.matrixWorld))] : []
+  const yaw = faceYaw([fwd, ...chin], [turned(dir(lm.eyeLeft, lm.eyeRight)), turned(dir(lm.mouthLeft, lm.mouthRight))])
   if (!Number.isFinite(yaw) || (!lying && Math.abs(yaw) < 0.44)) return
   base.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yaw).multiply(stand)
   root.quaternion.copy(base)
@@ -912,13 +930,12 @@ function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks 
 }
 
 /** Altura dos ombros, pela distância dos olhos à boca. Num busto curto para antes do fim, para o corte de baixo não aparecer. */
-function shoulderLine(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks): { bottom: number; neck: [number, number] } {
+function shoulderLine(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks): number {
   root.updateWorldMatrix(true, true)
   const y = (a: FaceLandmarks['eyeLeft'], b: FaceLandmarks['eyeLeft']) => mesh.localToWorld(new THREE.Vector3(...a).add(new THREE.Vector3(...b)).multiplyScalar(0.5)).y
   const [eyes, mouth] = [y(lm.eyeLeft, lm.eyeRight), y(lm.mouthLeft, lm.mouthRight)]
   const face = Math.max(0, eyes - mouth)
-  const bottom = Math.max(new THREE.Box3().setFromObject(root).min.y + 0.1 * face, mouth - 1.6 * face)
-  return { bottom, neck: [bottom, Math.max(mouth - 0.7 * face, bottom + 0.3 * face)] }
+  return Math.max(new THREE.Box3().setFromObject(root).min.y + 0.1 * face, mouth - 1.6 * face)
 }
 
 /**

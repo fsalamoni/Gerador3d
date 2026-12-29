@@ -2,6 +2,25 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.91 — 2026-12-29 (cabeça solta dos ombros, personagem de frente e marcas no rosto)
+
+- Pescoço (`neck-bend.ts`): o que é cabeça e o que é ombro sai da ligação da malha (rosto 1, base do busto 0,
+  grade 3D de 56 células lida no shader), não mais só da altura. Ombreira, aljava e capa que sobem ao lado do
+  queixo ficam paradas; capuz, cabelo, chifre e orelha seguem a cabeça. A cabeça gira em volta do pescoço.
+- Enquadramento: arrastar o quadro desloca a imagem (`setViewOffset`) em vez de mover a câmera. Um quadro salvo
+  no canto mostrava o personagem de lado e de cima. No painel dos pontos o rosto fica sempre no meio.
+- Frente do personagem (`faceYaw`): valor do meio entre a linha do focinho, a dos olhos e a da boca. Em focinho
+  comprido, um lábio marcado meio olho de lado virava o personagem 27 graus; um clique que pegava a capa atrás
+  punha o personagem de costas.
+- Marcas dos pontos seguem o rosto a cada quadro: apareciam soltas no ar quando o modelo era virado para a frente.
+- Língua de focinho com ponta redonda e sulco; gengiva menos brilhante (faixa clara na boca do Correntes).
+- Conferido: `tests/ombros.ts` 20, `tests/rosto.ts` 288, painel do rig 14, mesa 22, reajuste 10, transmitir 17,
+  painel 11, `tsc` e builds. Na bancada: ombros parados em 20 personagens; Kobold do dono de frente em 7 poses;
+  mesa com 2 personagens a 59,9 quadros por segundo e p95 de 17 ms, igual à 0.7.90.
+- Limites: sem teste com câmera de verdade nem no OBS (só `/obs` no Chrome); o mapa do pescoço para a página
+  uma vez por montagem (0,1 a 0,25 s; 1,2 s num modelo de 1 milhão de vértices); no Gnomo e no Minotauro o alto
+  do ombro ainda acompanha um pouco a cabeça.
+
 ## 0.7.90 — 2026-12-28 (bigode, tipo de rosto em botões e aviso da boca)
 
 - Bigode por cima do lábio: o rig tirava a parte de baixo dele como se fosse dobra do lábio e ficava um rasgo com
