@@ -1,6 +1,7 @@
 // Confere o rig do rosto em casos que já falharam: olho de desenho maior que o humano e boca que já vem aberta.
 // Rodar em frontend/:  npx esbuild tests/rosto.ts --bundle --platform=node --define:import.meta.env={} --loader:.bin=file --outfile=node_modules/.cache/rosto.cjs && node node_modules/.cache/rosto.cjs
 import { grainOf, twinSkin } from '../src/lib/twin-skin'
+import { filmOf, sweep, wakeFilm } from '../src/lib/eye-film'
 import { FUR_NAME, furLength, growFur, shorn, thinFur } from '../src/lib/fur'
 import { finishHide } from '../src/lib/hide'
 import { readFileSync } from 'node:fs'
@@ -757,13 +758,15 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
     const uv = (edit as unknown as { channels: { size: number; data: number[] }[] }).channels.find((c) => c.size === 2)!.data
     const from = Array.from({ length: edit.count - before }, (_, i) => tone(uv[(before + i) * 2], uv[(before + i) * 2 + 1])[0])
     const front = Math.max(...Array.from({ length: edit.count - before }, (_, i) => edit.p[(before + i) * 3 + 2]))
-    return { made, front, red: from.filter((r) => r === 200).length / (from.length || 1), z: new DepthMap(edit.p, edit.tri, 2, -4, 41, 41, 0.05).at(3, -3) }
+    return { made, front, red: from.filter((r) => r === 200).length / (from.length || 1), z: new DepthMap(edit.p, edit.tri, 2, -4, 41, 41, 0.05).at(3, -3), open: ((m) => Array.from({ length: 60 * 38 }, (_, i) => m.at(2.4 + (i % 60) * 0.02, -3.37 + Math.floor(i / 60) * 0.02)).filter((d) => d < -1).length)(new DepthMap(edit.p, edit.tri, 2, -4, 101, 101, 0.02)) }
   }
   // Vermelho em volta do furo e couro logo abaixo.
   const [torn, gap, odd] = [scarf(1, 0, (_, y) => (y < -4 ? [90, 80, 70] : [200, 20, 30])), scarf(1, 4, () => [200, 20, 30]), scarf(1, 0, (x, y) => (Math.hypot(x - 3, y + 3) < 1.8 ? [200, 20, 30] : [20, 200, 30]))]
   ok('gato: furo no lenço é tapado com o mesmo pano', torn.made > 0 && near(torn.z, 0, 0.1) && torn.red === 1, torn)
   const under = scarf(1, 0, () => [200, 20, 30], -2.5)
   ok('gato: o remendo do lenço passa por baixo do queixo', under.made > 0 && under.front < 0.6, [under.made, under.front])
+  const buckle = scarf(1, 0, () => [200, 20, 30], -2.7)
+  ok('gato: encostado numa peça à frente, o remendo segue por baixo dela e não deixa fresta', buckle.made > 0 && buckle.open === 0 && buckle.front < 0.6, [buckle.made, buckle.open, buckle.front])
   ok('gato: vão entre duas peças e pano sem par ficam como estão', gap.made === 0 && odd.made === 0, [gap.made, odd.made])
 }
 
@@ -1537,6 +1540,7 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
   }
   /** Cor média (vermelho, verde, azul) da pálpebra fechada de cada olho. `skin`: tinta da pele naquele ponto, a tantos raios do olho. `part`: só esse pedaço, de 0 a 1 de um canto ao outro. */
   let shell: THREE.Mesh | null = null
+  let body: THREE.BufferGeometry | null = null
   const lidTone = (skin: (far: number, p: THREE.Vector3) => number, scaly = false, part = [0, 1], facing?: V3) => {
     const ball = (s: number) => ink(new THREE.SphereGeometry(r, 160, 120).translate(c[0] * s, c[1], c[2]), (p) => {
       const d = p.sub(new THREE.Vector3(c[0] * s, c[1], c[2])).normalize()
@@ -1547,8 +1551,9 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
     const m = { eyeLeft: eyeOf(-1), eyeRight: eyeOf(1), mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
     const whole = mergeGeometries([head, ball(-1), ball(1)])!
     if (facing) for (let i = 0; i < whole.attributes.normal.count; i++) whole.attributes.normal.setXYZ(i, ...facing)
-    const { lids } = buildMuzzleRig(whole, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true, ...(scaly && { eyeOptions: { lowerLid: 0.6 } }) }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ map: new THREE.Texture({ width: 6, height: 1 } as unknown as HTMLImageElement) }), 'm', 'l')
+    const { lids, geometry } = buildMuzzleRig(whole, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true, ...(scaly && { eyeOptions: { lowerLid: 0.6 } }) }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ map: new THREE.Texture({ width: 6, height: 1 } as unknown as HTMLImageElement) }), 'm', 'l')
     shell = lids
+    body = geometry
     const px = (lids!.material as THREE.MeshStandardMaterial).map!.image as { data: Uint8Array; width: number; height: number }
     const at = lids!.geometry.getAttribute('uv')
     return [0, 1].map((e) => [0, 1, 2].map((k) => {
@@ -1566,14 +1571,47 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
   // Com a luz de uma bola, a claridade quebrava na beira e a pálpebra fechada parecia um ovo encaixado na órbita (dragões).
   lidTone(() => 0, true, [0, 1], [0, -1, 0])
   const tilt = shell!.geometry.getAttribute('normal')
+  const film = filmOf.get(shell!.geometry)
+  const inside = [0, 1].map((e) => { const x = [...film?.film ?? []].flatMap((q, i, all) => (i % 3 === 0 && all[i + 2] === e ? [[q, Math.abs(film!.position[i])]] : [])); return x.length > 0 && Math.min(...x.filter((q) => q[0] > 0.9).map((q) => q[1])) > Math.max(...x.filter((q) => q[0] < 0.1).map((q) => q[1])) })
+  const lidMesh = shell!
+  wakeFilm(lidMesh)
+  lidMesh.onBeforeRender(null as never, null as never, null as never, null as never, null as never, null as never)
+  const idle = lidMesh.children.length
+  // Olho fechado, visto de frente para ele: quanto do globo pintado ainda aparece na metade de baixo.
+  const [cover, flesh] = [lidMesh, new THREE.Mesh(body!, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }))]
+  ;(cover.material as THREE.Material).side = THREE.DoubleSide
+  for (const name of ['eyeBlinkLeft', 'eyeBlinkRight']) cover.morphTargetInfluences![cover.morphTargetDictionary![name]] = 1
+  let [bare, tried] = [0, 0]
+  for (const s of [-1, 1]) for (let x = -12; x <= 12; x++) for (let y = -12; y < 0; y++) {
+    const side = new THREE.Vector3(0, 1, 0).cross(look(s)).normalize()
+    const from = new THREE.Vector3(c[0] * s, c[1], c[2]).addScaledVector(side, (x / 12) * r).addScaledVector(look(s).cross(side), (y / 12) * r).addScaledVector(look(s), 1)
+    const ray = new THREE.Raycaster(from, look(s).negate())
+    const [a, b] = [ray.intersectObject(cover, false)[0], ray.intersectObject(flesh)[0]]
+    if (!b || Math.abs(b.point.distanceTo(new THREE.Vector3(c[0] * s, c[1], c[2])) - r) > 0.01 * r) continue
+    tried++
+    if (!(a && a.distance < b.distance)) bare++
+  }
   const down = [...Array(275).keys()].map((i) => -tilt.getY(i)) // a folha de cima: 11 fileiras de 25, da beira para o encontro
   ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = own
   ok('réptil: a pálpebra é clara do lado da pele clara e escura do lado da escura', [0, 1].every((e) => Math.max(one[e][0], other[e][0]) > 1.4 * Math.min(one[e][0], other[e][0])), [one, other])
   ok('réptil: em pele de uma cor só, a pálpebra tem essa cor, sem o aro do globo', flat.every((q) => near(q[0], 150, 12)) && scaleRing[1][1] / scaleRing[1][0] < 0.45, [flat, scaleRing])
   ok('pálpebra: na beira a luz é a da pele vizinha, e no miolo é a do globo', down.slice(0, 25).every((q) => q > 0.6) && Math.min(...down.slice(137, 175)) < 0, [Math.min(...down.slice(0, 25)), Math.min(...down.slice(137, 175))])
+  ok('réptil: com o olho fechado não sobra pintura do olho embaixo, nem no canto que passa do oval', tried > 100 && bare < 0.02 * tried, `${bare}/${tried}`)
+  ok('membrana do olho: no réptil há uma em cada olho, e ela avança do canto de dentro para o de fora', inside.every(Boolean), inside)
+  ok('membrana do olho: com o olho parado ela não está na cena, nem iria para o arquivo exportado', idle === 0, idle)
   ok('pálpebra: o aro da cor do globo não vira pele', ring[1][1] / ring[1][0] < 0.45, ring)
   ok('pálpebra: pele escura num olho só não escurece a do outro', dusk[1][0] > 0.9 * 150 && dusk[0][0] < 80, dusk)
   ok('pálpebra: espinho azul de cima não risca a pálpebra', spike.every((q) => q[2] / q[0] < 0.28), spike)
+}
+
+// ── Membrana do olho do réptil: passa numa piscada e nunca fica parada no meio do olho ──
+{
+  const play = (blinks: number[]) => { const s = { cover: 0, on: false, was: 0 }; return blinks.map((b) => { sweep(s, b, 1 / 60); return s.cover }) }
+  const quick = play([0, 0.2, 0.5, 0.8, 1, 1, 1, 0.7, 0.4, 0.1, ...Array(20).fill(0)])
+  ok('membrana do olho: cobre na piscada, ainda aparece com o olho abrindo e recolhe toda', Math.max(...quick) > 0.9 && quick[9] > 0.4 && quick.at(-1) === 0, quick.map((q) => +q.toFixed(2)))
+  ok('membrana do olho: fechar devagar não a chama', Math.max(...play(Array.from({ length: 80 }, (_, i) => i / 79))) === 0)
+  const held = play([0, 0.2, 0.45, ...Array(40).fill(0.45)])
+  ok('membrana do olho: olho semicerrado de repente não a deixa parada', held.at(-1) === 0, held.at(-1))
 }
 
 // ── Pintura nítida de um lado e borrada do outro: o grão vem do lado bom (draconato vermelho) ──

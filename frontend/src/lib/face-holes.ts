@@ -76,13 +76,16 @@ export function closeHoles<M extends Front>(edit: EditMesh, map: (x0: number, y0
     if (!edge.length) return 0
     const swatch = clothes && stamp(patch, edge)
     if (clothes && !swatch) return 0
+    // Encostado na fivela o pano segue por baixo dela: parando antes, sobrava uma fresta serrilhada.
+    const under = new Set([...patch].flatMap(near).flatMap(near).filter((o) => !patch.has(o) && z[o] >= top))
+    for (const o of under) patch.add(o)
     // Pele esticada como um tambor entre as beiras.
     const tuck = new Set(edge)
     const mean = edge.reduce((s, c) => s + z[c], 0) / edge.length
     const level = new Map([...patch].map((c): [number, number] => [c, tuck.has(c) ? z[c] - 0.04 : mean]))
     const free = [...patch].filter((c) => !tuck.has(c))
     for (let pass = 0; pass < 400; pass++) for (const c of free) { const l = near(c).filter((o) => level.has(o)); level.set(c, l.reduce((s, o) => s + level.get(o)!, 0) / l.length) }
-    for (const c of free) if (!pit.has(c)) level.set(c, Math.max(level.get(c)!, z[c] + 0.03))
+    for (const c of free) if (!pit.has(c)) level.set(c, under.has(c) ? Math.min(level.get(c)!, z[c] - 0.05) : Math.max(level.get(c)!, z[c] + 0.03))
     // Pintura: a da pele além da beira mais próxima, espelhada para continuar o pelo. Embaixo fica a sombra da pálpebra:
     // de lá vale só a cor da própria beira, e a testa tem preferência.
     const skinAt = (c: number) => {

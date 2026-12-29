@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { AvatarRecipe } from './avatar-recipe'
 import { presetById } from './creature-presets'
+import { filmOf, wakeFilm } from './eye-film'
 import { GRAIN_TOP, grainOf, type Grain } from './twin-skin'
 
 /**
@@ -19,8 +20,10 @@ export function finishHide(mesh: THREE.Mesh, r: AvatarRecipe): void {
     m.roughness = r.material?.roughness ?? (on ? Math.min(plain.roughness, 0.62) : plain.roughness)
     lend(m, on ? grainOf.get(mesh.geometry) : undefined)
   }
+  const films: THREE.Mesh[] = []
   const cat = !!presetById(r.presetId)?.mouth?.cat
-  mesh.traverse((o) => { if (o.name.endsWith('_muzzle') || (cat && /_(tongue|gums|inner)$/.test(o.name))) wet(o as THREE.Mesh) })
+  mesh.traverse((o) => { if (filmOf.has((o as THREE.Mesh).geometry)) films.push(o as THREE.Mesh); if (o.name.endsWith('_muzzle') || (cat && /_(tongue|gums|inner)$/.test(o.name))) wet(o as THREE.Mesh) })
+  films.forEach(wakeFilm)
 }
 
 const lent = new WeakMap<THREE.Material, { value: THREE.DataTexture | null }>()

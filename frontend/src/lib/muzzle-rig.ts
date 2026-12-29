@@ -13,6 +13,7 @@
  */
 import * as THREE from 'three'
 import { grainOf, twinSkin } from './twin-skin'
+import { filmOf, type Film } from './eye-film'
 import { EditMesh } from './face-mesh-cut'
 import type { FaceLandmarks, V3 } from './face-frame'
 import type { EyeOptions, FaceLook, MouthOptions } from './face-rig'
@@ -787,6 +788,18 @@ export function buildMuzzleRig(
         whole = new Set([...far.keys()].filter((k) => far[k] && Math.hypot((((k % SIDE) - HALF) * STEP - mid[0]) / half[0], ((Math.floor(k / SIDE) - HALF) * STEP - mid[1]) / half[1]) < 1))
       }
     }
+    // Réptil: o oval deixava de fora o canto da pintura que foge dele, e com o olho fechado sobrava uma nesga de íris (kobold).
+    if (vivid && opts.eyeOptions?.lowerLid !== undefined) {
+      const box = [[...whole].map((k) => k % SIDE), [...whole].map((k) => Math.floor(k / SIDE))].map((q) => [(Math.min(...q) + Math.max(...q)) / 2, (Math.max(...q) - Math.min(...q) + 1) / 2])
+      // A cor mais viva do miolo: a leitura do globo esculpido não traz a da íris.
+      const lively = [...whole].filter((k) => tone[k] && Math.hypot(((k % SIDE) - box[0][0]) / box[0][1], (Math.floor(k / SIDE) - box[1][0]) / box[1][1]) < 0.6).map((k) => tone[k]!).sort((p, q) => Math.hypot(q[1], q[2]) - Math.hypot(p[1], p[2]))
+      const [, ia, ib] = lively[Math.floor(0.1 * lively.length)] ?? [0, 0, 0]
+      const iris = (k: number) => { const q = tone[k]; const own = q ? Math.hypot(q[1], q[2]) : 0; return own > 0.4 * Math.hypot(ia, ib) && q![1] * ia + q![2] * ib > 0.95 * own * Math.hypot(ia, ib) }
+      // Só da metade para baixo: em cima, o que passa do oval é a pálpebra esculpida.
+      const close = (k: number) => Math.floor(k / SIDE) < box[1][0] && Math.hypot(((k % SIDE) - box[0][0]) / box[0][1], (Math.floor(k / SIDE) - box[1][0]) / box[1][1]) < 1.35
+      // Íris apagada tem a cor da pele em volta (lagarto): ali a cor não diz onde o olho acaba.
+      if (Math.hypot(ia, ib) > 30) for (const k of whole) for (const i of [k - 1, k + 1, k - SIDE, k + SIDE]) if (far[i] && close(i) && iris(i) && i % SIDE > 3 && i % SIDE < SIDE - 4 && i > 4 * SIDE && i < SIDE * (SIDE - 4)) whole.add(i)
+    }
     const cols = [...whole].map((k) => k % SIDE)
     const rows = [...whole].map((k) => Math.floor(k / SIDE))
     const [x0, x1] = [Math.min(...cols), Math.max(...cols)]
@@ -1303,6 +1316,32 @@ export function buildMuzzleRig(
     }
   }
 
+  /** Membrana do olho: rente à pintura, por baixo das pálpebras, com a borda enterrada na pele. */
+  function buildFilm(paints: Paint[]): Film {
+    const [ROWS, COLS, OVER] = [14, 20, 0.15]
+    const [position, normal, film, index]: number[][] = [[], [], [], []]
+    paints.forEach((p, e) => {
+      const from = (az: number, el: number) => [0, 1, 2].map((k) => Math.cos(el) * (Math.cos(az) * p.n[k] + Math.sin(az) * p.a[k]) + Math.sin(el) * p.b[k])
+      const inner = Math.abs(p.c[0] + p.R * from(p.az[0], 0)[0]) < Math.abs(p.c[0] + p.R * from(p.az[1], 0)[0])
+      const base = position.length / 3
+      for (let j = 0; j <= ROWS; j++) for (let k = 0; k <= COLS; k++) {
+        const az = p.az[0] - OVER + ((p.az[1] - p.az[0] + 2 * OVER) * k) / COLS
+        const [low, high] = p.edge(Math.max(p.az[0], Math.min(p.az[1], az)))
+        const el = low - OVER + ((high - low + 2 * OVER) * j) / ROWS
+        const out = Math.max(0, low - el, el - high, p.az[0] - az, az - p.az[1])
+        const d = from(az, el)
+        const r = p.skin(az, el) + (0.024 - 0.5 * out) * p.R
+        position.push(...toMesh(p.c[0] + r * d[0], p.c[1] + r * d[1], p.c[2] + r * d[2]))
+        normal.push(...new THREE.Vector3(...turn(d[0], d[1], d[2])).normalize().toArray())
+        const f = (az - p.az[0]) / (p.az[1] - p.az[0])
+        film.push(inner ? f : 1 - f, (2 * (el - low)) / (high - low || 1) - 1, e)
+        if (j < ROWS && k < COLS) { const q = base + j * (COLS + 1) + k; index.push(q, q + 1, q + COLS + 1, q + 1, q + COLS + 2, q + COLS + 1) }
+      }
+    })
+    const color = skinColor(material as THREE.MeshStandardMaterial, source, around).clone().lerp(new THREE.Color(0.4, 0.42, 0.38), 0.5)
+    return { position: Float32Array.from(position), normal: Float32Array.from(normal), film: Float32Array.from(film), index: Uint16Array.from(index), color: color.toArray(), rise: opts.eyeOptions?.lowerLid ?? 0.2 }
+  }
+
   /** Pálpebras: duas cascas sobre o globo; a de cima desce a maior parte, a de baixo sobe o resto. */
   function buildLids(): THREE.Mesh {
     /** Quanto do olho a pálpebra de baixo sobe: no réptil é ela que fecha a maior parte. */
@@ -1492,6 +1531,8 @@ export function buildMuzzleRig(
   })
   morphs.push({ name: 'tongueOut', position: new Float32Array(n * 3) })
   const lids = eyes.length && opts.eyes ? buildLids() : null
+  // Só no réptil: num gato sadio a terceira pálpebra não aparece.
+  if (lids && opts.eyeOptions?.lowerLid !== undefined && eyes.length === 2 && eyes.every((eye) => eye.paint)) filmOf.set(lids.geometry, buildFilm(eyes.map((eye) => eye.paint!)))
   const names = [...morphs.map((q) => q.name), ...(lids ? eyes : []).flatMap((eye) => [`eyeBlink${eye.name}`, `eyeSquint${eye.name}`])]
   const geometry = edit.toGeometry(toMesh, morphs, new Float32Array(n * 3), n)
   if (!source.getAttribute('normal')) geometry.computeVertexNormals()
