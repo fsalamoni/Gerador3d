@@ -14,7 +14,7 @@
 import * as THREE from 'three'
 import { EditMesh } from './face-mesh-cut'
 import type { FaceLandmarks, V3 } from './face-frame'
-import type { FaceLook, MouthOptions } from './face-rig'
+import type { EyeOptions, FaceLook, MouthOptions } from './face-rig'
 import { findMouthGap, shutMouth, throatDark, throatFilm } from './mouth-gap'
 import { lab } from './painted-eye'
 
@@ -79,6 +79,8 @@ export function muzzleFrame(lm: FaceLandmarks): Muzzle | null {
 
 /** Quanto de pálpebra, em radianos, cada altura da faixa de pele cobre antes de voltar. */
 const PELT_BAND = 0.9
+/** Faixa de pele de onde vem o grão da pálpebra, em raios do olho. */
+const GRAIN_BAND = 0.4
 
 export interface MuzzleRig {
   geometry: THREE.BufferGeometry
@@ -94,7 +96,7 @@ export interface MuzzleRig {
 type Delta = (x: number, y: number, z: number, lower: boolean) => V3 | null
 
 export function buildMuzzleRig(
-  source: THREE.BufferGeometry, m: Muzzle, opts: { gain: number; mouth: boolean; eyes: boolean; mouthOptions?: MouthOptions; look?: FaceLook },
+  source: THREE.BufferGeometry, m: Muzzle, opts: { gain: number; mouth: boolean; eyes: boolean; mouthOptions?: MouthOptions; look?: FaceLook; eyeOptions?: EyeOptions },
   eyePoints: [V3, V3], material: THREE.Material, groupName: string, lidName: string,
 ): MuzzleRig {
   const { origin: o, right: r, up: u, fwd: w, width: W, length: Lz } = m
@@ -225,21 +227,22 @@ export function buildMuzzleRig(
     const r = z + (gap ? HINGE_BACK : 0)
     return [0, y * Math.cos(a) - r * Math.sin(a) - y, y * Math.sin(a) + r * Math.cos(a) - r]
   }
-  const side = (x: number, s: number) => smooth((x * s + 0.05) / 0.25)
   const along = (z: number, a: number, b: number) => smooth((z - a * Lz) / (0.2 * Lz)) * (1 - smooth((z - b * Lz) / (0.2 * Lz)))
   /** Beiço de cima (ou de baixo) de um lado: sobe mostrando os dentes. */
-  const lip = (s: number, upper: boolean, amount: number): Delta => (x, y, z, lower) => {
+  const lip = (s: number, upper: boolean, amount: number, from = 0.4, to = 1.5): Delta => (x, y, z, lower) => {
     if (lower === upper || z <= 0) return null
-    const k = side(x, s) * along(z, 0.1, 0.85) * (1 - smooth(Math.abs(y - seamAt(x, z)) / 0.22))
+    // Morre antes do canto: em focinho largo a subida seca lá deixava a boca em trapézio.
+    const k = smooth((x * s + 0.2) / 0.4) * (1 - smooth((Math.abs(x) - 0.15) / 0.35)) * along(z, from, to) * (1 - smooth(Math.abs(y - seamAt(x, z)) / 0.22))
     return k > 1e-4 ? [0, (upper ? 1 : -1) * amount * k, 0] : null
   }
   /**
    * A linha da boca de um lado, mais quanto mais longe do meio, com os dois beiços juntos (não abre fresta). O canto fica
-   * lá atrás do focinho: mexer só nele, para trás, de frente não se via (sorriso do draconato).
+   * lá atrás do focinho: mexer só nele, para trás, de frente não se via (sorriso do draconato). O meio fica reto: subindo
+   * desde o centro, a boca virava um V.
    */
   const line = (s: number, out: number, lift: number, back: number): Delta => (x, y, z) => {
     const d = y - seamAt(x, z)
-    const k = smooth((x * s) / 0.38) * (z > 0 ? 1 : Math.exp(-((z / 0.3) ** 2))) * Math.exp(-((d / 0.24) ** 2))
+    const k = smooth((x * s - 0.1) / 0.36) * (z > 0 ? 1 : Math.exp(-((z / 0.3) ** 2))) * Math.exp(-((d / 0.24) ** 2))
     return k > 0.02 ? [out * s * k, lift * k, -back * k] : null
   }
   const sum = (...parts: Delta[]): Delta => (x, y, z, lower) => {
@@ -269,7 +272,8 @@ export function buildMuzzleRig(
         // Beiço e canto andam pouco: somados (sorriso + beiço de cima) têm de abrir menos que a
         // altura de um dente (0,065), senão a boca fechada mostra uma faixa escura (visto pelo dono
         // no kobold).
-        [`noseSneer${name}`, lip(s, true, 0.045 * soft)],
+        // Rosnado: sobe a ponta do focinho, sobre as presas. Na bochecha, atrás dela, abria um buraco escuro (kobold do dono).
+        [`noseSneer${name}`, lip(s, true, 0.05 * soft)],
         // Boca que já vem aberta no modelo tem os dentes dela lá embaixo: só com o beiço, o sorriso não os mostrava (lobo).
         [`mouthUpperUp${name}`, gap ? sum(lip(s, true, 0.025 * soft), open(GAPE * 0.4 * soft)) : lip(s, true, 0.025 * soft)],
         [`mouthLowerDown${name}`, lip(s, false, 0.025 * soft)],
@@ -1053,6 +1057,10 @@ export function buildMuzzleRig(
   /** A pele em volta de cada olho pintado, com o olho tapado por ela: a pele de cima e a de baixo dobram para dentro da abertura, como numa
    *  pálpebra de verdade. A pálpebra lê o ponto onde ela para, então na beira a cor é a da pele ali, sem recorte. `null` sem textura ou com pouca pele. */
   function lidSkin(): { map: THREE.DataTexture; at: (e: number, az: number, el: number) => [number, number] } | null {
+    // Escama: a pele rente ao olho é só a sombra da órbita, e o tom vem de mais longe. No pelo a beira escura é do próprio
+    // bicho: clareada, a pálpebra do lobo parecia um olho aberto.
+    const scaly = opts.eyeOptions?.lowerLid !== undefined
+    const AROUND_EYE = scaly ? [0.15, 0.3, 0.45, 0.6] : [0.05, 0.1, 0.2, 0.3]
     const uv = source.getAttribute('uv')
     const texel = uv ? readTexels(material as THREE.MeshStandardMaterial, 2048) : null
     if (!texel || !eyes.every((eye) => eye.paint)) return null
@@ -1143,12 +1151,22 @@ export function buildMuzzleRig(
         const [k, f] = [Math.floor(y) * N + x, y % 1]
         return hue[from[k] * 3 + c] * (1 - f) + hue[from[k + N] * 3 + c] * f
       }
-      const brink = rim.flatMap((q, x) => (q ? [0.05, 0.1, 0.2, 0.3].flatMap((d) => [q[0] - d, q[1] + d]).map((el) => read(x, el, 0) * 0.3 + read(x, el, 1) * 0.59 + read(x, el, 2) * 0.11) : [])).sort((a, b) => a - b)
+      // Grão da pele (escama, pelo): a claridade de cada ponto sobre a média em volta. Esticada para cobrir o olho, a pele perdia o grão e a pálpebra parecia um ovo liso.
+      const bright = Float32Array.from({ length: N * N }, (_, k) => hue[from[k] * 3] * 0.3 + hue[from[k] * 3 + 1] * 0.59 + hue[from[k] * 3 + 2] * 0.11)
+      const total = new Float64Array((N + 1) * (N + 1))
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) total[(y + 1) * (N + 1) + x + 1] = bright[y * N + x] + total[y * (N + 1) + x + 1] + total[(y + 1) * (N + 1) + x] - total[y * (N + 1) + x]
+      const grain = (x: number, el: number) => {
+        const y = Math.max(0, Math.min(N - 1, Math.round(cellOf(el))))
+        const [x0, x1, y0, y1] = [Math.max(0, x - 6), Math.min(N, x + 7), Math.max(0, y - 6), Math.min(N, y + 7)]
+        const mean = (total[y1 * (N + 1) + x1] - total[y0 * (N + 1) + x1] - total[y1 * (N + 1) + x0] + total[y0 * (N + 1) + x0]) / ((x1 - x0) * (y1 - y0))
+        return Math.min(1.35, Math.max(0.72, (bright[y * N + x] + 4) / (mean + 4)))
+      }
+      const brink = rim.flatMap((q, x) => (q ? AROUND_EYE.flatMap((d) => [q[0] - d, q[1] + d]).map((el) => read(x, el, 0) * 0.3 + read(x, el, 1) * 0.59 + read(x, el, 2) * 0.11) : [])).sort((a, b) => a - b)
       // Cor comum da pele rente ao olho: mediana de cada canal nas mesmas linhas do `brink`.
-      const near = rim.flatMap((q, x) => (q ? [0.05, 0.1, 0.2, 0.3].flatMap((d) => [q[0] - d, q[1] + d]).map((el) => [0, 1, 2].map((c) => read(x, el, c))) : []))
+      const near = rim.flatMap((q, x) => (q ? AROUND_EYE.flatMap((d) => [q[0] - d, q[1] + d]).map((el) => [0, 1, 2].map((c) => read(x, el, c))) : []))
       const common = [0, 1, 2].map((c) => near.map((q) => q[c]).sort((a, b) => a - b)[near.length >> 1] ?? 128)
       const commonLight = Math.max(1, common[0] * 0.3 + common[1] * 0.59 + common[2] * 0.11)
-      calms.push(brink[Math.floor(0.5 * brink.length)] ?? 255)
+      calms.push(brink[Math.floor((scaly ? 0.62 : 0.5) * brink.length)] ?? 255)
       // Pele escura só em volta de um dos olhos (lagarto, 28 contra 88) não vale para o outro: nos demais o menor é 0,64 do maior.
       fills.push(() => { const low = Math.min(...calms); const calm = low < 0.5 * calms[e] ? calms[e] : low; for (let k = 0; k < N * N; k++) {
         const [x, el] = [k % N, spotOf(Math.floor(k / N))]
@@ -1158,13 +1176,18 @@ export function buildMuzzleRig(
         // Metade do caminho: o reflexo inteiro trazia a crista da sobrancelha para o meio da pálpebra. E escama com brilho não passa da pele rente ao olho.
         const tone = [0, 1, 2].map((c) => (inside ? (1 - w) * read(x, q[0] - 0.5 * (el - q[0]), c) + w * read(x, q[1] + 0.5 * (q[1] - el), c) : read(x, el, c)))
         const light = tone[0] * 0.3 + tone[1] * 0.59 + tone[2] * 0.11
-        const dim = inside && light > calm ? (calm + 0.3 * (light - calm)) / light : 1
+        // Rente ao olho a pele é a sombra da órbita: a pálpebra inteira nesse tom parecia um remendo escuro. No miolo ela clareia até o tom comum.
+        const dim = !inside ? 1 : light > calm ? (calm + 0.3 * (light - calm)) / light : 1 + (scaly ? 0.8 : 0) * smooth(Math.min(el - q[0], q[1] - el) / (0.3 * (q[1] - q[0]))) * (calm / Math.max(8, light, 0.4 * calm) - 1)
         // Espinho azul da sobrancelha riscava a pálpebra (dragão vermelho): longe da beira, matiz estranho cede à cor comum, na mesma claridade.
         if (inside) {
           const plain = common.map((c) => (c * light) / commonLight)
           const odd = Math.hypot(...tone.map((c, k) => c - plain[k])) / Math.max(20, light)
           const pull = smooth((odd - 0.1) / 0.3) * smooth(Math.min(el - q[0], q[1] - el) / (0.2 * (q[1] - q[0])))
           for (let c = 0; c < 3; c++) tone[c] += pull * (plain[c] - tone[c])
+          // Em tamanho natural, indo e voltando na faixa logo abaixo do olho.
+          const deep = (el - q[0]) % (2 * GRAIN_BAND)
+          const scale = 1 + smooth(Math.min(el - q[0], q[1] - el) / 0.15) * (grain(x, q[0] - 0.04 - (deep < GRAIN_BAND ? deep : 2 * GRAIN_BAND - deep)) - 1)
+          for (let c = 0; c < 3; c++) tone[c] = Math.min(255, tone[c] * scale)
         }
         for (let c = 0; c < 3; c++) px[((k - x) * eyes.length + e * N + x) * 4 + c] = own[c] * dim * tone[c]
       } })
@@ -1181,6 +1204,8 @@ export function buildMuzzleRig(
 
   /** Pálpebras: duas cascas sobre o globo; a de cima desce a maior parte, a de baixo sobe o resto. */
   function buildLids(): THREE.Mesh {
+    /** Quanto do olho a pálpebra de baixo sobe: no réptil é ela que fecha a maior parte. */
+    const rise = opts.eyeOptions?.lowerLid ?? 0.2
     const [ROWS, COLS] = eyes.some((eye) => eye.paint) ? [10, 24] : [16, 32]
     const look = skinAround()
     const hide = eyes.some((eye) => !eye.paint) ? look : null
@@ -1215,11 +1240,11 @@ export function buildMuzzleRig(
         const [from, to]: V3[][] = [[], []]
         const dye: THREE.Color[] = []
         for (let j = 0; j <= ROWS; j++) for (let k = 0; k <= COLS; k++) {
-          const over = fit ? 0.05 : 0 // passa da beira, por baixo da pele: quem recorta a pálpebra é a própria pele
+          const over = fit ? 0.15 : 0 // passa da beira, por baixo da pele: quem recorta a pálpebra é a própria pele
           const az = paint.az[0] - over + ((paint.az[1] - paint.az[0] + 2 * over) * k) / COLS
           const [low, high] = paint.edge(az).map((q, i) => q + (i ? over : -over))
           // As duas se encontram perto da beira de baixo, uma um pouco por cima da outra.
-          const [start, end] = upper ? [high, low + 0.16 * (high - low)] : [low, low + 0.2 * (high - low)]
+          const [start, end] = upper ? [high, low + (rise - 0.04) * (high - low)] : [low, low + rise * (high - low)]
           const el = start + ((end - start) * j) / ROWS
           from.push(spot(az, start, paint.skin(az, start) + 0.02 * eye.R))
           const sunk = fit ? smooth(Math.min(j / 2, k / 2, (COLS - k) / 2) / 1) : 1
@@ -1250,7 +1275,7 @@ export function buildMuzzleRig(
       }
       const strip = pelt ? null : strips.get(ball) ?? null
       // [margem de onde sai, fração do caminho que percorre (negativa: sobe)]
-      for (const [edge, share] of [[eye.top + 0.06, 0.72], [eye.bottom - 0.06, -0.33]]) {
+      for (const [edge, share] of [[eye.top + 0.06, 0.92 - rise], [eye.bottom - 0.06, -0.13 - rise]]) {
       const base = at.length / 3
       if (eye.paint) drawnSheet(eye.paint, share > 0)
       else for (let j = 0; j <= ROWS; j++) {
@@ -1308,17 +1333,23 @@ export function buildMuzzleRig(
     })
     geo.setAttribute('normal', new THREE.BufferAttribute(normal, 3))
     geo.morphTargetsRelative = true
-    geo.morphAttributes.position = eyes.flatMap((eye) => [['eyeBlink', 1], ['eyeSquint', 0.35]].map(([name, amount]) => {
+    geo.morphAttributes.position = eyes.flatMap((eye) => [['eyeBlink', 1, 1], ['eyeSquint', 0, 0.5]].map(([name, above, below]) => {
       const d = shut.get(eye.name)!
       const attr = new THREE.BufferAttribute(new Float32Array(count * 3), 3)
-      for (let i = 0; i < count; i++) if (d[i * 3] !== undefined) attr.setXYZ(i, ...turn(d[i * 3] * +amount, d[i * 3 + 1] * +amount, d[i * 3 + 2] * +amount))
+      // Olho apertado (riso): só a de baixo sobe, empurrada pela bochecha. Um pedaço da de cima aparecia como um arco solto sobre o olho;
+      // no olho pintado a de baixo também não, que a bochecha do sorriso a atravessa e sobrava um risco.
+      const sheet = (ROWS + 1) * (COLS + 1)
+      for (let i = 0; i < count; i++) {
+        const amount = +(Math.floor(i / sheet) % 2 ? (eye.paint ? above : below) : above)
+        if (d[i * 3] !== undefined) attr.setXYZ(i, ...turn(d[i * 3] * amount, d[i * 3 + 1] * amount, d[i * 3 + 2] * amount))
+      }
       attr.name = `${name}${eye.name}`
       return attr
     }))
     const varied = !!fit || !!pelt || !!hide || eyes.some((eye) => eye.paint?.fold)
     if (varied) geo.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(tint.flatMap((q) => (q ?? flat).toArray())), 3))
     if (fit || pelt) geo.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(uvs), 2))
-    const lidMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: varied ? 0xffffff : flat, map: fit?.map ?? pelt?.map ?? null, vertexColors: varied, roughness: 0.8, metalness: 0 }))
+    const lidMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: varied ? 0xffffff : flat, map: fit?.map ?? pelt?.map ?? null, bumpMap: fit?.map ?? null, bumpScale: 1.5, vertexColors: varied, roughness: 0.8, metalness: 0 }))
     lidMesh.name = lidName
     lidMesh.updateMorphTargets()
     return lidMesh
@@ -1374,7 +1405,7 @@ export function buildMuzzleRig(
   const gum = new THREE.Color(o2.gumColor ?? 0x9c4450)
   const dark = new THREE.Color(0x2a0a0c)
   const enamel = new THREE.Color(wish.color ?? o2.teethColor ?? 0xeee6d2)
-  const tongue = new THREE.Color(o2.tongueColor ?? 0xc0606a)
+  const tongue = new THREE.Color(o2.tongueColor ?? 0x9e4b52)
   /** Sombra do fundo da boca: sem ela, o canto aparecia de lado como um risco vermelho no pelo preto (minotauro). */
   const gloom = (z: number) => 0.15 + 0.85 * smooth(z / (0.6 * Lz))
   /** Mais escuro no fundo da boca e logo atrás do beiço (sombra dele): claro ali, aparecia como um risco vermelho no sorriso. */
@@ -1504,17 +1535,23 @@ export function buildMuzzleRig(
   }
   // Dentes: cones ao longo do contorno, os de baixo entre os de cima.
   const TEETH = 30
+  const [ROOT, WHITE, PALE] = [new THREE.Color(0.72, 0.6, 0.42), new THREE.Color(1, 1, 1), new THREE.Color(0x8a6a66)]
+  /** Primeiro vértice dos dentes e da gengiva: acompanham o beiço só em parte. */
+  const bone = low.length
+  /** Dente: cone que curva um pouco para trás, amarelado na raiz. */
   const cone = (base: V3, height: number, rad: number, isLower: boolean, tone: number) => {
-    const tooth = enamel.clone().multiplyScalar(Math.min(1, tone))
-    const tip = add(base[0], base[1] + (isLower ? height : -height), base[2], tooth, isLower)
-    const ring = Array.from({ length: 6 }, (_, k) => {
-      const t = (k / 6) * 2 * Math.PI
-      return add(base[0] + rad * Math.cos(t), base[1], base[2] + rad * Math.sin(t), tooth, isLower)
+    const way = isLower ? 1 : -1
+    const ring = (t: number, wide: number) => Array.from({ length: 8 }, (_, k) => {
+      const a = (k / 8) * 2 * Math.PI
+      return add(base[0] + wide * rad * Math.cos(a), base[1] + way * t * height, base[2] + wide * rad * Math.sin(a) - 0.2 * height * t * t, enamel.clone().multiply(ROOT.clone().lerp(WHITE, smooth(t / 0.45))).multiplyScalar(Math.min(1, tone)), isLower)
     })
-    for (let k = 0; k < 6; k++) {
-      const [p, q] = [ring[k], ring[(k + 1) % 6]]
-      if (isLower !== m.mirrored) tri.push(tip, q, p)
-      else tri.push(tip, p, q)
+    const rings = [ring(0, 1), ring(0.3, 0.9), ring(0.65, 0.58)]
+    const tip = ring(1, 0)[0]
+    const face = (a: number, b: number, c: number) => (isLower !== m.mirrored ? tri.push(a, c, b) : tri.push(a, b, c))
+    for (let k = 0; k < 8; k++) {
+      const n = (k + 1) % 8
+      for (const [low, high] of [[rings[0], rings[1]], [rings[1], rings[2]]]) { face(high[k], low[k], low[n]); face(high[k], low[n], high[n]) }
+      face(tip, rings[2][k], rings[2][n])
     }
   }
   /** Dente reto e largo, de herbívoro: um bloco que acompanha o contorno, com um vão fino até o vizinho. */
@@ -1553,6 +1590,8 @@ export function buildMuzzleRig(
     }
     return true
   }
+  /** Grossura de cada dente, de baixo e de cima alternados do canto direito ao esquerdo: a gengiva passa por fora dele. */
+  const girth: number[] = []
   for (const isLower of [false, true]) {
     if (o2.beak || wish.kind === 'none') break
     const rho = isLower ? 0.78 : 0.84
@@ -1560,8 +1599,10 @@ export function buildMuzzleRig(
       const a = ((FIRST + ((k + (isLower ? 0.5 : 0)) * SPAN) / TEETH) * Math.PI) / 180
       // Presas: os dentes a um terço do caminho entre a ponta e o canto, de cada lado.
       // Orc: só as de baixo crescem, e bem mais. Serrilhado: todos largos na base e encostados.
-      const fang = (wish.kind ? wish.kind === 'vampire' || (wish.kind === 'orc' && isLower) : o2.fangs) ? Math.exp(-((Math.abs(a - Math.PI / 2) - 0.6) ** 2) / 0.02) : 0
-      const size = (0.065 + (wish.kind === 'orc' ? 0.16 : 0.06) * fang) * TOOTH_SIZE[wish.size ?? 'medium'] * (o2.toothScale ?? 1) * Math.min(1, outline(a) / 0.5 + 0.4)
+      const fang = (wish.kind ? wish.kind === 'vampire' || (wish.kind === 'orc' && isLower) : o2.fangs) ? Math.exp(-((Math.abs(a - Math.PI / 2) - 0.6) ** 2) / 0.008) : 0
+      // Réptil não tem dente todo igual: uns crescem mais que os vizinhos, sempre os mesmos dos dois lados.
+      const uneven = wish.kind ? 1 : 0.9 + 0.22 * Math.sin(5.3 * Math.abs(k + (isLower ? 0.5 : 0) - TEETH / 2) + (isLower ? 1 : 0))
+      const size = uneven * (0.065 + (wish.kind === 'orc' ? 0.16 : 0.06) * fang) * TOOTH_SIZE[wish.size ?? 'medium'] * (o2.toothScale ?? 1) * Math.min(1, outline(a) / 0.5 + 0.4)
       // A base fica na altura da linha da boca: mais alta, furaria a pele inclinada do focinho.
       const base = shell(a, rho, isLower)
       base[1] = seamAt(Math.cos(a), Math.sin(a)) * rho * rho + (isLower ? -0.004 : 0.004)
@@ -1579,12 +1620,47 @@ export function buildMuzzleRig(
       if (wish.kind === 'flat' && base[2] < front) return
       const tone = 1 - 0.9 * Math.max(0, 2 * (wish.shade ?? 0.5) - 1) * (1 - Math.sin(a))
       if (wish.kind === 'flat') slab(a, PITCH, rho, base[1], room * size, isLower, tone)
-      else cone(base, room * size, size * (wish.kind === 'serrated' ? 0.42 : 0.22), isLower, tone)
+      else {
+        const wide = size * (wish.kind === 'serrated' ? 0.42 : 0.22)
+        cone(base, room * size, wide, isLower, tone)
+        girth[2 * k + (isLower ? 1 : 0)] = wide
+      }
     })
   }
+  // Gengiva: um cordão em volta da raiz dos dentes. Sem ela eles nasciam do escuro, soltos; e o beiço que sobe no rosnado mostra é ela.
+  const gums = low.length
+  if (!o2.beak && wish.kind !== 'none') for (const isLower of [false, true]) {
+    const [rho, way] = [isLower ? 0.78 : 0.84, isLower ? 1 : -1]
+    const N = 2 * TEETH
+    const rows = Array.from({ length: N + 1 }, (_, k) => {
+      const a = ((FIRST + (k * SPAN) / N) * Math.PI) / 180
+      const y = seamAt(Math.cos(a), Math.sin(a)) * rho * rho
+      // Papila: a gengiva sobe um pouco entre um dente e outro.
+      const crest = (0.008 + 0.006 * (k % 2 === (isLower ? 0 : 1) ? 1 : 0)) * way
+      const foot = shell(a, rho, isLower)
+      let deep = 0.07
+      while (deep > 0.011 && !fits([shell(a, rho + 0.03, isLower)[0], 0, shell(a, rho + 0.03, isLower)[2]], y - way * deep)) deep -= 0.01
+      // Medida em distância, e não em fração da boca: na ponta do focinho a fração quase não sai do lugar, e a raiz ficava à mostra.
+      const [lip, back] = [shell(a, 1, isLower), shell(a, rho - 0.1, isLower)]
+      const run = Math.hypot(lip[0] - back[0], lip[2] - back[2]) || 1
+      const wide = Math.min((k % 2 === (isLower ? 1 : 0) ? girth[k] ?? 0.014 : 0.8 * Math.max(girth[k - 1] ?? 0.014, girth[k + 1] ?? 0.014)) + 0.008, 0.85 * Math.hypot(lip[0] - foot[0], lip[2] - foot[2]))
+      // De fora para dentro: pé, barriga, crista e o lado da língua.
+      return ([[0.8 * wide, -deep], [wide, -0.4 * deep], [wide, 0], [0.8 * wide, crest], [-wide, 0], [-1.3 * wide, -0.02]] as const).map(([d, h], j) => {
+        const at = [foot[0] + (d * (lip[0] - back[0])) / run, 0, foot[2] + (d * (lip[2] - back[2])) / run]
+        const wet = gum.clone().lerp(PALE, 0.45).multiplyScalar([0.36, 0.5, 0.56, 0.6, 0.35, 0.15][j] * gloom(foot[2]))
+        return add(at[0], y + (j === 3 ? h : way * h), at[2], wet, isLower)
+      })
+    })
+    for (let k = 0; k < N; k++) for (let j = 0; j < 5; j++) quad(rows[k][j], rows[k][j + 1], rows[k + 1][j + 1], rows[k + 1][j], !isLower)
+  }
+  const flesh = low.length
+  /** Quanto cada vértice acompanha o beiço: o pé da gengiva tudo, e o dente metade. Parado, ele ficava
+   * escondido atrás do beiço de baixo no rosnado; indo junto, a gengiva não aparecia. */
+  // O céu da boca sobe menos: em focinho chato ele furava a pele por cima.
+  const slack = (i: number) => (i >= flesh ? 1 : i < bone ? (low[i] || i < rim.length ? 1 : 0.7) : i < gums ? 0.5 : [1, 0.75, 0.5, 0.5, 0.5, 0.5][(i - gums) % 6])
   // Língua: uma folha grossa sobre o assoalho, com sulco no meio e ponta redonda (cortada reta, de frente parecia um bloco).
   const tongueAt: number[] = []
-  const [LONG, AROUND] = [14, 12]
+  const [LONG, AROUND] = [22, 20]
   // Com gancho, Lz vai até a ponta dele; a mandíbula acaba antes, e a língua passava dela.
   const tip = healed.size ? Math.min(Lz, Math.max(...rim.map((p) => p.z))) : Lz
   const grid: number[][] = []
@@ -1598,7 +1674,7 @@ export function buildMuzzleRig(
     for (let k = 0; k < AROUND; k++) {
       const a = (k / AROUND) * 2 * Math.PI
       const groove = Math.sin(a) > 0 ? Math.exp(-((Math.cos(a) / 0.3) ** 2)) : 0
-      const id = add(half * Math.cos(a), floor + 0.02 + (0.034 * Math.sin(a) * (1 - 0.4 * t) - 0.014 * groove) * round, z, tongue.clone().multiplyScalar(gloom(z) * (1 - 0.3 * groove)), true)
+      const id = add(half * Math.cos(a), floor + 0.02 + (0.034 * Math.sin(a) * (1 - 0.4 * t) - 0.014 * groove) * round, z, tongue.clone().multiplyScalar(gloom(z) * (1 - 0.35 * groove) * (0.62 + 0.38 * Math.max(0, Math.sin(a))) * (0.55 + 0.45 * smooth(t / 0.8))), true)
       tongueAt.push(id)
       row.push(id)
     }
@@ -1627,6 +1703,13 @@ export function buildMuzzleRig(
   geo.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(col), 3))
   geo.setIndex(tri)
   geo.computeVertexNormals()
+  // Dente de cima olha para baixo, onde não há luz: saía cinza-esverdeado ao lado dos de baixo, brancos. Pega a mesma luz deles.
+  const normal = geo.getAttribute('normal')
+  for (let i = bone; i < flesh; i++) {
+    const q = new THREE.Vector3().fromBufferAttribute(normal, i)
+    const rise = q.dot(u)
+    if (!low[i] && rise < 0) normal.setXYZ(i, ...q.addScaledVector(u, -2 * rise).toArray())
+  }
   geo.morphTargetsRelative = true
   const isTongue = new Uint8Array(count3)
   for (const i of tongueAt) isTongue[i] = 1
@@ -1644,16 +1727,56 @@ export function buildMuzzleRig(
       const d = name === 'tongueOut'
         ? (isTongue[i] ? ([0, 0.03 * smooth(z / Lz), 0.3 * Lz * smooth(z / (0.8 * Lz))] as V3) : null)
         : move(x, y, z, low[i])
-      if (d) a.setXYZ(i, ...turn(d[0], d[1], d[2]))
+      const k = /^(noseSneer|mouthUpperUp|mouthLowerDown)/.test(name) ? slack(i) : 1
+      if (d) a.setXYZ(i, ...turn(d[0] * k, d[1] * k, d[2] * k))
     }
     a.name = name
     return a
   })
+  if (!gap) sinkThroat()
   // Fosco: liso, o interior quase preto refletia a luz e virava cinza de plástico.
   const mouth = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }))
   mouth.name = `${groupName}_muzzle`
   mouth.updateMorphTargets()
   return { geometry, mouth, lids, names, eyes: eyes.length }
+
+  /**
+   * Pescoço logo abaixo do queixo: ele fica parado, e o assoalho da boca aberta desce através dele. A pele aparecia
+   * atravessando a língua (lagarto arqueiro). O que fica embaixo do assoalho desce o bastante para continuar embaixo.
+   */
+  function sinkThroat() {
+    const CELL = 0.02
+    const drop = open(GAPE * g * (hooked ? 1.5 : 1))
+    const at = Array.from({ length: bone }, (_, i): V3 => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]])
+    const down = at.map((p): V3 => { const d = drop(...p, true); return d ? [p[0] + d[0], p[1] + d[1], p[2] + d[2]] : p })
+    /** Altura mais baixa do assoalho em cada casa (x, z). */
+    const floor = (q: V3[]) => {
+      const map = new Map<string, number>()
+      for (let t = 0; t < tri.length; t += 3) {
+        if (!(tri[t] < bone && tri[t + 1] < bone && tri[t + 2] < bone && low[tri[t]] && low[tri[t + 1]] && low[tri[t + 2]])) continue
+        const [a, b, c] = [q[tri[t]], q[tri[t + 1]], q[tri[t + 2]]]
+        const steps = Math.ceil(Math.max(...[[a, b], [b, c], [c, a]].map(([e, f]) => Math.hypot(e[0] - f[0], e[2] - f[2]))) / (0.7 * CELL)) || 1
+        for (let i = 0; i <= steps; i++) for (let j = 0; i + j <= steps; j++) {
+          const [u, v] = [i / steps, j / steps]
+          const y = a[1] + u * (b[1] - a[1]) + v * (c[1] - a[1])
+          const key = `${Math.round((a[0] + u * (b[0] - a[0]) + v * (c[0] - a[0])) / CELL)},${Math.round((a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2])) / CELL)}`
+          if (!(map.get(key)! <= y)) map.set(key, y)
+        }
+      }
+      return map
+    }
+    const [shutAt, openAt] = [floor(at), floor(down)]
+    const jaw = geometry.morphAttributes.position!.find((q) => q.name === 'jawOpen')!
+    for (let i = 0; i < n; i++) {
+      const [x, y, z] = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]
+      if (!(z > 0) || lower[i] > 0.95 || healed.has(i) || twin.has(i)) continue
+      const d = drop(x, y, z, true)?.map((q) => q * lower[i]) ?? [0, 0, 0]
+      const key = `${Math.round((x + d[0]) / CELL)},${Math.round((z + d[2]) / CELL)}`
+      const [rest, end] = [shutAt.get(`${Math.round(x / CELL)},${Math.round(z / CELL)}`), openAt.get(key)]
+      if (rest === undefined || end === undefined || y > Math.min(rest + 0.08, seamAt(x, z) - 0.06) || y + d[1] < end - 0.06) continue
+      jaw.setXYZ(i, ...turn(d[0], end - 0.06 - y, d[2]))
+    }
+  }
 }
 
 /**

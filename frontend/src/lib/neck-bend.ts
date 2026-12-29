@@ -138,7 +138,10 @@ export function headMap(meshes: THREE.Mesh[], spot: HeadSpot): { data: Uint16Arr
   const foot = new THREE.Vector3()
   const nearFace = at.map((p) => p.y > bottom && lines.some((l) => l.closestPointToPoint(p, true, foot).distanceTo(p) < Math.max(0.45 * face, 2 * cell)))
   const main = new Set(piece.filter((_, i) => nearFace[i]))
-  const fixed = at.map((p, i) => (nearFace[i] || (main.has(piece[i]) && p.y > spot.eyes.y && p.distanceTo(spot.eyes) < 2 * face) ? 1 : p.y < bottom ? 0 : -1))
+  // Abaixo da boca e mais para o lado que a cabeça já é ombro: só com a base do busto presa, a pele que encosta na bochecha ia toda com a cabeça (minotauro).
+  const wide = at.reduce((w, p, i) => (main.has(piece[i]) && Math.abs(p.y - spot.eyes.y) < 0.25 * face ? Math.max(w, Math.abs(p.x - spot.eyes.x)) : w), 1.1 * face)
+  const aside = (p: THREE.Vector3) => p.y < chin && Math.abs(p.x - spot.eyes.x) > 1.15 * wide
+  const fixed = at.map((p, i) => (nearFace[i] || (main.has(piece[i]) && p.y > spot.eyes.y && p.distanceTo(spot.eyes) < 2 * face) ? 1 : p.y < bottom || aside(p) ? 0 : -1))
   // Peça solta que cobre o alto da cabeça (cabelo, chapéu) ou não tem ponta fixa (óculos, brinco) vai com quem ela encosta.
   const crown = spot.eyes.y + 0.5 * face
   const [tied, tall] = [new Set<number>(), new Set<number>()]

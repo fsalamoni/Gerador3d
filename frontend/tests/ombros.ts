@@ -2,7 +2,7 @@
 // Rodar em frontend/:  npx esbuild tests/ombros.ts --bundle --platform=node --define:import.meta.env={} | node
 import * as THREE from 'three'
 import { bendNeck, bentShader, headMap, turnAtNeck } from '../src/lib/neck-bend'
-import { faceYaw } from '../src/lib/face-frame'
+import { faceYaw, isSnout } from '../src/lib/face-frame'
 import { boxAround } from '../src/lib/shoulder-crop'
 
 let failed = 0
@@ -52,6 +52,27 @@ ok('entre o rosto e o tronco a dobra é aos poucos', [-0.18, -0.1, 0, 0.1].some(
 const hat = joined([block(1.2, 0.6, 0.6, 0, -0.7, 0), block(0.4, 0.2, 0.4, 0, -0.3, 0), block(0.8, 0.8, 0.8, 0, 0.2, 0), block(0.9, 0.31, 0.9, 0, 0.77, 0)])
 ok('chapéu solto vai com a cabeça', near(headMap([hat], spot).at(new THREE.Vector3(0.44, 0.9, 0)), 1))
 
+// Minotauro: a pele do ombro encosta na bochecha e está presa nela; o lado de fora dela ia junto com a cabeça.
+/** Pele única em volta dos cubinhos de 0,1 em que `solid` vale. */
+const oneSkin = (solid: (x: number, y: number, z: number) => boolean) => {
+  const at: number[] = []
+  const full = (c: number[]) => solid(c[0] / 10 + 0.05, c[1] / 10 + 0.05, c[2] / 10 + 0.05)
+  for (let x = -15; x < 15; x++) for (let y = -15; y < 8; y++) for (let z = -5; z < 5; z++) if (full([x, y, z])) for (let k = 0; k < 3; k++) for (const s of [0, 1]) {
+    const c = [x, y, z]
+    if (full(c.map((q, i) => q + (i === k ? 2 * s - 1 : 0)))) continue
+    const corner = (u: number, v: number) => c.map((q, i) => (q + (i === k ? s : i === (k + 1) % 3 ? u : v)) / 10)
+    const quad = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 0), corner(1, 1), corner(0, 1)]
+    at.push(...(s ? quad : quad.reverse()).flat())
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3))
+  return new THREE.Mesh(g)
+}
+const bull = oneSkin((x, y, z) => { const [w, d] = [Math.abs(x), Math.abs(z)]; return (y > -0.5 && w < 0.4 && d < 0.4) || (y < 0 && y > -0.5 && w < 1.2 && d < 0.3) })
+const hide = headMap([bull], { eyes: new THREE.Vector3(0, 0.4, 0.4), mouth: [new THREE.Vector3(0, 0, 0.4)] })
+ok('pele do ombro presa na bochecha: o lado de fora fica parado', [-0.6, 0.6].every((x) => hide.at(new THREE.Vector3(x, -0.02, 0.25)) < 0.05))
+ok('e a cabeça dele continua virando', near(hide.at(new THREE.Vector3(0.39, 0.45, 0.39)), 1))
+
 // Kobold do dono: um ponto marcado fora do lugar virava o personagem inteiro (a frente saía só do lábio de cima).
 type Points = Record<'eyeLeft' | 'eyeRight' | 'mouthLeft' | 'mouthRight' | 'upperLip' | 'lowerLip', [number, number, number]>
 const yawOf = (lm: Points) => {
@@ -64,6 +85,8 @@ const close = (a: number, b: number, by: number) => Math.abs(THREE.MathUtils.euc
 const straight = yawOf(kobold)
 ok('focinho comprido de lado: a frente sai certa', close(straight, 54, 2))
 ok('lábio marcado de lado não vira o personagem', close(yawOf({ ...kobold, upperLip: [0.819, 0.142, 0.325] }), straight, 2))
+ok('lábio marcado baixo num rosto chato não é focinho', !isSnout(new THREE.Vector3(0, -1.1, 0.12), new THREE.Vector3(0, 0, 1), 1))
+ok('focinho que avança continua focinho', isSnout(new THREE.Vector3(0, -0.6, 1), new THREE.Vector3(0, 0, 1), 1))
 ok('olho marcado fora do lugar quase não vira o personagem', close(yawOf({ ...kobold, eyeLeft: [0.307, 0.446, 0.387] }), straight, 6))
 ok('clique que pegou a capa atrás não põe o personagem de costas', close(yawOf({ ...kobold, upperLip: [0.272, 0.061, -0.033] }), straight, 15))
 ok('esquerda e direita trocadas: a frente continua certa', close(yawOf({ ...kobold, eyeLeft: kobold.eyeRight, eyeRight: kobold.eyeLeft, mouthLeft: kobold.mouthRight, mouthRight: kobold.mouthLeft }), straight, 2))

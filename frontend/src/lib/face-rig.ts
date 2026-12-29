@@ -47,6 +47,8 @@ export interface MouthOptions {
 }
 
 export interface EyeOptions {
+  /** Fração do olho que a pálpebra de baixo sobe ao piscar (0,2; no réptil é ela que fecha a maior parte). Só no rig de focinho. */
+  lowerLid?: number
   /** Tamanho do olho em relação ao humano (1). */
   size?: number
   irisColor?: number
@@ -320,6 +322,47 @@ export function nameMorphs(mesh: THREE.Mesh, source: THREE.BufferGeometry): void
 
 /** Fundura (cm da referência) abaixo da qual a boca aberta do modelo não tem interior: nem língua nem dente cabem. */
 const DENT = 1.2
+
+/** Diz se um ponto está do lado de fora da pele mais próxima (até `reach`); `around` são os pontos que vão ser perguntados. */
+export function outsideSkin(P: ArrayLike<number>, tri: ArrayLike<number>, mirrored: boolean, around: V3[], reach = 2.5): (p: V3) => boolean {
+  const [lo, hi] = [Math.min, Math.max].map((f, s) => [0, 1, 2].map((c) => around.reduce((m, q) => f(m, q[c]), s ? -Infinity : Infinity) + (s ? reach : -reach)))
+  const cells = new Map<number, number[]>()
+  const cell = (x: number) => Math.floor(x)
+  const keyOf = (x: number, y: number, z: number) => ((x + 512) * 1024 + y + 512) * 1024 + z + 512
+  for (let t = 0; t < tri.length; t += 3) {
+    const [a, b] = [Math.min, Math.max].map((f) => [0, 1, 2].map((c) => f(P[tri[t] * 3 + c], P[tri[t + 1] * 3 + c], P[tri[t + 2] * 3 + c])))
+    if (a.some((q, c) => q > hi[c]) || b.some((q, c) => q < lo[c])) continue
+    for (let x = cell(a[0]); x <= cell(b[0]); x++) for (let y = cell(a[1]); y <= cell(b[1]); y++) for (let z = cell(a[2]); z <= cell(b[2]); z++) {
+      const list = cells.get(keyOf(x, y, z))
+      if (list) list.push(t)
+      else cells.set(keyOf(x, y, z), [t])
+    }
+  }
+  const [f, p, hit, n] = [new THREE.Triangle(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
+  const known = new Map<string, boolean>()
+  return (q) => {
+    const name = q.join()
+    if (known.has(name)) return known.get(name)!
+    p.set(...q)
+    let [best, out] = [reach, false]
+    const [cx, cy, cz] = q.map(cell)
+    // Em cascas, da célula do ponto para fora: quando a casca já está mais longe que o achado, acabou.
+    for (let ring = 0; ring <= Math.ceil(reach) && ring - 1 < best; ring++) for (let x = -ring; x <= ring; x++) for (let y = -ring; y <= ring; y++) {
+      const wall = Math.max(Math.abs(x), Math.abs(y)) === ring
+      for (let z = -ring; z <= ring; z += wall || !ring ? 1 : 2 * ring) for (const t of cells.get(keyOf(cx + x, cy + y, cz + z)) ?? []) {
+        f.a.fromArray(P, tri[t] * 3); f.b.fromArray(P, tri[t + 1] * 3); f.c.fromArray(P, tri[t + 2] * 3)
+        f.closestPointToPoint(p, hit)
+        const d = hit.distanceTo(p)
+        if (d >= best) continue
+        best = d
+        // De raspão (a beira da pele) não dá para dizer de que lado está.
+        out = f.getNormal(n).multiplyScalar(mirrored ? -1 : 1).dot(hit.sub(p)) < -0.3 * d
+      }
+    }
+    known.set(name, out)
+    return out
+  }
+}
 
 /** Constrói o rosto completo. Troca `mesh.geometry` e devolve os nomes dos morphs. */
 export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTemplate, opts: FaceRigOptions): string[] {
@@ -2856,6 +2899,26 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         tri = tri.filter((_, i) => { const t = i - (i % 3); return !(high(tri[t]) && high(tri[t + 1]) && high(tri[t + 2])) })
       }
       if (out.size && part !== 'inner' && !made) tri = tri.filter((_, i) => { const t = i - (i % 3); return ![0, 1, 2].some((k) => out.has(ids[tri[t + k]])) })
+      if (part === 'inner' || part === 'gums') {
+        // O fundo do forro atravessava a dobra entre o queixo e o pescoço, como um rasgo escuro nela, às vezes só o meio de um
+        // triângulo. O que fica fora da pele não é criado: por dentro da boca a própria pele já o tapa.
+        const at = (k: number): V3 => [pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]]
+        const deepEnd = (k: number) => pos[k * 3 + 2] < front - 2.5 && pos[k * 3 + 1] < along(seam, pos[k * 3])[1] - 0.4
+        const far = tri.filter((_, i) => { const t = i - (i % 3); return [0, 1, 2].every((c) => deepEnd(tri[t + c])) })
+        const drop = new Set<number>()
+        const jawMove = deltas.get('jawOpen')
+        for (const [skin, move] of far.length ? [[P, null], [opened, jawMove]] as const : []) {
+          const spot = (k: number): V3 => at(k).map((q, c) => q + (move?.[k * 3 + c] ?? 0)) as V3
+          const outside = outsideSkin(skin, skinTri, mirrored, far.map(spot))
+          for (let t = 0; t < tri.length; t += 3) {
+            const ids = [tri[t], tri[t + 1], tri[t + 2]]
+            if (drop.has(t) || !ids.every(deepEnd)) continue
+            const [a, b, c] = ids.map(spot)
+            if ([a, b, c, mid(a, b), mid(b, c), mid(c, a), mid(a, b, c)].some(outside)) drop.add(t)
+          }
+        }
+        tri = tri.filter((_, i) => !drop.has(i - (i % 3)))
+      }
       if (part === 'teeth') {
         // A raiz dos dentes de cima fica dentro da gengiva; a ponta dela furava a pele com o lábio erguido.
         const deepRoot = (k: number) => !below.has(ids[k]) && pos[k * 3 + 1] > along(seam, pos[k * 3])[1] + Math.max(1.3, tall * M[1])

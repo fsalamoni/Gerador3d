@@ -2,6 +2,26 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.92 — 2026-12-29 (répteis, camadas e personagem escondido enquanto monta)
+
+- Répteis (draconato, dragão, kobold, lagarto): o sorriso sobe pelos cantos, sem virar "V"; o rosnado ergue a ponta
+  do focinho sem abrir buraco na bochecha; dentes curvos, desiguais, com gengiva, de cima e de baixo no mesmo tom;
+  língua mais escura e lisa; o pescoço não atravessa mais a língua com a boca aberta. Na espécie Réptil / Dragão a
+  pálpebra de baixo sobe 55% do olho (`lowerLid`) e tem tom de escama.
+- Camadas: o fundo do forro da boca que ficava fora da pele (rasgo escuro no pescoço) não é mais criado
+  (`outsideSkin`); canto da boca marcado mais baixo não inclina o rosto nem tira os globos da pele quando não há os
+  68 pontos; lábio marcado baixo num rosto chato não é mais lido como focinho (`isSnout`), que punha o personagem
+  de costas; clicar em cima de uma marca não a desloca.
+- Pálpebra fechada de focinho com o grão da pele (escama, pelo) em tamanho real. Ombro do Minotauro parado.
+- O modelo fica escondido até o rosto salvo estar montado (o arquivo cru podia aparecer de lado por até 20 s, também
+  no `/obs`); no Estúdio aparece "Montando o personagem…". Enquadramento limitado a 0,6 de meia tela (`VIEW_REACH`).
+- Conferido: `tests/rosto.ts` 300, `tests/ombros.ts` 24, painel do rig 14, mesa 22, reajuste 10, transmitir 17,
+  painel 11, `tsc` e builds. Na bancada: 57 personagens com a orientação igual; 7 répteis, Lobisomem, Aarakocra e
+  Minotauro fotografados antes e depois.
+- Limites: membrana do olho de réptil não feita; pálpebra dos dragões ainda um pouco mais escura que a pele; canto
+  da boca do Dragão vermelho irregular no grito; rasgo no pescoço do Policial só diminuiu. Montar custa 0,2 a 0,4 s
+  a mais. Sem teste com câmera de verdade nem dentro do OBS.
+
 ## 0.7.91 — 2026-12-29 (cabeça solta dos ombros, personagem de frente e marcas no rosto)
 
 - Pescoço (`neck-bend.ts`): o que é cabeça e o que é ombro sai da ligação da malha (rosto 1, base do busto 0,

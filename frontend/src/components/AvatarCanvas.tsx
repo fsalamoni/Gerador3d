@@ -28,7 +28,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm'
 import type { FaceFrame } from '../lib/face-tracking'
 import { applyFaceToProcedural, applyFaceToVrm, applyFaceToGlbMorphs, headLerp, renderLerp } from '../lib/avatar-mapping'
-import { computeFaceFrame, faceYaw, lipsFromCorners, restBoxes, type FaceLandmarks } from '../lib/face-frame'
+import { computeFaceFrame, faceYaw, isSnout, lipsFromCorners, restBoxes, type FaceLandmarks } from '../lib/face-frame'
 import {
   applyEyeShine,
   applyRecipe,
@@ -700,6 +700,17 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       if ((hitMesh.geometry as THREE.BufferGeometry)?.getAttribute('position')) {
         faceMeshRef.current = hitMesh
       }
+      // Clique em cima de uma marca fica no lugar dela: no canto da boca de um focinho, a escama da frente tapa o canto e o ponto
+      // pulava para ela, sem a pessoa querer mudar nada (draconato vermelho). Só num pulo curto: marca perdida na nuca se conserta.
+      const size = hitMesh.localToWorld(new THREE.Vector3(1, 0, 0)).distanceTo(hitMesh.localToWorld(new THREE.Vector3())) * (sourceGeometry(hitMesh).boundingSphere ?? new THREE.Sphere(undefined, 1)).radius
+      const marked = markersRef.current?.children.find((m) => {
+        if (!m.userData.local) return false
+        const at = m.getWorldPosition(new THREE.Vector3())
+        const jump = at.distanceTo(hit.point)
+        at.project(camera)
+        return jump > 0.02 * size && jump < 0.12 * size && Math.hypot((at.x - ndc.x) * rect.width, (at.y - ndc.y) * rect.height) < 8 // 4 px: a tela vai de −1 a 1
+      })
+      if (marked) marked.getWorldPosition(hit.point)
       const localV = hitMesh.worldToLocal(hit.point.clone())
       pickResolveRef.current = null
       resolve({
@@ -905,7 +916,7 @@ function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks 
   // Focinho comprido: a linha dos olhos até a ponta do lábio dá a frente com mais precisão.
   const eyes = new THREE.Vector3(...lm.eyeLeft).add(new THREE.Vector3(...lm.eyeRight)).multiplyScalar(0.5)
   const snout = new THREE.Vector3(...lm.upperLip).sub(eyes)
-  const long = snout.length() > new THREE.Vector3(...lm.eyeLeft).distanceTo(new THREE.Vector3(...lm.eyeRight))
+  const long = isSnout(snout, fwd, new THREE.Vector3(...lm.eyeLeft).distanceTo(new THREE.Vector3(...lm.eyeRight)))
   if (long) fwd.copy(snout)
   fwd.transformDirection(mesh.matrixWorld)
   const dir = (a: FaceLandmarks['eyeLeft'], b: FaceLandmarks['eyeLeft']) => new THREE.Vector3(...b).sub(new THREE.Vector3(...a)).transformDirection(mesh.matrixWorld)
