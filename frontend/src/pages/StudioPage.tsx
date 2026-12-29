@@ -199,27 +199,38 @@ export default function StudioPage() {
   const [look, setLook] = useState<AvatarLook>({})
   const [lookNote, setLookNote] = useState('')
   const lookTimer = useRef<ReturnType<typeof setTimeout>>()
-  useEffect(() => () => clearTimeout(lookTimer.current), [])
   const urlNow = useRef(modelUrl)
   urlNow.current = modelUrl
+  // O ajuste que ainda espera o meio segundo, com o personagem a que pertence.
+  const lookDue = useRef<{ url: string; look: AvatarLook } | null>(null)
+  /** Grava o ajuste pendente na receita do personagem dele. Antes de remontar: quem saía da página ou trocava de
+   * personagem durante a espera ou a remontagem (5 s num tabaxi) perdia o ajuste sem aviso. */
+  const keepLook = useRef(async () => {
+    const due = lookDue.current
+    lookDue.current = null
+    const r = due && await loadRecipe(due.url)
+    if (!due || !r?.landmarks) return null
+    const recipe = { ...r, look: due.look, savedAt: Date.now() }
+    saveRecipe(due.url, recipe)
+    return { url: due.url, before: r, recipe }
+  }).current
+  useEffect(() => () => { clearTimeout(lookTimer.current); void keepLook() }, [modelUrl, keepLook])
   const relook = (next: AvatarLook) => {
     setLook(next)
+    lookDue.current = { url: modelUrl, look: next }
     clearTimeout(lookTimer.current)
     lookTimer.current = setTimeout(() => void (async () => {
-      const r = await loadRecipe(modelUrl)
+      const kept = await keepLook()
       const a = avatarRef.current
-      // Trocou de personagem no meio: a receita lida é do anterior e não pode ir para o novo.
-      if (!r?.landmarks || !a || urlNow.current !== modelUrl) return
-      const recipe = { ...r, look: next, savedAt: Date.now() }
+      // Trocou de personagem no meio: gravado está, mas a remontagem não pode ir para o novo.
+      if (!kept || !a || urlNow.current !== kept.url) return
       setLookNote('Remontando o rosto…')
-      // Gravado antes de remontar: quem saía da página durante a remontagem (5 s num tabaxi) perdia o ajuste sem aviso.
-      saveRecipe(modelUrl, recipe)
       try {
-        await a.buildFaceRig(recipe)
+        await a.buildFaceRig(kept.recipe)
         setLookNote('')
         setEdits((n) => n + 1)
       } catch {
-        saveRecipe(modelUrl, r, undefined, false)
+        saveRecipe(kept.url, kept.before, undefined, false)
         setLookNote('Não consegui remontar o rosto com esse ajuste. Nada foi gravado.')
       }
     })(), 500)

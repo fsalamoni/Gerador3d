@@ -12,6 +12,8 @@
  * cantos para a ponta do focinho. O plano da boca é y = 0.
  */
 import * as THREE from 'three'
+import { grainOf, twinSkin } from './twin-skin'
+import { filmOf, type Film } from './eye-film'
 import { EditMesh } from './face-mesh-cut'
 import type { FaceLandmarks, V3 } from './face-frame'
 import type { EyeOptions, FaceLook, MouthOptions } from './face-rig'
@@ -786,6 +788,18 @@ export function buildMuzzleRig(
         whole = new Set([...far.keys()].filter((k) => far[k] && Math.hypot((((k % SIDE) - HALF) * STEP - mid[0]) / half[0], ((Math.floor(k / SIDE) - HALF) * STEP - mid[1]) / half[1]) < 1))
       }
     }
+    // Réptil: o oval deixava de fora o canto da pintura que foge dele, e com o olho fechado sobrava uma nesga de íris (kobold).
+    if (vivid && opts.eyeOptions?.lowerLid !== undefined) {
+      const box = [[...whole].map((k) => k % SIDE), [...whole].map((k) => Math.floor(k / SIDE))].map((q) => [(Math.min(...q) + Math.max(...q)) / 2, (Math.max(...q) - Math.min(...q) + 1) / 2])
+      // A cor mais viva do miolo: a leitura do globo esculpido não traz a da íris.
+      const lively = [...whole].filter((k) => tone[k] && Math.hypot(((k % SIDE) - box[0][0]) / box[0][1], (Math.floor(k / SIDE) - box[1][0]) / box[1][1]) < 0.6).map((k) => tone[k]!).sort((p, q) => Math.hypot(q[1], q[2]) - Math.hypot(p[1], p[2]))
+      const [, ia, ib] = lively[Math.floor(0.1 * lively.length)] ?? [0, 0, 0]
+      const iris = (k: number) => { const q = tone[k]; const own = q ? Math.hypot(q[1], q[2]) : 0; return own > 0.4 * Math.hypot(ia, ib) && q![1] * ia + q![2] * ib > 0.95 * own * Math.hypot(ia, ib) }
+      // Só da metade para baixo: em cima, o que passa do oval é a pálpebra esculpida.
+      const close = (k: number) => Math.floor(k / SIDE) < box[1][0] && Math.hypot(((k % SIDE) - box[0][0]) / box[0][1], (Math.floor(k / SIDE) - box[1][0]) / box[1][1]) < 1.35
+      // Íris apagada tem a cor da pele em volta (lagarto): ali a cor não diz onde o olho acaba.
+      if (Math.hypot(ia, ib) > 30) for (const k of whole) for (const i of [k - 1, k + 1, k - SIDE, k + SIDE]) if (far[i] && close(i) && iris(i) && i % SIDE > 3 && i % SIDE < SIDE - 4 && i > 4 * SIDE && i < SIDE * (SIDE - 4)) whole.add(i)
+    }
     const cols = [...whole].map((k) => k % SIDE)
     const rows = [...whole].map((k) => Math.floor(k / SIDE))
     const [x0, x1] = [Math.min(...cols), Math.max(...cols)]
@@ -1238,7 +1252,7 @@ export function buildMuzzleRig(
           const scale = grain(x, base - band + Math.abs(band - (Math.max(0, el - base) % (2 * band))))
           // Dobra em volta do globo: sem sombra na beira e claridade no meio, a pálpebra parecia um disco colado na órbita.
           const inward = deepIn - SHADE
-          const fold = (1 - 0.6 * Math.exp(-(((inward + 0.02) / 0.13) ** 2))) * (1 + 0.15 * smooth(inward / 0.5))
+          const fold = (1 - 0.3 * Math.exp(-(((inward + 0.02) / 0.13) ** 2))) * (1 + 0.15 * smooth(inward / 0.5))
           for (let c = 0; c < 3; c++) px[((k - x) * eyes.length + e * N + x) * 4 + c] = Math.min(255, fold * own[c] * ((1 - mix) * read(x, el, c) + mix * skinTone[c] * scale))
           continue
         }
@@ -1268,6 +1282,64 @@ export function buildMuzzleRig(
     map.generateMipmaps = true
     map.needsUpdate = true
     return { map, at: (e, az, el) => { const [x, y] = facing(eyes[e].paint!, az, el); return [(e + (x + WIDE) / (2 * WIDE)) / eyes.length, (y + WIDE) / (2 * WIDE)] } }
+  }
+
+  /** Para onde a pele em volta da abertura aponta, junto de um ponto da pálpebra, e quanto ela manda ali: tudo na beira, nada no miolo. */
+  function skinTilt(p: Paint): (d: V3) => { tilt: THREE.Vector3; share: number } | null {
+    const facing = source.getAttribute('normal')
+    if (!facing) return () => null
+    const angles = (d: V3) => {
+      const [x, y, z] = [p.a, p.b, p.n].map((q) => d[0] * q[0] + d[1] * q[1] + d[2] * q[2])
+      return [Math.atan2(x, z), Math.asin(Math.max(-1, Math.min(1, y / (Math.hypot(...d) || 1))))]
+    }
+    /** Quanto o ponto está para dentro da abertura, em ângulo. */
+    const under = (az: number, el: number) => {
+      const [low, high] = p.edge(Math.max(p.az[0], Math.min(p.az[1], az)))
+      return Math.min(el - low, high - el, az - p.az[0], p.az[1] - az)
+    }
+    const skin: number[][] = []
+    for (let i = 0; i < facing.count; i++) {
+      const d = [0, 1, 2].map((k) => P[i * 3 + k] - p.c[k]) as V3
+      if (Math.hypot(...d) > 2 * p.R) continue
+      const [az, el] = angles(d)
+      const deep = under(az, el)
+      // Só o que se vê: a parte do globo escondida dentro da cabeça não é pele.
+      if (deep < -0.05 && deep > -0.5 && Math.hypot(...d) > 0.97 * p.skin(az, el)) skin.push([az, el, facing.getX(i), facing.getY(i), facing.getZ(i)])
+    }
+    return (d) => {
+      const [az, el] = angles(d)
+      const share = 0.8 * (1 - smooth(under(az, el) / 0.45)) // inteira, a luz rasante no relevo soltava pontinhos brancos na beira
+      if (share <= 0) return null
+      const tilt = new THREE.Vector3()
+      for (const q of skin) tilt.addScaledVector(new THREE.Vector3(q[2], q[3], q[4]), Math.exp(-((q[0] - az) ** 2 + (q[1] - el) ** 2) / 0.03))
+      return tilt.length() > 1e-9 ? { tilt: tilt.normalize(), share } : null
+    }
+  }
+
+  /** Membrana do olho: rente à pintura, por baixo das pálpebras, com a borda enterrada na pele. */
+  function buildFilm(paints: Paint[]): Film {
+    const [ROWS, COLS, OVER] = [14, 20, 0.15]
+    const [position, normal, film, index]: number[][] = [[], [], [], []]
+    paints.forEach((p, e) => {
+      const from = (az: number, el: number) => [0, 1, 2].map((k) => Math.cos(el) * (Math.cos(az) * p.n[k] + Math.sin(az) * p.a[k]) + Math.sin(el) * p.b[k])
+      const inner = Math.abs(p.c[0] + p.R * from(p.az[0], 0)[0]) < Math.abs(p.c[0] + p.R * from(p.az[1], 0)[0])
+      const base = position.length / 3
+      for (let j = 0; j <= ROWS; j++) for (let k = 0; k <= COLS; k++) {
+        const az = p.az[0] - OVER + ((p.az[1] - p.az[0] + 2 * OVER) * k) / COLS
+        const [low, high] = p.edge(Math.max(p.az[0], Math.min(p.az[1], az)))
+        const el = low - OVER + ((high - low + 2 * OVER) * j) / ROWS
+        const out = Math.max(0, low - el, el - high, p.az[0] - az, az - p.az[1])
+        const d = from(az, el)
+        const r = p.skin(az, el) + (0.024 - 0.5 * out) * p.R
+        position.push(...toMesh(p.c[0] + r * d[0], p.c[1] + r * d[1], p.c[2] + r * d[2]))
+        normal.push(...new THREE.Vector3(...turn(d[0], d[1], d[2])).normalize().toArray())
+        const f = (az - p.az[0]) / (p.az[1] - p.az[0])
+        film.push(inner ? f : 1 - f, (2 * (el - low)) / (high - low || 1) - 1, e)
+        if (j < ROWS && k < COLS) { const q = base + j * (COLS + 1) + k; index.push(q, q + 1, q + COLS + 1, q + 1, q + COLS + 2, q + COLS + 1) }
+      }
+    })
+    const color = skinColor(material as THREE.MeshStandardMaterial, source, around).clone().lerp(new THREE.Color(0.4, 0.42, 0.38), 0.5)
+    return { position: Float32Array.from(position), normal: Float32Array.from(normal), film: Float32Array.from(film), index: Uint16Array.from(index), color: color.toArray(), rise: opts.eyeOptions?.lowerLid ?? 0.2 }
   }
 
   /** Pálpebras: duas cascas sobre o globo; a de cima desce a maior parte, a de baixo sobe o resto. */
@@ -1394,9 +1466,14 @@ export function buildMuzzleRig(
     eyes.forEach((ball, e) => {
       const eye = { ...ball, ...ball.paint }
       const per = 2 * (ROWS + 1) * (COLS + 1)
+      const skin = fit && ball.paint ? skinTilt(ball.paint) : null
       for (let i = e * per; i < (e + 1) * per; i++) {
         const d = [0, 1, 2].map((k) => at[i * 3 + k] + shut.get(eye.name)![i * 3 + k] - eye.c[k])
-        normal.set(new THREE.Vector3(...turn(d[0], d[1], d[2])).normalize().toArray(), i * 3)
+        const out = new THREE.Vector3(...turn(d[0], d[1], d[2])).normalize()
+        // Na beira a luz é a da pele vizinha: com a de uma bola, a claridade quebrava no contorno e a pálpebra parecia um ovo encaixado.
+        const near = skin?.(d as V3)
+        if (near) out.lerp(near.tilt, near.share).normalize()
+        normal.set(out.toArray(), i * 3)
       }
     })
     geo.setAttribute('normal', new THREE.BufferAttribute(normal, 3))
@@ -1454,9 +1531,17 @@ export function buildMuzzleRig(
   })
   morphs.push({ name: 'tongueOut', position: new Float32Array(n * 3) })
   const lids = eyes.length && opts.eyes ? buildLids() : null
+  // Só no réptil: num gato sadio a terceira pálpebra não aparece.
+  if (lids && opts.eyeOptions?.lowerLid !== undefined && eyes.length === 2 && eyes.every((eye) => eye.paint)) filmOf.set(lids.geometry, buildFilm(eyes.map((eye) => eye.paint!)))
   const names = [...morphs.map((q) => q.name), ...(lids ? eyes : []).flatMap((eye) => [`eyeBlink${eye.name}`, `eyeSquint${eye.name}`])]
   const geometry = edit.toGeometry(toMesh, morphs, new Float32Array(n * 3), n)
   if (!source.getAttribute('normal')) geometry.computeVertexNormals()
+  // Escama nítida de um lado e borrada do outro: o lado bom empresta o grão. No pelo não: lá quem cobre a pintura são os fios.
+  const texelFine = opts.eyeOptions?.lowerLid !== undefined && source.getAttribute('uv') ? readTexels(material as THREE.MeshStandardMaterial, 1024) : null
+  // Nuca, pescoço e roupa ficam de fora: a câmera quase não os vê, e eram a maior parte da conta.
+  const back = Math.min(...eyes.map((eye) => eye.c[2])) - 0.8 * eyeSpan
+  const lent = texelFine && twinSkin(geometry, toFace, (p) => p[2] < back || p[1] < -0.9 || eyes.some((eye) => Math.hypot(...p.map((q, k) => q - (eye.paint?.c ?? eye.c)[k])) < 1.35 * (eye.paint?.R ?? eye.R)), texelFine)
+  if (lent) grainOf.set(geometry, lent)
 
   // ── Interior da boca ──────────────────────────────────────────────────────
   if (!opts.mouth || twin.size < 8) return { geometry, mouth: shade && throatFilm(geometry, edit.tri, shade, `${groupName}_throat`), lids, names, eyes: eyes.length }

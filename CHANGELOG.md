@@ -2,6 +2,28 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.97 — 2026-12-29 (répteis: pálpebra, membrana e escamas; fivela do tabaxi; ajuste que não se perde)
+
+- Réptil: a beira da pálpebra usa a luz da pele vizinha (`skinTilt`), sem o contorno de peça encaixada.
+- Réptil: membrana do olho (`eye-film.ts`). Passa do canto de dentro para o de fora numa piscada rápida e recolhe
+  depois; fechar devagar ou semicerrar não a chama. Só está na cena enquanto passa e não vai para o arquivo exportado.
+  Nos felinos não: num gato sadio a terceira pálpebra não aparece.
+- Réptil: onde a pintura saiu borrada de um lado, o claro e escuro fino vem do ponto espelhado do rosto, no shader
+  (`twin-skin.ts`, `finishHide`). Recusa quando os dois lados não são espelho (lagarto). Textura, receita e GLB não mudam.
+- Réptil de íris viva: o molde da pálpebra cresce para baixo pela cor da íris; no Kobold sobrava um canto amarelo
+  com o olho fechado.
+- Felino: o remendo do furo do pano segue por baixo da peça da frente (fivela), sem fresta serrilhada.
+- Estúdio: o ajuste de aparência pendente é gravado na receita do personagem dele ao sair da página ou trocar de
+  personagem, mesmo antes dos 500 ms; só a remontagem é abandonada.
+- Pelo: o limite usa a média do tempo de quadro (22 ms), não quadros lentos seguidos, que nunca disparava com a
+  tela alternando 16 e 33 ms.
+- Mesa: personagem sem nome aparece como "Personagem".
+- Conferido: `tests/rosto.ts` 354, `tests/ombros.ts` 24, painel do rig 14, mesa 22, reajuste 10, transmitir 17,
+  painel 11, `tsc` e builds.
+- Limites: montagem de réptil 0,2 a 0,9 s mais lenta; limiar de simetria (0,02) calibrado em dois personagens; o
+  grão emprestado não vai no GLB; quadros por segundo não medidos com a membrana e o grão em placa integrada. Sem
+  teste com câmera de verdade nem dentro do OBS.
+
 ## 0.7.96 — 2026-12-29 (lenço dos felinos, pelo que cede, três consertos de tela)
 
 - Felino: furo no lenço, na gola e na armadura é tapado com um pedaço vizinho do mesmo pano, escolhido pela cor da

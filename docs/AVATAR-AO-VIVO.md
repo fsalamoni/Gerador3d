@@ -988,3 +988,8 @@ Sobrancelha e olhar não foram tirados dessa medida (o render não os mostra com
 Worker, igual no Studio e em `/obs`. Custo medido: 1 ms a mais por quadro em placa dedicada, 7 ms a mais com dois
 felinos em vídeo integrado. Sem aceleração de vídeo ele fica de fora (`softwareGl`). Desde a 0.7.96, quadro acima de 22 ms por 3 s
 seguidos corta as camadas pela metade e depois tira o pelo (`thinFur`); falta medir isso em placa fraca.
+
+**Répteis (0.7.97).** Membrana do olho na piscada rápida (`eye-film.ts`, dirigida por `eyeBlinkLeft/Right` em
+`onBeforeRender`, sem alocar por quadro) e grão emprestado do lado nítido (`twin-skin.ts`), ambos levados do Worker
+para a página por `rig-offthread.ts`. O limite do pelo passou a usar a média do tempo de quadro. Falta medir os
+quadros por segundo com isso em placa integrada.
