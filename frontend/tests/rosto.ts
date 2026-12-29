@@ -1,5 +1,6 @@
 // Confere o rig do rosto em casos que já falharam: olho de desenho maior que o humano e boca que já vem aberta.
 // Rodar em frontend/:  npx esbuild tests/rosto.ts --bundle --platform=node --define:import.meta.env={} --loader:.bin=file --outfile=node_modules/.cache/rosto.cjs && node node_modules/.cache/rosto.cjs
+import { FUR_NAME, furLength, growFur, shorn } from '../src/lib/fur'
 import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -7,11 +8,13 @@ import type { FaceLandmarks } from '../src/lib/face-frame'
 import { buildFaceRig, outsideSkin, EYE_ANATOMY_NAME, uncut, withoutGlint, type FaceLook } from '../src/lib/face-rig'
 import { parseFaceTemplate, type V3 } from '../src/lib/face-template'
 import { closeHoles } from '../src/lib/face-holes'
+import { moveEars, shave, type Eyes } from '../src/lib/cat-face'
+import { exportObj } from '../src/lib/avatar-export'
 import { DepthMap } from '../src/lib/face-rig'
 import { EditMesh } from '../src/lib/face-mesh-cut'
 import { findMouthGap, shutMouth, throatDark } from '../src/lib/mouth-gap'
 import { buttonEye, goggleEye, ownIrises, paintedEye, paleSkin } from '../src/lib/painted-eye'
-import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
+import { DEFAULT_RECIPE, modelMeshes, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
 import { computeFaceFrame, movePoints, restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
 import { blunted, crease, crooked, facing, missesMouth, onBrows, sameFace, samePlace, snouted, sunk, tooLow } from '../src/lib/face-landmark-detect'
@@ -597,16 +600,89 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
   ok('óculos: a armação fica firme, a piscada e o sorriso não mudam', bare.frame > 0.1 && worn.frame < 0.02 * bare.frame && worn.blink === bare.blink && worn.smile > 0.95 * bare.smile, [worn, bare])
 }
 
+// Pelo do felino: só desenho por cima da pele. Olho e boca ficam limpos, a pele não muda e o arquivo exportado sai sem ele.
+{
+  const { mesh } = rig(() => SKIN, true)
+  buildFaceRig(mesh, marks(true), tpl, { gain: 1, mouth: true, eyes: true })
+  const lm = marks(true)
+  const skin = mesh.geometry
+  const before = Float32Array.from(skin.getAttribute('position').array)
+  const parts = mesh.children.length
+  growFur(mesh, lm, true)
+  growFur(mesh, lm, true)
+  const furs = mesh.children.filter((c) => c.name === FUR_NAME) as THREE.Mesh[]
+  const long = furLength(skin, lm)
+  const at = skin.getAttribute('position')
+  const far = (v: number, p: number[]) => Math.hypot(at.getX(v) - p[0], at.getY(v) - p[1], at.getZ(v) - p[2])
+  const apart = Math.hypot(lm.eyeRight[0] - lm.eyeLeft[0], lm.eyeRight[1] - lm.eyeLeft[1])
+  const all = Array.from({ length: at.count }, (_, v) => v)
+  const bare = Math.max(...all.filter((v) => Math.min(far(v, lm.eyeLeft), far(v, lm.eyeRight)) < 0.14 * apart || Math.min(far(v, lm.mouthLeft), far(v, lm.upperLip), far(v, lm.lowerLip)) < 0.05 * apart).map((v) => long[v]))
+  const brow = Math.max(...all.filter((v) => at.getY(v) > lm.eyeLeft[1] + 0.5 * apart).map((v) => long[v]))
+  ok('pelo: cresce uma vez só, com testa cheia e olho e lábio limpos', furs.length === 1 && bare === 0 && brow > 0.5, [furs.length, bare, brow])
+  ok('pelo: acompanha todas as expressões da pele e não mexe nela', furs[0].geometry.morphAttributes.position.length === skin.morphAttributes.position.length && Object.keys(furs[0].morphTargetDictionary!).join() === Object.keys(mesh.morphTargetDictionary!).join() && before.every((x, i) => x === at.array[i]) && modelMeshes(mesh).length === 1)
+  const shader = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader }
+  ;(furs[0].material as THREE.Material).onBeforeCompile(shader as never, null as never)
+  ok('pelo: entra nos dois lados do desenho', shader.vertexShader.includes('gl_InstanceID') && shader.fragmentShader.includes('furDice(c + 100.0)') && 'uFurLong' in shader.uniforms)
+  void shorn(mesh, () => mesh.children.length).then((inside) => {
+    ok('pelo: o arquivo exportado sai sem as camadas e a tela continua com elas', inside === parts && mesh.children.length === parts + 1, [inside, parts, mesh.children.length])
+    return exportObj(mesh)
+  }).then((withFur) => {
+    growFur(mesh, lm, undefined)
+    ok('pelo: outra espécie fica sem', mesh.children.length === parts)
+    return exportObj(mesh).then((plain) => ok('pelo: o OBJ é o mesmo com e sem pelo', withFur.byteLength > 1e5 && withFur.byteLength === plain.byteLength, [withFur.byteLength, plain.byteLength]))
+  })
+  const off = (fur: unknown) => parseRecipe({ ...DEFAULT_RECIPE, look: { fur } })?.look?.fur
+  ok('pelo: a receita guarda ligado, desligado e "o da espécie"', off(false) === false && off(true) === true && off('sim') === undefined, [off(false), off(true), off('sim')])
+
+}
+
+// Gato: o bigode esculpido recolhe para a bochecha e o lenço, também fino mas largo, fica; o fio novo vai com a pele e com a cara dele.
+{
+  const eyes: Eyes = [[-3, 6, 0], [3, 6, 0]]
+  const rod = new THREE.CylinderGeometry(0.08, 0.08, 3, 6, 20).rotateZ(Math.PI / 2).translate(4, 1.5, 1.5)
+  const cheek = new THREE.SphereGeometry(5, 60, 40).translate(0, 3, -3)
+  const scarf = new THREE.BoxGeometry(12, 4, 0.1, 40, 14, 1).translate(0, -4.5, 3)
+  const geo = mergeGeometries([cheek, rod, scarf])!
+  const edit = new EditMesh(geo, (x, y, z) => [x, y, z], new Set())
+  const was = edit.p.slice()
+  const [a, b] = [cheek.getAttribute('position').count, cheek.getAttribute('position').count + rod.getAttribute('position').count]
+  const cut = shave(edit.p, edit.tri, eyes, false)
+  const xs = edit.p.filter((_, k) => k % 3 === 0).slice(a, b)
+  ok('gato: bigode esculpido some, rosto e lenço ficam', cut > 0 && Math.max(...xs) - Math.min(...xs) < 0.5 && edit.p.every((q, k) => (k >= a * 3 && k < b * 3) || q === was[k]), [cut, Math.max(...xs) - Math.min(...xs)])
+
+  // Duas orelhas em pé; sem elas nada muda.
+  const ear = (x: number) => new THREE.ConeGeometry(1.6, 4.5, 16, 12).translate(x, 11, -2)
+  const heads = [mergeGeometries([new THREE.SphereGeometry(5, 30, 20).translate(0, 5, -4), ear(-4), ear(4)])!, new THREE.SphereGeometry(5, 30, 20).translate(0, 5, -4)]
+  const [cat, bald] = heads.map((h) => {
+    const at = h.getAttribute('position').array
+    const moves = new Map(['browDownLeft', 'browDownRight', 'eyeWideLeft', 'eyeWideRight'].map((n) => [n, new Float32Array(at.length)]))
+    return { found: moveEars(at, at.length / 3, moves, eyes), at, moves }
+  })
+  const reach = (m: Float32Array, side: number) => Math.max(...Array.from(m).map((_, k) => (k % 3 === 0 && cat.at[k] * side > 0 ? Math.hypot(m[k], m[k + 1], m[k + 2]) : 0)))
+  const left = cat.moves.get('browDownLeft')!
+  ok('gato: cada orelha deita com a sobrancelha do lado dela, e o rosto não', cat.found === 2 && reach(left, -1) > 0.5 && reach(left, 1) === 0 && Array.from(left).every((q, k) => cat.at[k - (k % 3) + 1] > 5 || !q), [cat.found, reach(left, -1), reach(left, 1)])
+  ok('gato: sem orelha em pé, nada muda', bald.found === 0 && [...bald.moves.values()].every((m) => m.every((q) => !q)), bald.found)
+}
+
+// Os fios novos num rosto montado: presos à pele em toda expressão, armados no susto e colados no rosnado.
+{
+  const made = (cat: boolean) => { const { mesh } = rig(() => SKIN, true); buildFaceRig(mesh, marks(true), tpl, { gain: 1, mouth: true, eyes: true, mouthOptions: { cat } }); return mesh.getObjectByName('GR3D_MouthInterior_whiskers') as THREE.Mesh | undefined }
+  const hairs = made(true)
+  const tip = (name: string) => { const g = hairs!.geometry, d = g.morphAttributes.position[hairs!.morphTargetDictionary![name]]; return Math.max(...Array.from({ length: d.count }, (_, v) => Math.hypot(d.getX(v), d.getY(v), d.getZ(v)))) }
+  ok('gato: bigodes nascem, reagem e só nele', !!hairs && !made(false) && tip('eyeWideLeft') > 0 && tip('noseSneerLeft') > 0 && tip('jawOpen') > 0, hairs && [tip('eyeWideLeft'), tip('noseSneerLeft')])
+  ok('gato: a ponta do bigode não dobra com o ombro', (hairs?.material as THREE.Material | undefined)?.name === 'so-cabeca')
+}
+
 // Furo na pele junto da sobrancelha: tapado rente à pele em volta. Cabeça sem furo, ou com uma fresta de cabelo, não muda.
 {
-  const head = (hole: number) => {
+  const head = (hole: number, up = 1.8, wide = false) => {
     const at: number[] = []
     const ids: number[] = []
     for (const [z, open] of [[0, hole], [-6, 0]]) {
       const base = at.length / 3
       for (let j = 0; j <= 80; j++) for (let i = 0; i <= 80; i++) at.push(i / 5 - 8, j / 5 - 8, z)
       for (let j = 0; j < 80; j++) for (let i = 0; i < 80; i++) {
-        if (Math.abs((i + 0.5) / 5 - 11) < open && Math.abs((j + 0.5) / 5 - 9.8) < open / 2) continue
+        if (Math.abs((i + 0.5) / 5 - 11) < open && Math.abs((j + 0.5) / 5 - 8 - up) < open / 2) continue
         const v = base + j * 81 + i
         ids.push(v, v + 1, v + 82, v, v + 82, v + 81)
       }
@@ -615,11 +691,13 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
     geo.setAttribute('position', new THREE.Float32BufferAttribute(at, 3))
     geo.setIndex(ids)
     const edit = new EditMesh(geo, (x, y, z) => [x, y, z], new Set())
-    const made = closeHoles(edit, (...box) => new DepthMap(edit.p, edit.tri, ...box), [[-3, 0, 0], [3, 0, 0]], false)
-    return { made, z: new DepthMap(edit.p, edit.tri, 2, 1, 41, 41, 0.05) }
+    const made = closeHoles(edit, (...box) => new DepthMap(edit.p, edit.tri, ...box), wide ? [[-3, 5, 0], [3, 5, 0]] : [[-3, 0, 0], [3, 0, 0]], false, wide)
+    return { made, z: new DepthMap(edit.p, edit.tri, 2, up - 0.8, 41, 41, 0.05) }
   }
   const [torn, whole, slit] = [head(1), head(0), head(0.2)]
   ok('furo na testa é tapado rente à pele', torn.made > 0 && near(torn.z.at(3, 1.8), 0, 0.1), [torn.made, torn.z.at(3, 1.8)])
+  const cheek = head(1, 1, true)
+  ok('gato: furo na bochecha é tapado rente à pele', cheek.made > 0 && near(cheek.z.at(3, 1), 0, 0.1), [cheek.made, cheek.z.at(3, 1)])
   ok('sem furo, ou só com uma fresta, a malha não muda', whole.made === 0 && slit.made === 0, [whole.made, slit.made])
 }
 
@@ -1391,8 +1469,8 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
     const q = g.getAttribute('position')
     return g.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => [(which(new THREE.Vector3().fromBufferAttribute(q, i)) + 0.5) / inks.length, 0.5]).flat(), 2))
   }
-  /** Cor média (vermelho, verde, azul) da pálpebra fechada de cada olho. `skin`: tinta da pele naquele ponto, a tantos raios do olho. */
-  const lidTone = (skin: (far: number, p: THREE.Vector3) => number) => {
+  /** Cor média (vermelho, verde, azul) da pálpebra fechada de cada olho. `skin`: tinta da pele naquele ponto, a tantos raios do olho. `part`: só esse pedaço, de 0 a 1 de um canto ao outro. */
+  const lidTone = (skin: (far: number, p: THREE.Vector3) => number, scaly = false, part = [0, 1]) => {
     const ball = (s: number) => ink(new THREE.SphereGeometry(r, 160, 120).translate(c[0] * s, c[1], c[2]), (p) => {
       const d = p.sub(new THREE.Vector3(c[0] * s, c[1], c[2])).normalize()
       return Math.abs(d.x * 0.7 * s - d.z * 0.5) < 0.12 ? 2 : 1
@@ -1400,18 +1478,24 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
     const head = ink(new THREE.SphereGeometry(1, 480, 360).scale(0.6, 0.5, 1.5), (p) => skin(Math.hypot(Math.abs(p.x) - c[0], p.y - c[1], p.z - c[2]) / r, p))
     const eyeOf = (s: number) => new THREE.Vector3(c[0] * s, c[1], c[2]).addScaledVector(look(s), r).toArray() as V3
     const m = { eyeLeft: eyeOf(-1), eyeRight: eyeOf(1), mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
-    const { lids } = buildMuzzleRig(mergeGeometries([head, ball(-1), ball(1)])!, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ map: new THREE.Texture({ width: 6, height: 1 } as unknown as HTMLImageElement) }), 'm', 'l')
+    const { lids } = buildMuzzleRig(mergeGeometries([head, ball(-1), ball(1)])!, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true, ...(scaly && { eyeOptions: { lowerLid: 0.6 } }) }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ map: new THREE.Texture({ width: 6, height: 1 } as unknown as HTMLImageElement) }), 'm', 'l')
     const px = (lids!.material as THREE.MeshStandardMaterial).map!.image as { data: Uint8Array; width: number; height: number }
     const at = lids!.geometry.getAttribute('uv')
     return [0, 1].map((e) => [0, 1, 2].map((k) => {
-      const half = Array.from({ length: at.count / 2 }, (_, v) => v + (e * at.count) / 2).map((v) => px.data[(Math.min(px.height - 1, Math.floor(at.getY(v) * px.height)) * px.width + Math.min(px.width - 1, Math.floor(at.getX(v) * px.width))) * 4 + k])
+      const half = Array.from({ length: at.count / 2 }, (_, v) => v + (e * at.count) / 2).filter((v) => at.getX(v) * 2 - e >= part[0] && at.getX(v) * 2 - e <= part[1]).map((v) => px.data[(Math.min(px.height - 1, Math.floor(at.getY(v) * px.height)) * px.width + Math.min(px.width - 1, Math.floor(at.getX(v) * px.width))) * 4 + k])
       return half.reduce((sum, q) => sum + q, 0) / half.length
     }))
   }
   const ring = lidTone((far, p) => (far < 1.35 && p.x > 0 ? 3 : 0))
   const dusk = lidTone((far, p) => (far < 2.6 && p.x < 0 ? 4 : 0))
   const spike = lidTone((far, p) => (far > 1.25 && p.y > c[1] && Math.abs(Math.abs(p.x) - c[0]) < 0.03 ? 5 : 0))
+  // Escama: a pele em volta é clara de um lado do olho e escura do outro (dragões), e a pálpebra acompanha.
+  const split = (_: number, p: THREE.Vector3) => (Math.abs(p.x) > c[0] ? 4 : 0)
+  const [one, other, flat] = [lidTone(split, true, [0, 0.42]), lidTone(split, true, [0.58, 1]), lidTone(() => 0, true)]
+  const scaleRing = lidTone((far, p) => (far < 1.35 && p.x > 0 ? 3 : 0), true)
   ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = own
+  ok('réptil: a pálpebra é clara do lado da pele clara e escura do lado da escura', [0, 1].every((e) => Math.max(one[e][0], other[e][0]) > 1.4 * Math.min(one[e][0], other[e][0])), [one, other])
+  ok('réptil: em pele de uma cor só, a pálpebra tem essa cor, sem o aro do globo', flat.every((q) => near(q[0], 150, 12)) && scaleRing[1][1] / scaleRing[1][0] < 0.45, [flat, scaleRing])
   ok('pálpebra: o aro da cor do globo não vira pele', ring[1][1] / ring[1][0] < 0.45, ring)
   ok('pálpebra: pele escura num olho só não escurece a do outro', dusk[1][0] > 0.9 * 150 && dusk[0][0] < 80, dusk)
   ok('pálpebra: espinho azul de cima não risca a pálpebra', spike.every((q) => q[2] / q[0] < 0.28), spike)

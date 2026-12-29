@@ -61,6 +61,10 @@ export default function LookFields({ look, onChange }: { look: AvatarLook; onCha
         <input type="checkbox" checked={look.glasses === true} onChange={(e) => onChange({ ...look, glasses: e.target.checked ? true : undefined })} />
         Usa óculos
       </label>
+      <label className="flex items-center gap-1.5" title="Fios de pelo em 3D por cima da pele, só na espécie Felino. Desmarque se a transmissão engasgar numa placa de vídeo fraca.">
+        <input type="checkbox" checked={look.fur !== false} onChange={(e) => onChange({ ...look, fur: e.target.checked ? undefined : false })} />
+        Pelo em 3D (felinos)
+      </label>
     </div>
   )
 }

@@ -13,6 +13,8 @@
  * Os nomes dos morphs são os do MediaPipe, então o rastreio os dirige 1:1.
  */
 import { closeHoles } from './face-holes'
+import { HEAD_ONLY } from './neck-bend'
+import { growWhiskers, moveEars, shave, type Eyes } from './cat-face'
 import * as THREE from 'three'
 import { dist, fitWarp, rbfField, type Warp } from './face-warp'
 import type { FaceTemplate, TemplatePart, V3 } from './face-template'
@@ -47,6 +49,8 @@ export interface MouthOptions {
   gumColor?: number
   /** 'sink' = a pele de baixo do queixo desce com a mandíbula, para não aparecer pela boca aberta. */
   throat?: 'sink'
+  /** Gato: raspa os bigodes esculpidos, põe fios finos no lugar e as orelhas reagem. */
+  cat?: boolean
 }
 
 export interface EyeOptions {
@@ -454,7 +458,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const names = [...tpl.shapes.keys(), 'tongueOut']
   const edit = new EditMesh(source, toFace, new Set(names))
   const P = edit.p
-  if (opts.eyes) closeHoles(edit, (...box) => new DepthMap(P, edit.tri, ...box), [here(lm.eyeLeft), here(lm.eyeRight)], mirrored)
+  const catEyes = opts.mouthOptions?.cat ? [here(lm.eyeLeft), here(lm.eyeRight)] as Eyes : null
+  if (catEyes) shave(P, edit.tri, catEyes, mirrored)
+  if (opts.eyes) closeHoles(edit, (...box) => new DepthMap(P, edit.tri, ...box), [here(lm.eyeLeft), here(lm.eyeRight)], mirrored, !!catEyes)
 
   // ── 1. Encaixe ────────────────────────────────────────────────────────────
   const from: V3[] = []
@@ -924,6 +930,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   if (opts.mouth) lineMouth()
   for (const eye of eyes) closeLid(eye)
   if (opts.look?.glasses) holdGlasses()
+  if (catEyes) moveEars(P, n0, moves, catEyes)
 
   const skinTri = edit.tri.slice()
 
@@ -1012,6 +1019,14 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     group.name = MOUTH_INTERIOR_NAME
     group.add(film)
     mesh.add(group)
+  }
+  const mouth = catEyes && mesh.children.find((c) => c.name === MOUTH_INTERIOR_NAME)
+  if (mouth) {
+    const [a, b] = catEyes
+    const apart = Math.hypot(b[0] - a[0], b[1] - a[1])
+    const face = new DepthMap(P, edit.tri, -apart, -0.5 * apart, Math.ceil(2 * apart / 0.05), Math.ceil(1.2 * apart / 0.05), 0.05)
+    const hairs = growWhiskers((x, y) => face.at(x, y), P.slice(0, n0 * 3), moves, catEyes)
+    addPart(mouth as THREE.Group, 'whiskers', hairs.pos, hairs.tri, new THREE.MeshStandardMaterial({ name: HEAD_ONLY, color: 0xf1ece2, roughness: 0.4, metalness: 0, side: THREE.DoubleSide }), hairs.deltas)
   }
   const eyeOptions = opts.eyeOptions ?? {}
   if (eyes.length) mesh.add(buildEyes(eyeOptions.irisColor === undefined || eyeOptions.keepPainted ? { ...eyeOptions, irisColor: seenIris() ?? drawnIris() ?? eyeOptions.irisColor } : eyeOptions))

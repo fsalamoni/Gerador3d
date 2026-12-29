@@ -13,6 +13,8 @@ export interface CreaturePreset {
   eye?: EyeOptions
   mouth?: MouthOptions
   hair?: HairOptions
+  /** Pelo em camadas por cima da pele pintada. */
+  fur?: boolean
 }
 
 export const CREATURE_PRESETS: CreaturePreset[] = [
@@ -26,7 +28,8 @@ export const CREATURE_PRESETS: CreaturePreset[] = [
     id: 'feline',
     label: 'Felino (gato)',
     eye: { pupilShape: 'slit-vertical', pupilNarrow: 0.3, irisColor: 0x9ac24a, keepPainted: true, irisFrac: 0.74, pupilFrac: 0.3 },
-    mouth: { fangs: true, incisors: 0.3, gumColor: 0xb87772, tongueColor: 0xc9807e, throat: 'sink' },
+    mouth: { fangs: true, incisors: 0.3, gumColor: 0xb87772, tongueColor: 0xc9807e, throat: 'sink', cat: true },
+    fur: true,
   },
   {
     id: 'reptile',

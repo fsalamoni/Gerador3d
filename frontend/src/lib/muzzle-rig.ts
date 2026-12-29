@@ -81,6 +81,37 @@ export function muzzleFrame(lm: FaceLandmarks): Muzzle | null {
 const PELT_BAND = 0.9
 /** Faixa de pele de onde vem o grão da pálpebra, em raios do olho. */
 const GRAIN_BAND = 0.4
+/** Largura da sombra na beira da órbita, em raios do olho. */
+const SHADE = 0.12
+
+/** Cor da pele esticada por cima do olho: a de cada lado entra pela beira e as duas se encontram no meio. Uma cor só para a pálpebra
+ *  inteira virava um disco, porque em volta ela é clara embaixo e escura no canto do focinho (dragões). Sem as escamas, que vão por cima. */
+function tautSkin(skin: number[], hue: Float32Array, hole: (k: number) => boolean, side: number): (x: number, y: number) => V3 {
+  const [STEP, M] = [4, side / 4]
+  const sum = new Float64Array(M * M * 4)
+  for (const k of skin) {
+    if (hole(k)) continue
+    const at = (Math.floor(k / side / STEP) * M + Math.floor((k % side) / STEP)) * 4
+    for (let c = 0; c < 3; c++) sum[at + c] += hue[k * 3 + c]
+    sum[at + 3]++
+  }
+  const cells = Array.from({ length: M * M }, (_, i) => i)
+  const around = Array.from({ length: 25 }, (_, i) => [(i % 5) - 2, Math.floor(i / 5) - 2])
+  const known = cells.filter((i) => sum[i * 4 + 3] > STEP)
+  const tone = new Float32Array(M * M * 3)
+  const all = [0, 1, 2].map((c) => known.reduce((s, i) => s + sum[i * 4 + c] / sum[i * 4 + 3], 0) / (known.length || 1))
+  for (const i of cells) tone.set(all, i * 3)
+  // Média de um quadrado em volta: uma escama brilhante na beira não puxa a pálpebra.
+  for (const i of known) { const l = around.map(([dx, dy]) => [(i % M) + dx, Math.floor(i / M) + dy]).filter(([x, y]) => x >= 0 && y >= 0 && x < M && y < M && sum[(y * M + x) * 4 + 3]).map(([x, y]) => y * M + x); const n = l.reduce((s, j) => s + sum[j * 4 + 3], 0); for (let c = 0; c < 3; c++) tone[i * 3 + c] = l.reduce((s, j) => s + sum[j * 4 + c], 0) / n }
+  const fixed = new Set(known)
+  const free = cells.filter((i) => !fixed.has(i)).map((i) => [i, [i % M ? i - 1 : i, i % M < M - 1 ? i + 1 : i, i >= M ? i - M : i, i < M * (M - 1) ? i + M : i]] as const)
+  for (let pass = 0; pass < 300; pass++) for (const [i, l] of free) for (let c = 0; c < 3; c++) tone[i * 3 + c] = (tone[l[0] * 3 + c] + tone[l[1] * 3 + c] + tone[l[2] * 3 + c] + tone[l[3] * 3 + c]) / 4
+  return (x, y) => {
+    const [u, v] = [x, y].map((q) => Math.max(0, Math.min(M - 1.001, (q + 0.5) / STEP - 0.5)))
+    const [i, fx, fy] = [Math.floor(v) * M + Math.floor(u), u % 1, v % 1]
+    return [0, 1, 2].map((c) => (tone[i * 3 + c] * (1 - fx) + tone[(i + 1) * 3 + c] * fx) * (1 - fy) + (tone[(i + M) * 3 + c] * (1 - fx) + tone[(i + M + 1) * 3 + c] * fx) * fy) as V3
+  }
+}
 
 export interface MuzzleRig {
   geometry: THREE.BufferGeometry
@@ -1073,10 +1104,9 @@ export function buildMuzzleRig(
   /** A pele em volta de cada olho pintado, com o olho tapado por ela: a pele de cima e a de baixo dobram para dentro da abertura, como numa
    *  pálpebra de verdade. A pálpebra lê o ponto onde ela para, então na beira a cor é a da pele ali, sem recorte. `null` sem textura ou com pouca pele. */
   function lidSkin(): { map: THREE.DataTexture; at: (e: number, az: number, el: number) => [number, number] } | null {
-    // Escama: a pele rente ao olho é só a sombra da órbita, e o tom vem de mais longe. No pelo a beira escura é do próprio
-    // bicho: clareada, a pálpebra do lobo parecia um olho aberto.
+    // Escama tem o seu jeito (`tautSkin`). No pelo a beira escura é do próprio bicho: clareada, a pálpebra do lobo parecia um olho aberto.
     const scaly = opts.eyeOptions?.lowerLid !== undefined
-    const AROUND_EYE = scaly ? [0.15, 0.3, 0.45, 0.6] : [0.05, 0.1, 0.2, 0.3]
+    const AROUND_EYE = [0.05, 0.1, 0.2, 0.3]
     const uv = source.getAttribute('uv')
     const texel = uv ? readTexels(material as THREE.MeshStandardMaterial, 2048) : null
     if (!texel || !eyes.every((eye) => eye.paint)) return null
@@ -1155,6 +1185,15 @@ export function buildMuzzleRig(
         if (far[k] > -Infinity && !(q && el > q[0] && el < q[1]) && !(ringed && away(k) < 1.6 && like(k))) { from[k] = k; skin.push(k) }
       }
       if (skin.length < 0.12 * N * N) return null
+      const [left, right] = [line[0][0], line[64][0]]
+      /** Quanto o ponto está para dentro da beira da abertura, por cima, por baixo ou pelos cantos. */
+      const under = (x: number, el: number) => {
+        const q = rim[x] ?? rim[Math.round(cellOf(spotOf(x) < left ? left : right)) + (spotOf(x) < left ? 1 : -1)]
+        return q ? Math.min(el - q[0], q[1] - el, spotOf(x) - left, right - spotOf(x)) : -9
+      }
+      const cover = scaly ? tautSkin(skin, hue, (k) => under(k % N, spotOf(Math.floor(k / N))) > -3.5 * SHADE, N) : null
+      const base = Math.min(...line.map((q) => q[1])) - SHADE
+      const band = Math.min(1, base + WIDE - 0.1)
       // Buraco na pele em volta: vale o ponto lido mais perto.
       for (const k of skin) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const [x, y] = [(k % N) + dx, Math.floor(k / N) + dy]
@@ -1175,25 +1214,32 @@ export function buildMuzzleRig(
         const y = Math.max(0, Math.min(N - 1, Math.round(cellOf(el))))
         const [x0, x1, y0, y1] = [Math.max(0, x - 6), Math.min(N, x + 7), Math.max(0, y - 6), Math.min(N, y + 7)]
         const mean = (total[y1 * (N + 1) + x1] - total[y0 * (N + 1) + x1] - total[y1 * (N + 1) + x0] + total[y0 * (N + 1) + x0]) / ((x1 - x0) * (y1 - y0))
-        return Math.min(1.35, Math.max(0.72, (bright[y * N + x] + 4) / (mean + 4)))
+        return Math.min(scaly ? 1.7 : 1.35, Math.max(scaly ? 0.5 : 0.72, (bright[y * N + x] + 4) / (mean + 4)))
       }
       const brink = rim.flatMap((q, x) => (q ? AROUND_EYE.flatMap((d) => [q[0] - d, q[1] + d]).map((el) => read(x, el, 0) * 0.3 + read(x, el, 1) * 0.59 + read(x, el, 2) * 0.11) : [])).sort((a, b) => a - b)
       // Cor comum da pele rente ao olho: mediana de cada canal nas mesmas linhas do `brink`.
       const near = rim.flatMap((q, x) => (q ? AROUND_EYE.flatMap((d) => [q[0] - d, q[1] + d]).map((el) => [0, 1, 2].map((c) => read(x, el, c))) : []))
       const common = [0, 1, 2].map((c) => near.map((q) => q[c]).sort((a, b) => a - b)[near.length >> 1] ?? 128)
       const commonLight = Math.max(1, common[0] * 0.3 + common[1] * 0.59 + common[2] * 0.11)
-      calms.push(brink[Math.floor((scaly ? 0.62 : 0.5) * brink.length)] ?? 255)
+      calms.push(brink[brink.length >> 1] ?? 255)
       // Pele escura só em volta de um dos olhos (lagarto, 28 contra 88) não vale para o outro: nos demais o menor é 0,64 do maior.
       fills.push(() => { const low = Math.min(...calms); const calm = low < 0.5 * calms[e] ? calms[e] : low; for (let k = 0; k < N * N; k++) {
         const [x, el] = [k % N, spotOf(Math.floor(k / N))]
         const q = rim[x]
         const inside = q && el > q[0] && el < q[1]
         const w = inside ? smooth(((el - q[0]) / (q[1] - q[0]) - 0.15) / 0.4) : 0
-        // Metade do caminho: o reflexo inteiro trazia a crista da sobrancelha para o meio da pálpebra. E escama com brilho não passa da pele rente ao olho.
+        const deepIn = cover ? under(x, el) + SHADE : -1
+        if (cover && deepIn > 0) {
+          const [mix, skinTone] = [smooth(deepIn / SHADE), cover(x, cellOf(el))]
+          // Escamas copiadas sem entortar, da faixa logo abaixo do olho, indo e voltando.
+          const scale = grain(x, base - band + Math.abs(band - (Math.max(0, el - base) % (2 * band))))
+          for (let c = 0; c < 3; c++) px[((k - x) * eyes.length + e * N + x) * 4 + c] = Math.min(255, own[c] * ((1 - mix) * read(x, el, c) + mix * skinTone[c] * scale))
+          continue
+        }
+        // Metade do caminho: o reflexo inteiro trazia a crista da sobrancelha para o meio da pálpebra.
         const tone = [0, 1, 2].map((c) => (inside ? (1 - w) * read(x, q[0] - 0.5 * (el - q[0]), c) + w * read(x, q[1] + 0.5 * (q[1] - el), c) : read(x, el, c)))
         const light = tone[0] * 0.3 + tone[1] * 0.59 + tone[2] * 0.11
-        // Rente ao olho a pele é a sombra da órbita: a pálpebra inteira nesse tom parecia um remendo escuro. No miolo ela clareia até o tom comum.
-        const dim = !inside ? 1 : light > calm ? (calm + 0.3 * (light - calm)) / light : 1 + (scaly ? 0.8 : 0) * smooth(Math.min(el - q[0], q[1] - el) / (0.3 * (q[1] - q[0]))) * (calm / Math.max(8, light, 0.4 * calm) - 1)
+        const dim = !inside ? 1 : light > calm ? (calm + 0.3 * (light - calm)) / light : 1
         // Espinho azul da sobrancelha riscava a pálpebra (dragão vermelho): longe da beira, matiz estranho cede à cor comum, na mesma claridade.
         if (inside) {
           const plain = common.map((c) => (c * light) / commonLight)
