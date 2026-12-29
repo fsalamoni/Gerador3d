@@ -12,6 +12,7 @@
  *
  * Os nomes dos morphs são os do MediaPipe, então o rastreio os dirige 1:1.
  */
+import { BEARD_VIEW, findBeard } from './beard'
 import { closeHoles } from './face-holes'
 import { HEAD_ONLY } from './neck-bend'
 import { growWhiskers, moveEars, shave, type Eyes } from './cat-face'
@@ -462,6 +463,11 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   if (catEyes) shave(P, edit.tri, catEyes, mirrored)
   // Antes do remendo do rosto: os vértices novos ainda não têm cor para ler.
   const paintOn = opts.mouth || opts.eyes ? painter() : null
+  const beard = () => {
+    const front = new DepthMap(P, edit.tri, ...BEARD_VIEW)
+    return findBeard((x, y) => front.at(x, y), paintOn!(front), (here(lm.eyeLeft)[1] + here(lm.eyeRight)[1]) / 2, here(lm.lowerLip)[1])
+  }
+  const hair = opts.mouth && paintOn && !catEyes ? beard() : null
   if (catEyes && paintOn) closeHoles(edit, (...box) => new DepthMap(P, edit.tri, ...box), catEyes, mirrored, true, paintOn)
   if (opts.eyes) closeHoles(edit, (...box) => new DepthMap(P, edit.tri, ...box), [here(lm.eyeLeft), here(lm.eyeRight)], mirrored, !!catEyes)
 
@@ -888,6 +894,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const n0 = edit.count
   if (gap) keepToHead(link.weight)
   keepToChin(link.weight)
+  // Barba comprida fica longe demais do rosto de referência para copiar dele: vai com o queixo, menos na ponta, que descansa no peito.
+  const chin = here(lm.lowerLip)[1]
+  const strands = hair && Float32Array.from({ length: n0 }, (_, v) => hair.at(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]))
   const moves = new Map<string, Float32Array>()
   for (const [name, s] of tpl.shapes) {
     const full = new Float32Array(T.length)
@@ -903,6 +912,19 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         d[v * 3 + 1] += full[i + 1] * b
         d[v * 3 + 2] += full[i + 2] * b
       }
+    }
+    if (strands && name !== 'tongueOut') for (let v = 0; v < n0; v++) {
+      const [x, y] = [Math.abs(P[v * 3]), chin - P[v * 3 + 1]]
+      if (!strands[v] || y < 0) continue
+      // Do queixo para baixo a referência é pescoço, que não se mexe: ali manda a barba.
+      const own = 1 - smooth((y - 2.5) / 2)
+      const k = strands[v] * (1 - link.weight[v] * own)
+      for (let q = v * 3; q < v * 3 + 3; q++) d[q] *= 1 - strands[v] * (1 - own)
+      const c = L68[8] * 3
+      const b = k * smooth(y / 2.5) * (1 - 0.5 * smooth((x - 4) / 5)) * (1 - 0.55 * clamp01((y - 4) / 12)) * g
+      d[v * 3] += full[c] * b
+      d[v * 3 + 1] += full[c + 1] * b
+      d[v * 3 + 2] += full[c + 2] * b * (1 - clamp01((y - 3) / 4))
     }
     moves.set(name, d)
   }
@@ -1010,6 +1032,13 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const normals = new Float32Array(n * 3)
   rotateAll(rest, normals, flip / unit)
   const built = edit.toGeometry(toMesh, morphs, normals, n0)
+  if (strands) {
+    // Para o giro da cabeça e o balanço (`neck-bend`): quanto é barba e quanto o fio pende solto.
+    const hang = new Float32Array(n * 2)
+    for (let v = 0; v < n0; v++) hang.set([strands[v], strands[v] * clamp01((chin - 2 - P[v * 3 + 1]) / 12) ** 1.5], v * 2)
+    for (const { v, like } of flaps) hang.copyWithin(v * 2, like * 2, like * 2 + 2)
+    built.setAttribute('beard', new THREE.BufferAttribute(hang, 2))
+  }
 
   install(mesh, source, built)
 

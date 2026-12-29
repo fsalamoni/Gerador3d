@@ -2,6 +2,23 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.98 — 2026-12-29 (barba comprida faz parte da cabeça)
+
+- `beard.ts` (`findBeard`): acha a barba comprida sozinho, pela pintura e pelo relevo vistos de frente, e separa da
+  roupa. Barba curta devolve nulo e segue como antes; felinos não são examinados.
+- `face-rig.ts`: a barba desce com o queixo, com peso que cai até a ponta; atributo `beard` (quanto é barba, quanto
+  pende solto) na malha.
+- `neck-bend.ts`: a barba vira inteira com a cabeça (`neckTurn` usa `beard.x`) e a ponta balança (`beardSway`: mola
+  em passos fixos de 240 Hz, sem alocar no laço, igual a 30 e a 144 quadros).
+- Medido nas 8 barbas compridas da biblioteca do dono: com a boca toda aberta a barba desce 1,31 a 2,05 cm nos seis
+  que falhavam (era 0,14 a 0,43); partes que não viravam com a cabeça de 84-100% para 0%. Nos outros 39 humanos,
+  nenhuma barba achada por engano. Quadro: RTX 0,5 ms antes e depois; Radeon 760M 2,0-2,6 e 2,2-2,6 ms.
+- Conferido: `tests/rosto.ts` 356, `tests/ombros.ts` 27, painel do rig 14, mesa 22, reajuste 10, transmitir 17,
+  painel 11, `tsc` e builds.
+- Limites: montagem de barbudo 0,7 a 1,7 s mais lenta; o GLB simples leva um atributo `_beard` sem uso (~220 KB) e
+  não balança fora do app; com o atraso no máximo há manchas escuras pequenas na borda de baixo da barba em dois
+  anões; répteis não comparados por foto. Sem teste com câmera de verdade nem dentro do OBS.
+
 ## 0.7.97 — 2026-12-29 (répteis: pálpebra, membrana e escamas; fivela do tabaxi; ajuste que não se perde)
 
 - Réptil: a beira da pálpebra usa a luz da pele vizinha (`skinTilt`), sem o contorno de peça encaixada.

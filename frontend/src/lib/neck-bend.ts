@@ -11,6 +11,8 @@ export interface NeckBend {
   uNeckMap: { value: THREE.Data3DTexture }
   uNeckMin: { value: THREE.Vector3 }
   uNeckSize: { value: THREE.Vector3 }
+  /** Quanto a ponta da barba está atrasada em relação ao queixo. */
+  uBeardLag: { value: THREE.Vector3 }
   /** Centro do pescoço e lugar da raiz, com a cabeça parada. */
   pivot: THREE.Vector3
   home: THREE.Vector3
@@ -35,7 +37,7 @@ export function bendNeck(scene: THREE.Scene, root: THREE.Object3D, rest: THREE.Q
   texture.minFilter = texture.magFilter = THREE.LinearFilter
   texture.needsUpdate = true
   const neck: NeckBend = had ?? {
-    uNeckUndo: { value: new THREE.Matrix4() }, uNeckMap: { value: texture }, uNeckMin: { value: map.min }, uNeckSize: { value: map.size },
+    uNeckUndo: { value: new THREE.Matrix4() }, uNeckMap: { value: texture }, uNeckMin: { value: map.min }, uNeckSize: { value: map.size }, uBeardLag: { value: new THREE.Vector3() },
     pivot: map.pivot, home: new THREE.Vector3(), rest: new THREE.Quaternion(),
   }
   if (had) had.uNeckMap.value.dispose()
@@ -45,22 +47,62 @@ export function bendNeck(scene: THREE.Scene, root: THREE.Object3D, rest: THREE.Q
   neck.pivot = map.pivot
   neck.home.copy(root.position)
   neck.rest.copy(rest)
-  const { uNeckUndo, uNeckMap, uNeckMin, uNeckSize } = neck
+  const { uNeckUndo, uNeckMap, uNeckMin, uNeckSize, uBeardLag } = neck
   root.traverse((o) => {
     const m = (o as THREE.Mesh).material
     for (const material of m ? [m].flat() : []) {
       if (bent.has(material) || material.name === HEAD_ONLY) continue
       bent.add(material)
       const own = material.onBeforeCompile // o pelo já tem o seu
-      material.onBeforeCompile = (shader, renderer) => { own.call(material, shader, renderer); Object.assign(shader.uniforms, { uNeckUndo, uNeckMap, uNeckMin, uNeckSize }); shader.vertexShader = bentShader(shader.vertexShader) }
+      material.onBeforeCompile = (shader, renderer) => { own.call(material, shader, renderer); Object.assign(shader.uniforms, { uNeckUndo, uNeckMap, uNeckMin, uNeckSize, uBeardLag }); shader.vertexShader = bentShader(shader.vertexShader) }
       material.needsUpdate = true
     }
   })
   const still = new THREE.Matrix4()
+  const sway = beardSway(meshes, uBeardLag.value, 0.06 * map.size.length())
   // Logo antes de cada desenho, com a pose do quadro já na raiz.
-  scene.onBeforeRender = () => { uNeckUndo.value.copy(root.matrixWorld).invert().premultiply(still.compose(neck.home, neck.rest, root.scale)) }
+  scene.onBeforeRender = () => { uNeckUndo.value.copy(root.matrixWorld).invert().premultiply(still.compose(neck.home, neck.rest, root.scale)); sway?.(performance.now() / 1000) }
   return neck
 }
+
+/**
+ * Balanço da barba: a ponta é um peso preso ao queixo por uma mola, e fica para trás quando ele anda (cabeça, fala, riso).
+ * Devolve o passo de cada quadro, ou nulo sem barba. Passos fixos de tempo: o balanço é o mesmo a 30 ou a 144 quadros.
+ */
+export function beardSway(meshes: THREE.Mesh[], lag: THREE.Vector3, reach: number): ((now: number) => void) | null {
+  lag.set(0, 0, 0)
+  let [skin, tip, most]: [THREE.Mesh | null, number, number] = [null, 0, 0]
+  for (const m of meshes) {
+    const hang = m.geometry.getAttribute('beard')
+    if (hang) for (let i = 0; i < hang.count; i++) if (hang.getY(i) > most) [skin, tip, most] = [m, i, hang.getY(i)]
+  }
+  if (!skin) return null
+  const mesh = skin
+  const [at, was, point, speed] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
+  let last = -1
+  return (now) => {
+    mesh.getVertexPosition(tip, at).applyMatrix4(mesh.matrixWorld)
+    const dt = now - last
+    // Primeiro quadro, ou aba que ficou parada: começa do repouso.
+    if (last < 0 || dt > 0.25) { was.copy(at); point.copy(at); speed.set(0, 0, 0) }
+    last = now
+    const steps = Math.ceil(dt * 240)
+    if (dt <= 0.25) for (let k = 1; k <= steps; k++) {
+      const h = dt / steps
+      const t = k / steps
+      speed.x += (STIFF * (was.x + (at.x - was.x) * t - point.x) - DRAG * speed.x) * h
+      speed.y += (STIFF * (was.y + (at.y - was.y) * t - point.y) - DRAG * speed.y) * h
+      speed.z += (STIFF * (was.z + (at.z - was.z) * t - point.z) - DRAG * speed.z) * h
+      point.addScaledVector(speed, h)
+    }
+    was.copy(at)
+    lag.copy(point).sub(at).clampLength(0, reach)
+    // Para trás está o peito.
+    if (lag.z < 0) lag.z *= 0.3
+  }
+}
+const STIFF = 260
+const DRAG = 15
 
 /** Com a raiz já virada: ela gira em volta do pescoço, não do meio do peito (a cabeça escorregava para o lado, longe dos ombros). */
 export function turnAtNeck(root: THREE.Object3D, neck: NeckBend): void {
@@ -230,10 +272,12 @@ uniform mat4 uNeckUndo;
 uniform mediump sampler3D uNeckMap;
 uniform vec3 uNeckMin;
 uniform vec3 uNeckSize;
-float neckTurn() { return texture(uNeckMap, ((uNeckUndo * modelMatrix * vec4(position, 1.0)).xyz - uNeckMin) / uNeckSize).r; }`)
+attribute vec2 beard;
+uniform vec3 uBeardLag;
+float neckTurn() { return max(beard.x, texture(uNeckMap, ((uNeckUndo * modelMatrix * vec4(position, 1.0)).xyz - uNeckMin) / uNeckSize).r); }`)
     .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>
 transformedNormal = mix((viewMatrix * uNeckUndo * vec4(inverseTransformDirection(transformedNormal, viewMatrix), 0.0)).xyz, transformedNormal, neckTurn());`)
     .replace('#include <project_vertex>', `vec4 neckAt = modelMatrix * vec4(transformed, 1.0);
-vec4 mvPosition = viewMatrix * mix(uNeckUndo * neckAt, neckAt, neckTurn());
+vec4 mvPosition = viewMatrix * (mix(uNeckUndo * neckAt, neckAt, neckTurn()) + vec4(uBeardLag * beard.y, 0.0));
 gl_Position = projectionMatrix * mvPosition;`)
 }

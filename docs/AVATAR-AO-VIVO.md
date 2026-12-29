@@ -993,3 +993,7 @@ seguidos corta as camadas pela metade e depois tira o pelo (`thinFur`); falta me
 `onBeforeRender`, sem alocar por quadro) e grão emprestado do lado nítido (`twin-skin.ts`), ambos levados do Worker
 para a página por `rig-offthread.ts`. O limite do pelo passou a usar a média do tempo de quadro. Falta medir os
 quadros por segundo com isso em placa integrada.
+
+**Barba (0.7.98).** Barba comprida achada sozinha (`beard.ts`), presa ao queixo no rig e virando com a cabeça em
+`neck-bend.ts`; o balanço da ponta (`beardSway`) roda em `scene.onBeforeRender` com passo fixo, sem alocar. Vale
+igual no Estúdio e em `/obs` (diferença 0 em dois barbudos). Bigode e barba curta seguem o rosto de referência.
