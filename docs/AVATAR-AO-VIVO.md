@@ -972,6 +972,13 @@ matriz por quadro em `scene.onBeforeRender`, sem alocar). Vale no Estúdio, no `
 criado depois de `settle()` não entra: quem trocar material do rosto tem de chamar `bendNeck` de novo. Custo por
 quadro medido depois no PC do dono (RTX 5060 Ti, 1920x1080, 2 personagens): mediana 0,5 a 0,6 ms com e sem a dobra,
 p95 0,6 a 0,9 nos dois. Doze controles do Estúdio mexidos depois de montado: nenhum material ficou sem a dobra.
+Pescoço (0.7.91): a altura sozinha girava ombreira, aljava e capa de busto sem pescoço (relato do dono com a câmera,
+2026-12-28, tabaxis). `headMap` monta uma vez, ao montar o rosto, uma grade 3D pela ligação da malha (rosto 1, base 0),
+lida no shader como textura 3D (`uNeckMap`); `turnAtNeck` gira a raiz em volta do pescoço, sem alocar por quadro.
+Custo: 0,1 a 0,25 s por montagem, 1,2 s com 1 milhão de vértices (pode ir ao Worker). Mesa com 2 personagens no PC do
+dono: 59,9 quadros por segundo e p95 de 17 ms, igual à 0.7.90. Quadro (0.7.91): o enquadramento desloca a imagem
+(`setViewOffset`), não a câmera, que passava a ver o personagem de lado; `faceYaw` tira a frente do valor do meio de
+três linhas. Não visto: câmera de verdade e o navegador do OBS (textura 3D é WebGL2 básico, que o three já exige).
 Simulado com o filtro atual, desenho a 60: câmera a 15/30/60 quadros entrega 77/88/93% da fala a 3 Hz com 57/41/28 ms
 de atraso. Falta medir com câmera real.
 Sobrancelha e olhar não foram tirados dessa medida (o render não os mostra como um rosto de verdade). `tests/olhar.ts`.

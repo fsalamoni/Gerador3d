@@ -90,6 +90,25 @@ export function computeFaceFrame(lm: FaceLandmarks, centroid?: THREE.Vector3): F
 }
 
 /**
+ * Quanto o rosto está virado, em radianos, em volta da vertical: o valor do meio entre a linha do focinho (`aheads[0]`),
+ * a linha dos olhos e a da boca (`pairs`, da esquerda para a direita). Um ponto marcado fora do lugar estraga só uma das
+ * três e o personagem continua de frente. Frente ou costas: quando os dois lábios discordam, desempata o lado dos olhos
+ * (um clique que pegou a capa atrás punha o personagem de costas).
+ */
+export function faceYaw(aheads: THREE.Vector3[], pairs: THREE.Vector3[]): number {
+  const eyes = pairs[0]
+  const sides = aheads.map((a) => -eyes.z * a.x + eyes.x * a.z >= 0)
+  const fwd = sides.every((s) => s === sides[0]) ? aheads[0] : aheads[sides.indexOf(true)]
+  const yaw = Math.atan2(fwd.x, fwd.z)
+  const turns = pairs.map((d) => {
+    const s = -d.z * fwd.x + d.x * fwd.z < 0 ? -1 : 1
+    const t = Math.atan2(-d.z * s, d.x * s) - yaw
+    return Math.atan2(Math.sin(t), Math.cos(t))
+  })
+  return yaw + [0, ...turns].sort((a, b) => a - b)[1]
+}
+
+/**
  * Para onde o rosto olha, pela própria superfície: a média das normais em volta dos olhos e da
  * boca. Medido em 5 cabeças humanas e 4 com focinho, o resultado fica uns 9° abaixo da frente
  * verdadeira e quase não muda com o comprimento do focinho nem com a densidade da malha. O plano olhos-boca só serve de frente em rosto chato; num focinho a boca fica bem à

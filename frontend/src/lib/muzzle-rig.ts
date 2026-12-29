@@ -1582,21 +1582,23 @@ export function buildMuzzleRig(
       else cone(base, room * size, size * (wish.kind === 'serrated' ? 0.42 : 0.22), isLower, tone)
     })
   }
-  // Língua: uma folha grossa sobre o assoalho, mais fina na ponta.
+  // Língua: uma folha grossa sobre o assoalho, com sulco no meio e ponta redonda (cortada reta, de frente parecia um bloco).
   const tongueAt: number[] = []
-  const [LONG, AROUND] = [10, 8]
+  const [LONG, AROUND] = [14, 12]
   // Com gancho, Lz vai até a ponta dele; a mandíbula acaba antes, e a língua passava dela.
   const tip = healed.size ? Math.min(Lz, Math.max(...rim.map((p) => p.z))) : Lz
   const grid: number[][] = []
   for (let i = 0; i <= LONG && opts.look?.tongue !== false; i++) {
-    const t = i / LONG
-    const z = (0.08 + 0.66 * t) * tip
-    const half = 0.3 * widthAt(z) * Math.sqrt(1 - Math.pow(t, 3) * 0.8)
+    const t = Math.sin(((i / LONG) * Math.PI) / 2) // mais fileiras na ponta, onde ela arredonda
+    const z = (0.08 + 0.68 * t) * tip
+    const round = Math.sqrt(Math.max(0.0004, 1 - Math.pow(t, 5)))
+    const half = 0.42 * widthAt(z) * round
     const floor = -0.8 * dome(z)
     const row: number[] = []
     for (let k = 0; k < AROUND; k++) {
       const a = (k / AROUND) * 2 * Math.PI
-      const id = add(half * Math.cos(a), floor + 0.02 + 0.03 * Math.sin(a) * (1 - 0.6 * t), z, tongue.clone().multiplyScalar(gloom(z)), true)
+      const groove = Math.sin(a) > 0 ? Math.exp(-((Math.cos(a) / 0.3) ** 2)) : 0
+      const id = add(half * Math.cos(a), floor + 0.02 + (0.034 * Math.sin(a) * (1 - 0.4 * t) - 0.014 * groove) * round, z, tongue.clone().multiplyScalar(gloom(z) * (1 - 0.3 * groove)), true)
       tongueAt.push(id)
       row.push(id)
     }

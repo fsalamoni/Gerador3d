@@ -1,7 +1,8 @@
 // Confere o recorte dos ombros para cima (só a conta; o detector precisa de navegador).
 // Rodar em frontend/:  npx esbuild tests/ombros.ts --bundle --platform=node --define:import.meta.env={} | node
 import * as THREE from 'three'
-import { bendNeck, bentShader, neckWeight } from '../src/lib/neck-bend'
+import { bendNeck, bentShader, headMap, turnAtNeck } from '../src/lib/neck-bend'
+import { faceYaw } from '../src/lib/face-frame'
 import { boxAround } from '../src/lib/shoulder-crop'
 
 let failed = 0
@@ -26,18 +27,45 @@ root.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(
 root.position.set(0.1, 1.2, -0.3); root.scale.setScalar(1.7); root.quaternion.copy(base)
 scene.add(root); scene.updateMatrixWorld(true)
 const shoulder = new THREE.Vector3(0.3, -0.5, 0.1), stood = root.localToWorld(shoulder.clone())
-const neck = bendNeck(scene, root, base, [0.4, 0.8])
-root.quaternion.setFromEuler(new THREE.Euler(0.3, -0.2, 0.25)).multiply(base); scene.updateMatrixWorld(true)
+const m0 = root.children[0] as THREE.Mesh
+const neck = bendNeck(scene, root, base, [m0], { eyes: root.localToWorld(new THREE.Vector3(0, 0.4, 0.5)), mouth: [root.localToWorld(new THREE.Vector3(0, 0.2, 0.5))] })
+root.quaternion.setFromEuler(new THREE.Euler(0.3, -0.2, 0.25)).multiply(base)
+const middle = root.worldToLocal(neck.pivot.clone())
+turnAtNeck(root, neck); scene.updateMatrixWorld(true)
 ;(scene.onBeforeRender as () => void)()
 const turned = root.localToWorld(shoulder.clone())
 ok('com a cabeça virada, o ombro volta ao lugar', turned.distanceTo(stood) > 0.1 && turned.applyMatrix4(neck.uNeckUndo.value).distanceTo(stood) < 1e-6)
+ok('a cabeça gira em volta do pescoço', middle.length() > 0 && root.localToWorld(neck.pivot.clone().sub(neck.home).applyQuaternion(neck.rest.clone().invert()).divide(root.scale)).distanceTo(neck.pivot) < 1e-6)
 
-// Gato sem pescoço: a ombreira sobe ao lado do queixo, acima da faixa do pescoço. Olhos a 0,2 um do outro, em y 1,5; boca em 1,4.
-const cat = { x: 0, half: 0.3, front: 0.2, eyes: 0.2, mouthY: 1.4, eyesY: 1.5 }
-const band: [number, number] = [1.24, 1.33]
-ok('ombreira alta ao lado da cabeça fica parada', neckWeight([0.5, 1.36, 0], band, cat) === 0 && neckWeight([0.5, 1.36, 0], band) === 1)
-ok('queixo, lenço sob ele e bigode para o lado seguem a cabeça', neckWeight([0, 1.36, 0.1], band, cat) === 1 && neckWeight([0.25, 1.34, 0], band, cat) === 1 && neckWeight([0.45, 1.38, 0.2], band, cat) === 1)
-ok('orelha e chifre para o lado, na altura dos olhos, seguem a cabeça', neckWeight([0.5, 1.5, -0.1], band, cat) === 1)
-ok('ombro abaixo da faixa fica parado de qualquer jeito', neckWeight([0, 1.2, 0], band, cat) === 0)
+// Tabaxi: cabeça larga sem pescoço à vista, ombreira que sobe até os olhos e aljava solta encostada na bochecha.
+const block = (w: number, h: number, d: number, x: number, y: number, z: number) => { const g = new THREE.BoxGeometry(w, h, d, 12, 12, 12); g.translate(x, y, z); return g }
+const joined = (gs: THREE.BufferGeometry[]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(gs.flatMap((q) => [...q.toNonIndexed().getAttribute('position').array]), 3)); return new THREE.Mesh(g) }
+// Peças que dividem vértices são uma malha só: tronco, pescoço, cabeça, ombreira e orelha. A aljava não divide nenhum.
+const cat = joined([block(1.2, 0.6, 0.6, 0, -0.7, 0), block(0.4, 0.2, 0.4, 0, -0.3, 0), block(0.8, 0.8, 0.8, 0, 0.2, 0), block(0.3, 0.8, 0.3, -0.75, 0, 0), block(0.4 / 3, 0.6, 0.4 / 3, 0.8 / 3, 0.9, 0), block(0.1, 1.2, 0.1, 0.46, -0.2, 0)])
+const spot = { eyes: new THREE.Vector3(0, 0.3, 0.4), mouth: [new THREE.Vector3(0, 0, 0.4)] }
+const follow = (x: number, y: number, z: number) => headMap([cat], spot).at(new THREE.Vector3(x, y, z))
+const near = (v: number, w: number) => Math.abs(v - w) < 0.02
+ok('rosto, têmpora e ponta da orelha acompanham a cabeça', near(follow(0, 0, 0.39), 1) && near(follow(0.39, 0.35, -0.2), 1) && near(follow(0.8 / 3, 1.19, 0), 1))
+ok('ombreira na altura dos olhos fica parada', near(follow(-0.85, 0.38, 0), 0) && near(follow(-0.65, 0.2, 0), 0))
+ok('aljava solta encostada na bochecha fica parada', near(follow(0.5, 0.3, 0), 0))
+ok('entre o rosto e o tronco a dobra é aos poucos', [-0.18, -0.1, 0, 0.1].some((y) => follow(0, y, -0.39) > 0.1 && follow(0, y, -0.39) < 0.9) && near(follow(0, -0.5, 0.29), 0))
+const hat = joined([block(1.2, 0.6, 0.6, 0, -0.7, 0), block(0.4, 0.2, 0.4, 0, -0.3, 0), block(0.8, 0.8, 0.8, 0, 0.2, 0), block(0.9, 0.31, 0.9, 0, 0.77, 0)])
+ok('chapéu solto vai com a cabeça', near(headMap([hat], spot).at(new THREE.Vector3(0.44, 0.9, 0)), 1))
 
+// Kobold do dono: um ponto marcado fora do lugar virava o personagem inteiro (a frente saía só do lábio de cima).
+type Points = Record<'eyeLeft' | 'eyeRight' | 'mouthLeft' | 'mouthRight' | 'upperLip' | 'lowerLip', [number, number, number]>
+const yawOf = (lm: Points) => {
+  const p = (k: keyof Points) => new THREE.Vector3(...lm[k])
+  const from = (k: keyof Points) => p(k).sub(p('eyeLeft').add(p('eyeRight')).multiplyScalar(0.5))
+  return THREE.MathUtils.radToDeg(faceYaw([from('upperLip'), from('lowerLip')], [p('eyeRight').sub(p('eyeLeft')), p('mouthRight').sub(p('mouthLeft'))]))
+}
+const kobold: Points = { eyeLeft: [0.26, 0.445, 0.452], eyeRight: [0.495, 0.452, 0.129], mouthLeft: [0.071, 0.333, 0.405], mouthRight: [0.389, 0.333, -0.035], upperLip: [0.701, 0.138, 0.486], lowerLip: [0.667, 0.091, 0.468] }
+const close = (a: number, b: number, by: number) => Math.abs(THREE.MathUtils.euclideanModulo(a - b + 180, 360) - 180) < by
+const straight = yawOf(kobold)
+ok('focinho comprido de lado: a frente sai certa', close(straight, 54, 2))
+ok('lábio marcado de lado não vira o personagem', close(yawOf({ ...kobold, upperLip: [0.819, 0.142, 0.325] }), straight, 2))
+ok('olho marcado fora do lugar quase não vira o personagem', close(yawOf({ ...kobold, eyeLeft: [0.307, 0.446, 0.387] }), straight, 6))
+ok('clique que pegou a capa atrás não põe o personagem de costas', close(yawOf({ ...kobold, upperLip: [0.272, 0.061, -0.033] }), straight, 15))
+ok('esquerda e direita trocadas: a frente continua certa', close(yawOf({ ...kobold, eyeLeft: kobold.eyeRight, eyeRight: kobold.eyeLeft, mouthLeft: kobold.mouthRight, mouthRight: kobold.mouthLeft }), straight, 2))
+ok('de costas para o mundo, a frente continua certa', close(yawOf(Object.fromEntries(Object.entries(kobold).map(([k, [x, y, z]]) => [k, [-x, y, -z]])) as Points), straight + 180, 2))
 process.exit(failed ? 1 : 0)

@@ -2752,7 +2752,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     }
     const color = { inner: 0x6e2c32, gums: o.gumColor ?? 0xb4585c, tongue: o.tongueColor ?? 0xe07a7e, teeth: wish.color ?? o.teethColor ?? 0xf3eee4 }
     // Língua fosca: a luz de trás da cena batia de raspão no fundo dela, e o clarão azulado não escurece com a cor.
-    const rough = { inner: 0.75, gums: 0.4, tongue: 1, teeth: 0.4 }
+    // Gengiva fosca: a do fundo escurece pela cor, mas o brilho ficava e virava uma faixa clara na parede da boca.
+    const rough = { inner: 0.75, gums: 0.8, tongue: 1, teeth: 0.4 }
     // Queixo curto demais para o interior: alguma parte dele fica na frente da pele que se vê ali (o pescoço) ou no vazio.
     const short = verts.get('inner')!.some((i) => {
       const [x, y, z] = spots.get(i)!
