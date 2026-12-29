@@ -1,6 +1,6 @@
 // Confere o rig do rosto em casos que já falharam: olho de desenho maior que o humano e boca que já vem aberta.
 // Rodar em frontend/:  npx esbuild tests/rosto.ts --bundle --platform=node --define:import.meta.env={} --loader:.bin=file --outfile=node_modules/.cache/rosto.cjs && node node_modules/.cache/rosto.cjs
-import { FUR_NAME, furLength, growFur, shorn } from '../src/lib/fur'
+import { FUR_NAME, furLength, growFur, shorn, thinFur } from '../src/lib/fur'
 import { finishHide } from '../src/lib/hide'
 import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
@@ -650,6 +650,11 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
   const shader = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader }
   ;(furs[0].material as THREE.Material).onBeforeCompile(shader as never, null as never)
   ok('pelo: entra nos dois lados do desenho', shader.vertexShader.includes('gl_InstanceID') && shader.fragmentShader.includes('furDice(c + 100.0)') && 'uFurLong' in shader.uniforms)
+  const coat = furs[0].geometry as THREE.InstancedBufferGeometry
+  thinFur(mesh)
+  const half = [coat.instanceCount, (furs[0].userData.layers as { value: number }).value, furs[0].visible]
+  thinFur(mesh)
+  ok('pelo: quadro lento corta as camadas pela metade, na mesma altura, e depois tira o pelo', half.join() === '14,14,true' && !furs[0].visible, half)
   void shorn(mesh, () => mesh.children.length).then((inside) => {
     ok('pelo: o arquivo exportado sai sem as camadas e a tela continua com elas', inside === parts && mesh.children.length === parts + 1, [inside, parts, mesh.children.length])
     return exportObj(mesh)
