@@ -12,6 +12,7 @@
  *
  * Os nomes dos morphs são os do MediaPipe, então o rastreio os dirige 1:1.
  */
+import { closeHoles } from './face-holes'
 import * as THREE from 'three'
 import { dist, fitWarp, rbfField, type Warp } from './face-warp'
 import type { FaceTemplate, TemplatePart, V3 } from './face-template'
@@ -77,6 +78,8 @@ export interface FaceLook {
   tongue?: boolean
   /** false = globo liso, sem íris nem pupila. Não muda olho esculpido (rig de focinho). */
   iris?: boolean
+  /** true = óculos fundidos na pele (só rosto humano): a armação fica firme nas expressões. */
+  glasses?: boolean
 }
 
 /**
@@ -451,6 +454,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const names = [...tpl.shapes.keys(), 'tongueOut']
   const edit = new EditMesh(source, toFace, new Set(names))
   const P = edit.p
+  if (opts.eyes) closeHoles(edit, (...box) => new DepthMap(P, edit.tri, ...box), [here(lm.eyeLeft), here(lm.eyeRight)], mirrored)
 
   // ── 1. Encaixe ────────────────────────────────────────────────────────────
   const from: V3[] = []
@@ -919,6 +923,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   easeTears()
   if (opts.mouth) lineMouth()
   for (const eye of eyes) closeLid(eye)
+  if (opts.look?.glasses) holdGlasses()
 
   const skinTri = edit.tri.slice()
 
@@ -1352,7 +1357,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const [x0, x1] = [Math.min(...e.rim.map((p) => p[0])), Math.max(...e.rim.map((p) => p[0]))]
     const wide = x1 - x0
     const hue = (q: number[], o: number[]) => Math.hypot(q[1] - o[1], q[2] - o[2])
-    const eye = [lab(iris.white), lab(iris.color)]
+    // Olho de gato: a íris toma o olho todo e passa pelo branco, e o que se leu como íris é a pupila. O preto dela não diz onde o olho acaba.
+    const catEye = lab(iris.color)[0] < 25 && Math.hypot(lab(iris.white)[1], lab(iris.white)[2]) > 25
+    const eye = catEye ? [lab(iris.white)] : [lab(iris.white), lab(iris.color)]
+    const most = catEye ? 0.19 : 0.11
     const N = 24
     const [low, high] = [lidLine(e.rim, false), lidLine(e.rim, true)]
     const [down, up] = ([[low, -1], [high, 1]] as const).map(([line, dir]) => {
@@ -1363,22 +1371,27 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const skin = [0, 1, 2].map((c) => tones.map((q) => q[c]).sort((a, b) => a - b)[tones.length >> 1])
       // Pele sem cor própria (estátua, palhaço) ou íris do tom da pele (a sombra passaria por olho): não dá para separar.
       const tint = Math.hypot(skin[1], skin[2])
-      if (tint < 10 || hue(eye[0], skin) < 0.4 * tint || hue(eye[1], skin) < 0.5 * tint) return at.map(() => 0)
+      if (tint < 10 || hue(eye[0], skin) < 0.4 * tint || (!catEye && hue(eye[1], skin) < 0.5 * tint)) return at.map(() => 0)
       // Traço escuro só é olho dentro da íris; fora dela é cílio, que fica na pele.
       const isEye = (x: number, y: number) => {
         const q = see(x, y) && lab(see(x, y)!)
-        if (!q || (q[0] < 25 && Math.hypot(x - iris.look[0], y - iris.look[1]) > 1.1 * iris.radius)) return false
+        if (!q || (q[0] < 25 && !(catEye && Math.hypot(q[1], q[2]) > 12) && Math.hypot(x - iris.look[0], y - iris.look[1]) > 1.1 * iris.radius)) return false
         return Math.min(...eye.map((o) => hue(q, o))) < hue(q, skin)
       }
       const far = at.map((x, i) => {
         let end = 0
-        for (let d = 0.005; d < 0.15 && d < end + 0.025; d += 0.005) {
+        for (let d = 0.005; d < most + 0.04 && d < end + 0.025; d += 0.005) {
           if (isEye(x, from[i] + dir * d * wide)) end = d
         }
         return end && end + 0.01
       })
+      // O canto de dentro do olho de gato é comprido, e o recorte humano o deixa na pele. No de fora, a sobra grande é sombra.
+      if (catEye) for (const inner of [true, false]) {
+        const half = far.map((_, i) => i).filter((i) => ((at[i] - (x0 + x1) / 2) * (x0 + x1) < 0) === inner)
+        if (half.some((i) => far[i] > (inner ? 0.19 : 0.11))) for (const i of half) far[i] = 0
+      }
       // Sobra de olho é uma faixa curta em boa parte da borda. Mancha solta ou claro que não acaba logo é outra coisa (olheira, barba).
-      if (far.some((d) => d > 0.11) || far.filter(Boolean).length < N / 3) return at.map(() => 0)
+      if (far.some((d) => d > most) || far.filter(Boolean).length < N / 3) return at.map(() => 0)
       // Mediana tira a mancha solta, o maior da vizinhança cobre o meio dela e a média alisa; os cantos não andam.
       const around = (l: number[], i: number) => [-1, 0, 1].map((k) => l[Math.max(0, Math.min(N, i + k))])
       let calm = far.map((_, i) => around(far, i).sort((a, b) => a - b)[1])
@@ -1938,14 +1951,31 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       }
       queue = [...next]
     }
+    const throat = opts.mouthOptions?.throat === 'sink' ? throatAt(walked) : Infinity
     for (const v of verts) {
       const under = smooth((along(seam, P[v * 3])[1] - P[v * 3 + 1] - 0.5) / 1.5)
       if (!under) continue
+      // Daqui para baixo é lenço ou pescoço: soldado ao queixo pela geração, descia inteiro com a boca (tabaxis do dono).
+      if (throat < Infinity) weight[v] *= 1 - under * smooth(((walked.get(v) ?? Infinity) / throat - 0.85) / 0.35)
       const round = walked.has(v) ? walked.get(v)! - gone(v, from.get(v)!) : Infinity
       // O fundo do queixo já dá uma volta de 2: parado, furava o queixo que descia (visto num barbudo importado).
       // Com o vão do modelo o corpo vem logo abaixo e esticaria junto: ali o corte segue apertado.
       weight[v] *= 1 - under * (gap ? smooth((round - 0.5) / 1.2) : smooth((round - 1.2) / 2.4))
     }
+  }
+
+  /** Quanto se anda do lábio de baixo até a garganta: a pele contorna o queixo, vai para trás e ali vira para baixo. */
+  function throatAt(walked: Map<number, number>): number {
+    const STEP = 0.5
+    const back: number[] = []
+    for (const [v, w] of walked) {
+      if (w > 12 || Math.abs(P[v * 3] - (xL + xR) / 2) > 0.12 * (xR - xL)) continue
+      const k = Math.floor(w / STEP)
+      back[k] = Math.min(back[k] ?? Infinity, P[v * 3 + 2])
+    }
+    for (let k = 1; k < back.length; k++) back[k] ??= back[k - 1]
+    for (let k = 1; k + 3 < back.length; k++) if (back[0] - back[k] > 1.2 && back[k] - back[k + 3] < 0.45) return (k + 0.5) * STEP
+    return Infinity
   }
 
   /**
@@ -2345,6 +2375,31 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       if (!lining.has(v)) continue
       const h = Math.hypot(P[v * 3] + d[v * 3] - eye.center[0], P[v * 3 + 1] + d[v * 3 + 1] - eye.center[1])
       if (h < over) d[v * 3 + 2] = Math.min(d[v * 3 + 2], eye.center[2] + Math.sqrt(over * over - h * h) - 0.06 - P[v * 3 + 2])
+    }
+  }
+
+  /**
+   * A geração funde os óculos na pele, e a armação entortava com a bochecha e o nariz (gnomo do dono). Em volta dos olhos
+   * e na ponte a pele fica parada; pálpebras, sobrancelha acima do aro e o resto do rosto seguem normais.
+   */
+  function holdGlasses(): void {
+    const [a, b] = [here(lm.eyeLeft), here(lm.eyeRight)]
+    const apart = Math.hypot(b[0] - a[0], b[1] - a[1])
+    const free = new Map<number, number>()
+    for (let v = 0; v < n0; v++) {
+      const [x, y] = [P[v * 3], P[v * 3 + 1]]
+      // As lentes pendem um pouco abaixo dos olhos.
+      const lens = Math.min(...[a, b].map((e) => Math.hypot(x - e[0], y - e[1] + 0.07 * apart))) - 0.45 * apart
+      const bridge = Math.max(Math.abs(x - (a[0] + b[0]) / 2) - 0.5 * apart, Math.abs(y - (a[1] + b[1]) / 2) - 0.08 * apart)
+      const k = smooth(Math.min(lens, bridge) / (0.45 * apart))
+      const lid = eyes.length ? 1 - smooth(Math.min(...eyes.map((e) => polygonDistance(e.rim, x, y) / (0.5 * e.radius)))) : 0
+      if (k < 1) free.set(v, Math.max(k, lid))
+    }
+    for (const [name, m] of moves) {
+      if (/^eye(Blink|Look)/.test(name)) continue
+      // O nariz franzido inteiro subia contra a armação parada e dobrava a pele logo abaixo dela.
+      if (name.startsWith('noseSneer')) m.forEach((d, i) => { m[i] = 0.55 * d })
+      for (const [v, k] of free) for (let c = 0; c < 3; c++) m[v * 3 + c] *= k
     }
   }
 
@@ -3150,7 +3205,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const [w0, w1] = o.pupilShape === 'slit-vertical' ? [narrow, 1.7] : o.pupilShape === 'slit-horizontal' ? [1.7, narrow] : [1, 1]
       const size = Math.min(o.pupilFrac ?? (0.13 * drawn) / 0.34, Math.sin(irisAt) * 0.55)
       // Borda da pupila (elipse) em ângulo a partir do polo da frente, sempre dentro da íris.
-      const pupilAt = (a: number) => Math.asin(Math.min((size * w0 * w1) / Math.hypot(w1 * Math.cos(a), w0 * Math.sin(a)), Math.sin(irisAt) * 0.93))
+      const pupilWide = (by: number) => (a: number) => Math.asin(Math.min((size * w0 * by * w1) / Math.hypot(w1 * Math.cos(a), w0 * by * Math.sin(a)), Math.sin(irisAt) * 0.93))
+      const pupilAt = pupilWide(1)
+      // Pupila em fenda reage: abre no susto e vira um risco com o olho apertado. A redonda, de gente, quase não muda.
+      const react = o.pupilShape === 'slit-vertical' ? [[`eyeWide${eye.side}`, pupilWide(2.4)], [`eyeSquint${eye.side}`, pupilWide(0.5)]] as const : []
       /**
        * Pupila, íris e branco são faixas da MESMA esfera, coladas pelas bordas. Calotas soltas
        * por cima do globo afundavam nele a meio caminho do olhar, porque um morph anda em reta.
@@ -3164,7 +3222,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         aim.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(x * k, y * k, Math.sqrt(R * R - (x * x + y * y) * k * k)).normalize())
       }
       const [shell, sink] = eye.drawn ? lidShell(eye) : [null, 0]
-      const band = (name: string, from: (a: number) => number, to: (a: number) => number, rings: number, mat: THREE.Material, shade?: (t: number, j: number) => number, paint?: Paint, seg = 48, base: V3 = [1, 1, 1]) => {
+      const band = (name: string, from: (a: number) => number, to: (a: number) => number, rings: number, mat: THREE.Material, shade?: (t: number, j: number) => number, paint?: Paint, seg = 48, base: V3 = [1, 1, 1], moved: (readonly [string, (a: number) => number, (a: number) => number])[] = []) => {
         const pos: number[] = []
         const tri: number[] = []
         const shades: number[] = []
@@ -3195,6 +3253,17 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
             d[k] = v.x - pos[k]; d[k + 1] = v.y - pos[k + 1]; d[k + 2] = v.z - pos[k + 2]
           }
           deltas.set(`eyeLook${dir}${eye.side}`, d)
+        }
+        for (const [name, from2, to2] of moved) {
+          const d = new Float32Array(pos.length)
+          for (let i = 0; i <= rings; i++) for (let j = 0; j < seg; j++) {
+            const [a, k] = [(j / seg) * Math.PI * 2, (i * seg + j) * 3]
+            const phi = from2(a) + ((to2(a) - from2(a)) * i) / rings
+            v.set(R * Math.sin(phi) * Math.cos(a), R * Math.sin(phi) * Math.sin(a), R * Math.cos(phi))
+            if (seen) v.applyQuaternion(aim)
+            d.set([v.x - pos[k], v.y - pos[k + 1], v.z - pos[k + 2]], k)
+          }
+          deltas.set(name, d)
         }
         if (sink) deltas.set(`eyeBlink${eye.side}`, Float32Array.from(pos, (_, i) => (i % 3 === 2 ? -sink : 0)))
         // Do globo fica só o que o olhar mais virado mostra: o resto furaria a bochecha que sobe, ou apareceria na boca aberta.
@@ -3235,10 +3304,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         // Nome próprio: a cor do branco medida para a receita, mais escura, não passa por cima desta.
         band('globe', () => 0, () => (eye.drawn ? 2 : Math.PI), 28, ball, (t) => 1 - 0.45 * smooth(t / 0.6))
       } else {
-      band('pupil', () => 0, pupilAt, 3, pupil)
+      band('pupil', () => 0, pupilAt, 3, pupil, undefined, undefined, undefined, undefined, react.map(([n, at]) => [n, () => 0, at] as const))
       // Íris mais clara junto à pupila e escura na borda (anel limbal).
       // Fibras: tom alternado em volta, mais forte no meio da íris.
-      band('iris', pupilAt, () => irisAt, 6, iris, (t, j) => (1.1 - 0.75 * t * t) * (1 + (j % 2 ? -0.1 : 0.06) * Math.sin(Math.PI * t)))
+      band('iris', pupilAt, () => irisAt, 6, iris, (t, j) => (1.1 - 0.75 * t * t) * (1 + (j % 2 ? -0.1 : 0.06) * Math.sin(Math.PI * t)), undefined, undefined, undefined, react.map(([n, at]) => [n, at, () => irisAt] as const))
       // O branco escurece para longe da íris, como a sombra das pálpebras: liso ele parece de boneco.
       band('eyeball', () => irisAt, () => (eye.drawn ? 2 : Math.PI), 22, white, (t) => (eye.drawn ? 0.95 : 0.7) - 0.35 * Math.min(1, t / 0.2))
       }

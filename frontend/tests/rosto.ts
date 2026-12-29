@@ -6,6 +6,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { FaceLandmarks } from '../src/lib/face-frame'
 import { buildFaceRig, outsideSkin, EYE_ANATOMY_NAME, uncut, withoutGlint, type FaceLook } from '../src/lib/face-rig'
 import { parseFaceTemplate, type V3 } from '../src/lib/face-template'
+import { closeHoles } from '../src/lib/face-holes'
+import { DepthMap } from '../src/lib/face-rig'
+import { EditMesh } from '../src/lib/face-mesh-cut'
 import { findMouthGap, shutMouth, throatDark } from '../src/lib/mouth-gap'
 import { buttonEye, goggleEye, ownIrises, paintedEye, paleSkin } from '../src/lib/painted-eye'
 import { DEFAULT_RECIPE, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
@@ -543,6 +546,81 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
   ok('felino: aberta a boca, a pele de baixo do queixo desce até o lábio de baixo', throat.length > 5 && Math.max(...throat) < lipY + 0.3, [throat.length, Math.max(...throat), lipY])
   const nape = Math.max(...[...new Set(mesh.geometry.index!.array)].filter((v) => at.getZ(v) < -0.5 * RZ).map((v) => Math.abs(jaw.getY(v))))
   ok('felino: a nuca não desce com a mandíbula', nape < 0.01, nape)
+}
+
+// Lenço soldado ao queixo pela geração: com a boca aberta ele fica onde está, e o queixo desce na frente (tabaxis).
+{
+  const chin = ref(8)
+  // Da altura do queixo a pele vai para trás e dali cai reta.
+  const wall = (x: number) => RZ * Math.sqrt(Math.max(0, 1 - ((x - heart[0]) / RX) ** 2 - ((chin[1] - heart[1]) / RY) ** 2))
+  const scarf = (p: V3): V3 => { const d = chin[1] - p[1]; return d < 0 ? p : [p[0], p[1], Math.max(0.01, wall(p[0]) - 1.8 * Math.min(1, d / 0.5))] }
+  const { mesh } = rig(() => SKIN, true, 0, undefined, scarf)
+  buildFaceRig(mesh, marks(true), tpl, { gain: 1, mouth: true, eyes: true, mouthOptions: presetById('feline')!.mouth })
+  const at = mesh.geometry.getAttribute('position')
+  const jaw = mesh.geometry.morphAttributes.position[mesh.morphTargetDictionary!.jawOpen]
+  const go = (from: number, to: number) => Math.max(0, ...Array.from({ length: at.count }, (_, v) => v).filter((v) => at.getZ(v) > 0 && Math.abs(at.getX(v) - chin[0]) < 2 && chin[1] - at.getY(v) > from && chin[1] - at.getY(v) < to).map((v) => -jaw.getY(v)))
+  const [beard, cloth] = [go(-0.6, 0), go(1.2, 4)]
+  ok('felino: o lenço embaixo do queixo não desce com a boca', beard > 1 && cloth < 0.08 * beard, [beard, cloth])
+}
+
+// Pupila em fenda (felino): abre no susto e vira um risco com o olho apertado, sempre colada na íris.
+{
+  const { mesh } = rig(() => SKIN, true)
+  buildFaceRig(mesh, marks(true), tpl, { gain: 1, mouth: true, eyes: true, mouthOptions: presetById('feline')!.mouth, eyeOptions: { pupilShape: 'slit-vertical', pupilNarrow: 0.3 } })
+  const parts: Record<string, THREE.Mesh> = {}
+  mesh.traverse((o) => { const n = /Left_(pupil|iris)$/.exec(o.name); if (n) parts[n[1]] = o as THREE.Mesh })
+  const spot = (part: THREE.Mesh, v: number, morph?: string) => {
+    const p = new THREE.Vector3().fromBufferAttribute(part.geometry.getAttribute('position'), v)
+    return morph ? p.add(new THREE.Vector3().fromBufferAttribute(part.geometry.morphAttributes.position[part.morphTargetDictionary![morph]], v)) : p
+  }
+  const wide = (morph?: string) => spot(parts.pupil, 3 * 48, morph).distanceTo(spot(parts.pupil, 3 * 48 + 24, morph))
+  const apart = Math.max(...[undefined, 'eyeWideLeft', 'eyeSquintLeft'].flatMap((m) => Array.from({ length: 48 }, (_, j) => spot(parts.pupil, 3 * 48 + j, m).distanceTo(spot(parts.iris, j, m)))))
+  ok('pupila em fenda: abre no susto, estreita no olho apertado e não solta da íris', wide('eyeWideLeft') > 1.8 * wide() && wide('eyeSquintLeft') < 0.6 * wide() && apart < 1e-3 * wide(), [wide(), wide('eyeWideLeft'), wide('eyeSquintLeft'), apart])
+}
+
+// Óculos fundidos na pele: com a opção, a armação não anda nas expressões e o olho continua piscando igual.
+{
+  const made = (glasses: boolean) => {
+    const { mesh } = rig(() => SKIN, true)
+    buildFaceRig(mesh, marks(true), tpl, { gain: 1, mouth: true, eyes: true, look: { glasses } })
+    const at = mesh.geometry.getAttribute('position')
+    const [a, b] = [marks(true).eyeLeft, marks(true).eyeRight]
+    const apart = Math.hypot(b[0] - a[0], b[1] - a[1])
+    const go = (morph: string, near: (d: number, y: number) => boolean) => {
+      const m = mesh.geometry.morphAttributes.position[mesh.morphTargetDictionary![morph]]
+      return Math.max(0, ...Array.from({ length: at.count }, (_, v) => v).filter((v) => at.getZ(v) > 0 && near(Math.min(...[a, b].map((e) => Math.hypot(at.getX(v) - e[0], at.getY(v) - e[1]))) / apart, at.getY(v) - a[1])).map((v) => Math.hypot(m.getX(v), m.getY(v), m.getZ(v))))
+    }
+    const rim = (morph: string) => go(morph, (d, y) => d > 0.32 && d < 0.4 && y < 0)
+    return { frame: Math.max(...['noseSneerLeft', 'cheekSquintLeft', 'mouthSmileLeft'].map(rim)), blink: go('eyeBlinkLeft', () => true), smile: go('mouthSmileLeft', () => true) }
+  }
+  const [worn, bare] = [made(true), made(false)]
+  ok('óculos: a armação fica firme, a piscada e o sorriso não mudam', bare.frame > 0.1 && worn.frame < 0.02 * bare.frame && worn.blink === bare.blink && worn.smile > 0.95 * bare.smile, [worn, bare])
+}
+
+// Furo na pele junto da sobrancelha: tapado rente à pele em volta. Cabeça sem furo, ou com uma fresta de cabelo, não muda.
+{
+  const head = (hole: number) => {
+    const at: number[] = []
+    const ids: number[] = []
+    for (const [z, open] of [[0, hole], [-6, 0]]) {
+      const base = at.length / 3
+      for (let j = 0; j <= 80; j++) for (let i = 0; i <= 80; i++) at.push(i / 5 - 8, j / 5 - 8, z)
+      for (let j = 0; j < 80; j++) for (let i = 0; i < 80; i++) {
+        if (Math.abs((i + 0.5) / 5 - 11) < open && Math.abs((j + 0.5) / 5 - 9.8) < open / 2) continue
+        const v = base + j * 81 + i
+        ids.push(v, v + 1, v + 82, v, v + 82, v + 81)
+      }
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(at, 3))
+    geo.setIndex(ids)
+    const edit = new EditMesh(geo, (x, y, z) => [x, y, z], new Set())
+    const made = closeHoles(edit, (...box) => new DepthMap(edit.p, edit.tri, ...box), [[-3, 0, 0], [3, 0, 0]], false)
+    return { made, z: new DepthMap(edit.p, edit.tri, 2, 1, 41, 41, 0.05) }
+  }
+  const [torn, whole, slit] = [head(1), head(0), head(0.2)]
+  ok('furo na testa é tapado rente à pele', torn.made > 0 && near(torn.z.at(3, 1.8), 0, 0.1), [torn.made, torn.z.at(3, 1.8)])
+  ok('sem furo, ou só com uma fresta, a malha não muda', whole.made === 0 && slit.made === 0, [whole.made, slit.made])
 }
 
 // Remarcar um ponto no rosto já montado: pelo buraco do olho o raio só batia na nuca, e o rosto seguinte saía furado.
@@ -1414,6 +1492,79 @@ for (const what of ['lobo', 'lobo de contorno largo', 'hiena', 'coruja']) {
   const deep = [cones, flats].map((list) => Math.min(...list.map((p) => p[2])))
   ok('focinho: dente reto fica só na frente da boca', deep[1] > 0.9 && deep[0] < 0.6, deep)
   ok('focinho: de boca fechada, dente nenhum fura o beiço', cones.length > 100 && flats.length > 40 && out(cones) === 0 && out(flats) === 0, [cones.length, out(cones), flats.length, out(flats)])
+}
+
+// ── Minotauro: malha irregular com os dois beiços ligados por fora do corte; um triângulo ficava preso nos dois e virava um fio ──
+{
+  const geo = new THREE.SphereGeometry(1, 160, 120).scale(0.6, 0.5, 1.5)
+  const q = geo.getAttribute('position')
+  // Vinco ondulado entre os beiços: na linha curva, o corte entre dois vértices cai um pouco fora dela.
+  for (let i = 0; i < q.count; i++) {
+    const [x, y, z] = [q.getX(i), q.getY(i) + 0.012 * Math.sin(97 * q.getX(i) + 61 * q.getZ(i)), q.getZ(i)]
+    const deep = 1 - 0.08 * Math.exp(-(((y - 0.05 * Math.sin(9 * x)) / 0.03) ** 2))
+    q.setXYZ(i, x * deep, y, z * deep)
+  }
+  const nearest = (y: number) => Array.from({ length: q.count }, (_, i) => i).reduce((a, b) => (Math.hypot(q.getX(b), q.getY(b) - y, q.getZ(b) - 1.5) < Math.hypot(q.getX(a), q.getY(a) - y, q.getZ(a) - 1.5) ? b : a))
+  const [top, low, far] = [nearest(0.2), nearest(-0.2), q.count]
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([...q.array, 0, -9, 0.1], 3))
+  geo.deleteAttribute('uv')
+  geo.deleteAttribute('normal')
+  geo.setIndex([...geo.index!.array, top, low, far])
+  const m = { eyeLeft: [-0.48, 0.25, 0.5], eyeRight: [0.48, 0.25, 0.5], mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
+  const { geometry } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: true, eyes: false }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
+  const [at, jaw, ix] = [geometry.getAttribute('position'), geometry.morphAttributes.position.find((a) => a.name === 'jawOpen')!, geometry.index!.array]
+  const go = (v: number) => Math.hypot(jaw.getX(v), jaw.getY(v), jaw.getZ(v))
+  let [torn, open] = [0, 0]
+  for (let t = 0; t < ix.length; t += 3) {
+    const c = [ix[t], ix[t + 1], ix[t + 2]]
+    if (!c.every((v) => at.getZ(v) > 0.8 && at.getY(v) > -1)) continue
+    const d = c.map(go)
+    open = Math.max(open, ...d)
+    if (Math.max(...d) - Math.min(...d) > 0.2) torn++
+  }
+  ok('focinho: nenhum triângulo fica preso nos dois beiços', open > 0.3 && torn === 0, [open, torn])
+}
+
+// ── Minotauro: focinho de frente larga. O assoalho atravessava a língua, e a boca aberta era uma caixa da largura do focinho ──
+{
+  const geo = new THREE.BoxGeometry(1.1, 1, 2, 60, 50, 60)
+  // O vinco dos beiços sobe para os lados, como no modelo.
+  const p = geo.getAttribute('position')
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)]
+    const deep = 1 - 0.08 * Math.exp(-(((y - 0.14 * Math.min(1, Math.abs(x) / 0.4)) / 0.03) ** 2))
+    p.setXYZ(i, x * deep, y, z * deep)
+  }
+  const m = { eyeLeft: [-0.48, 0.25, 0.5], eyeRight: [0.48, 0.25, 0.5], mouthLeft: [-0.55, 0, 0], mouthRight: [0.55, 0, 0], upperLip: [0, 0.03, 1], lowerLip: [0, -0.03, 1] } as unknown as FaceLandmarks
+  const rig = (kind?: 'flat') => buildMuzzleRig(geo.clone(), muzzleFrame(m)!, { gain: 1, mouth: true, eyes: false, look: kind && { teeth: { kind } } }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
+  const [cow, wolf] = [rig('flat'), rig()]
+  const side = (r: typeof cow, name: string, axis: 0 | 1) => {
+    const [q, d] = [r.geometry.getAttribute('position'), r.geometry.morphAttributes.position.find((a) => a.name === name)!]
+    return Math.max(...Array.from({ length: q.count }, (_, v) => (q.getX(v) > 0.45 && q.getZ(v) > 0.9 && q.getY(v) < 0 && q.getY(v) > -0.2 ? -d.getComponent(v, axis) : 0)))
+  }
+  ok('herbívoro: a mandíbula aberta entra para o meio; a dos outros, não', side(cow, 'jawOpen', 0) > 0.08 && side(wolf, 'jawOpen', 0) < 0.001, [side(cow, 'jawOpen', 0), side(wolf, 'jawOpen', 0)])
+  ok('herbívoro: no bico a boca quase não abre', side(cow, 'mouthPucker', 1) < 0.5 * side(wolf, 'mouthPucker', 1) && side(cow, 'mouthPucker', 1) > 0, [side(cow, 'mouthPucker', 1), side(wolf, 'mouthPucker', 1)])
+  const flare = (r: typeof cow) => { const d = r.geometry.morphAttributes.position.find((a) => a.name === 'mouthSmileRight')!; return Math.max(...Array.from({ length: d.count }, (_, v) => d.getX(v))) }
+  ok('herbívoro: o sorriso não abre os lados do focinho', flare(cow) > 0 && flare(cow) < 0.4 * flare(wolf), [flare(cow), flare(wolf)])
+  // De cima para baixo sobre a língua (só ela anda no tongueOut): o primeiro toque na parte de baixo tem de ser nela.
+  const g = cow.mouth!.geometry
+  const [at, out, jaw] = [g.getAttribute('position'), g.morphAttributes.position.find((a) => a.name === 'tongueOut')!, g.morphAttributes.position.find((a) => a.name === 'jawOpen')!]
+  const isTongue = (v: number) => out.getZ(v) > 0
+  const lowPart = [...Array(g.index!.count / 3).keys()].map((t) => [0, 1, 2].map((k) => g.index!.getX(t * 3 + k))).filter((c) => c.every((v) => Math.abs(jaw.getY(v)) > 1e-6 || isTongue(v)))
+  const sheet = new THREE.BufferGeometry()
+  sheet.setAttribute('position', at)
+  sheet.setIndex(lowPart.flat())
+  const body = new THREE.Mesh(sheet, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))
+  const ray = new THREE.Raycaster()
+  let [over, buried] = [0, 0]
+  for (let x = -0.18; x <= 0.18; x += 0.02) for (let z = 0.4; z < 0.8; z += 0.02) { // sem a beirada, que encosta mesmo no assoalho
+    ray.set(new THREE.Vector3(x, 1, z), new THREE.Vector3(0, -1, 0))
+    const hits = ray.intersectObject(body).map((h) => isTongue(h.face!.a))
+    if (!hits.includes(true)) continue
+    over++
+    if (!hits[0]) buried++
+  }
+  ok('focinho de frente larga: o assoalho da boca não atravessa a língua', over > 60 && buried === 0, [over, buried])
 }
 
 // ── Ave de rapina: a ponta do gancho desce abaixo da linha da boca, e o corte a levava com a mandíbula ──
