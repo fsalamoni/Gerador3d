@@ -1,7 +1,7 @@
 // Confere o recorte dos ombros para cima (só a conta; o detector precisa de navegador).
 // Rodar em frontend/:  npx esbuild tests/ombros.ts --bundle --platform=node --define:import.meta.env={} | node
 import * as THREE from 'three'
-import { bendNeck, bentShader, headMap, turnAtNeck } from '../src/lib/neck-bend'
+import { beardSway, bendNeck, bentShader, headMap, turnAtNeck } from '../src/lib/neck-bend'
 import { faceYaw, isSnout } from '../src/lib/face-frame'
 import { boxAround } from '../src/lib/shoulder-crop'
 
@@ -21,7 +21,7 @@ ok('recorte que não tira quase nada não vale', boxAround({ x: 500, top: 400, c
 
 // Pescoço: a cabeça vira e os ombros ficam. O desenho é da placa de vídeo; aqui, os encaixes no shader e a matriz que desfaz a pose.
 const bent = bentShader(THREE.ShaderLib.standard.vertexShader)
-ok('o pescoço encaixa no shader do three', ['float neckTurn()', 'inverseTransformDirection(transformedNormal', 'vec4 mvPosition = viewMatrix * mix('].every((t) => bent.includes(t)))
+ok('o pescoço encaixa no shader do three', ['float neckTurn()', 'inverseTransformDirection(transformedNormal', 'vec4 mvPosition = viewMatrix * (mix(', 'attribute vec2 beard'].every((t) => bent.includes(t)))
 const [scene, root, base] = [new THREE.Scene(), new THREE.Group(), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.6, 0))]
 root.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()))
 root.position.set(0.1, 1.2, -0.3); root.scale.setScalar(1.7); root.quaternion.copy(base)
@@ -91,4 +91,27 @@ ok('olho marcado fora do lugar quase não vira o personagem', close(yawOf({ ...k
 ok('clique que pegou a capa atrás não põe o personagem de costas', close(yawOf({ ...kobold, upperLip: [0.272, 0.061, -0.033] }), straight, 15))
 ok('esquerda e direita trocadas: a frente continua certa', close(yawOf({ ...kobold, eyeLeft: kobold.eyeRight, eyeRight: kobold.eyeLeft, mouthLeft: kobold.mouthRight, mouthRight: kobold.mouthLeft }), straight, 2))
 ok('de costas para o mundo, a frente continua certa', close(yawOf(Object.fromEntries(Object.entries(kobold).map(([k, [x, y, z]]) => [k, [-x, y, -z]])) as Points), straight + 180, 2))
+
+// Balanço da barba: a ponta atrasa quando o queixo anda, volta sozinha e não depende de quantos quadros a placa faz.
+{
+  const swing = (fps: number) => {
+    const geo = new THREE.BoxGeometry(1, 1, 1)
+    geo.setAttribute('beard', new THREE.BufferAttribute(Float32Array.from({ length: 48 }, (_, i) => Number(geo.getAttribute('position').getY(i >> 1) < 0)), 2))
+    const [head, lag] = [new THREE.Mesh(geo), new THREE.Vector3()]
+    const step = beardSway([head], lag, 0.5)!
+    let [still, most] = [0, 0]
+    for (let f = 0; f < 3 * fps; f++) {
+      const t = f / fps
+      head.position.x = Math.min(1, Math.max(0, (t - 1) / 0.25))
+      head.updateMatrixWorld()
+      step(t)
+      if (t < 1) still = Math.max(still, lag.length()); else most = Math.min(most, lag.x)
+    }
+    return { still, most, end: lag.length() }
+  }
+  const [slow, fast] = [swing(30), swing(144)]
+  ok('barba: parada não treme, atrasa quando a cabeça anda e assenta', [slow, fast].every((s) => s.still === 0 && s.most < -0.1 && s.most > -0.5 && s.end < 0.002))
+  ok('barba: o mesmo balanço a 30 e a 144 quadros', near(slow.most / fast.most, 1))
+  ok('sem barba não há balanço', beardSway([new THREE.Mesh(new THREE.BoxGeometry())], new THREE.Vector3(), 1) === null)
+}
 process.exit(failed ? 1 : 0)

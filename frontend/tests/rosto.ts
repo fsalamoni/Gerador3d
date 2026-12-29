@@ -6,6 +6,7 @@ import { FUR_NAME, furLength, growFur, shorn, thinFur } from '../src/lib/fur'
 import { finishHide } from '../src/lib/hide'
 import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { FaceLandmarks } from '../src/lib/face-frame'
 import { buildFaceRig, outsideSkin, EYE_ANATOMY_NAME, uncut, withoutGlint, type FaceLook } from '../src/lib/face-rig'
@@ -601,6 +602,42 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
   }
   const [worn, bare] = [made(true), made(false)]
   ok('óculos: a armação fica firme, a piscada e o sorriso não mudam', bare.frame > 0.1 && worn.frame < 0.02 * bare.frame && worn.blink === bare.blink && worn.smile > 0.95 * bare.smile, [worn, bare])
+}
+
+// Barba comprida: uma folha castanha que sai do queixo e desce pelo peito, com a roupa azul dos lados e atrás.
+{
+  const lm = marks(true)
+  const low = lm.lowerLip[1]
+  const bust = (hair: Rgb | null) => {
+    const ball = new THREE.SphereGeometry(1, 120, 120).rotateY(Math.PI / 2).scale(RX, RY, RZ).translate(heart[0], heart[1], 0).toNonIndexed()
+    const front = onHead([heart[0], low - 1.5, 0])[2]
+    const chest = new THREE.PlaneGeometry(24, 13, 96, 52).translate(heart[0], low - 1.5 - 6.5, 0).toNonIndexed()
+    const at = chest.getAttribute('position')
+    const inBeard = (v: number) => hair !== null && Math.abs(at.getX(v) - heart[0]) < 3.5 && at.getY(v) > low - 11
+    for (let v = 0; v < at.count; v++) at.setZ(v, inBeard(v) ? front + 0.3 : front - 5)
+    const pos = new Float32Array([...ball.getAttribute('position').array, ...at.array])
+    const n = ball.getAttribute('position').count
+    const tone = new Float32Array(pos.length)
+    const c = new THREE.Color()
+    for (let v = 0; v < pos.length / 3; v++) {
+      const [r, g, b] = v < n ? SKIN : inBeard(v - n) ? hair! : [40, 60, 140]
+      c.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace).toArray(tone, v * 3)
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+    geo.setAttribute('color', new THREE.BufferAttribute(tone, 3))
+    const mesh = new THREE.Mesh(mergeVertices(geo), new THREE.MeshStandardMaterial({ vertexColors: true }))
+    buildFaceRig(mesh, lm, tpl, { gain: 1, mouth: true, eyes: true })
+    const [p, jaw, tag] = [mesh.geometry.getAttribute('position'), mesh.geometry.morphAttributes.position[mesh.morphTargetDictionary!.jawOpen], mesh.geometry.getAttribute('beard')]
+    const near = (x: number, y: number) => Array.from({ length: p.count }, (_, v) => v).filter((v) => p.getZ(v) > front - (Math.abs(x) < 3.5 ? 1 : 6) && Math.hypot(p.getX(v) - heart[0] - x, p.getY(v) - low - y) < 0.6)
+    const drop = (x: number, y: number) => { const l = near(x, y); return l.reduce((s, v) => s - jaw.getY(v), 0) / l.length }
+    const mark = (x: number, y: number, k: 0 | 1) => { const l = near(x, y); return tag ? l.reduce((s, v) => s + tag.getComponent(v, k), 0) / l.length : -1 }
+    return { drop, mark, has: !!tag }
+  }
+  const [long, bare] = [bust([90, 45, 15]), bust(null)]
+  const seen = [long.drop(0, -5), long.drop(0, -9.5), long.drop(8, -7), long.mark(0, -9, 0), long.mark(8, -7, 0), long.mark(0, -10, 1), long.mark(0, -4, 1), bare.has]
+  ok('barba comprida: desce com o queixo, menos na ponta, e a roupa do lado fica', seen[0] as number > 0.8 && seen[1] as number > 0.3 && seen[1] as number < (seen[0] as number) && Math.abs(seen[2] as number) < 0.01, seen)
+  ok('barba comprida: vira com a cabeça e só a ponta balança; sem barba, nada muda', long.mark(0, -9, 0) > 0.95 && long.mark(8, -7, 0) < 0.01 && long.mark(0, -10, 1) > 0.3 && long.mark(0, -4, 1) < 0.1 && !bare.has, seen)
 }
 
 // Escamas com relevo e boca molhada: só desenho, e trocar a espécie devolve a pele como veio.

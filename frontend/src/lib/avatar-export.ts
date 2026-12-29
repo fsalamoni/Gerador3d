@@ -95,6 +95,7 @@ function turnAround(geo: THREE.BufferGeometry): void {
  * Exported for tests; not part of the stable API. */
 export function buildSkinned(mesh: THREE.Mesh, facesBack = false): { scene: THREE.Object3D; skinned: THREE.SkinnedMesh } {
   const geo = (mesh.geometry as THREE.BufferGeometry).clone()
+  geo.deleteAttribute('beard') // só o nosso desenho sabe usar
   if (!facesBack) turnAround(geo)
   // Só as posições: a caixa do three soma os 52 morphs e deixaria o esqueleto bem maior que a malha.
   const bb = new THREE.Box3().setFromBufferAttribute(geo.getAttribute('position') as THREE.BufferAttribute)
