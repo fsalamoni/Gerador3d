@@ -66,6 +66,10 @@ export function computeFaceFrame(lm: FaceLandmarks, centroid?: THREE.Vector3): F
   // (medido: 28° num pescador). Boca e olhos correm juntos; quando discordam tanto, valem os olhos.
   const brow = eyeR.clone().sub(eyeL).normalize()
   if (brow.dot(right) > 0 && brow.dot(right) < Math.cos((20 * Math.PI) / 180)) right = brow
+  // Canto da boca marcado mais baixo que o outro: sem os 68 pontos para segurar, o rosto todo inclinava e os globos dos olhos
+  // saíam da pele (a partir de 10° no homem azul). Só a altura conta aqui; boca virada para o lado segue valendo.
+  const rise = eyeMid.clone().sub(mouthC).normalize()
+  if (!lm.points && brow.dot(right) > 0 && Math.abs(Math.asin(right.dot(rise)) - Math.asin(brow.dot(rise))) > (8 * Math.PI) / 180) right = brow
   let up = eyeMid.clone().sub(mouthC)
   up.addScaledVector(right, -up.dot(right)).normalize()
   let fwd = new THREE.Vector3().crossVectors(right, up).normalize()
@@ -88,6 +92,13 @@ export function computeFaceFrame(lm: FaceLandmarks, centroid?: THREE.Vector3): F
     faceH: Math.max(1e-5, eyeMid.distanceTo(mouthC)),
   }
 }
+
+/**
+ * A linha dos olhos ao lábio (`snout`) só diz para onde o rosto olha num focinho, que avança para a frente. Num rosto chato com
+ * o lábio marcado um pouco baixo ela é comprida e aponta para baixo: o personagem aparecia de costas. Quanto ela avança, medido em
+ * 57 personagens: rosto de gente até 0,28 do comprimento, focinho de 0,34 para cima.
+ */
+export const isSnout = (snout: THREE.Vector3, fwd: THREE.Vector3, eyes: number): boolean => snout.length() > eyes && snout.dot(fwd) > 0.3 * snout.length()
 
 /**
  * Quanto o rosto está virado, em radianos, em volta da vertical: o valor do meio entre a linha do focinho (`aheads[0]`),

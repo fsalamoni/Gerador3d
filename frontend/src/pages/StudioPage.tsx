@@ -22,7 +22,7 @@ import LookFields from '../components/LookFields'
 import { useFaceTracking } from '../hooks/useFaceTracking'
 import BroadcastCard from '../components/BroadcastCard'
 import { jobName, subscribeJobs, fold } from '../lib/jobs-store'
-import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, putVersion, redoCount, redoRecipe, restoreVersion, saveRecipe, saveView, undoCount, undoRecipe, type AvatarLive, type AvatarLook, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
+import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, VIEW_REACH, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, putVersion, redoCount, redoRecipe, restoreVersion, saveRecipe, saveView, undoCount, undoRecipe, type AvatarLive, type AvatarLook, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
 import { upload3DModel } from '../lib/upload-service'
 import { IS_LOCAL } from '../lib/runtime'
 import type { FaceFrame } from '../lib/face-tracking'
@@ -408,7 +408,7 @@ export default function StudioPage() {
                   Centralizar
                 </button>
               </div>
-              {([['zoom', 'Aproximar', 0.4, 2.5], ['x', 'Esquerda / direita', -1, 1], ['y', 'Baixo / cima', -1, 1]] as const).map(([key, label, min, max]) => (
+              {([['zoom', 'Aproximar', 0.4, 2.5], ['x', 'Esquerda / direita', -VIEW_REACH, VIEW_REACH], ['y', 'Baixo / cima', -VIEW_REACH, VIEW_REACH]] as const).map(([key, label, min, max]) => (
                 <label key={key} className="mt-1 block text-xs text-slate-300">
                   {label}
                   <input

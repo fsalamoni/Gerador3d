@@ -31,7 +31,7 @@ export const CREATURE_PRESETS: CreaturePreset[] = [
   {
     id: 'reptile',
     label: 'Réptil / Dragão',
-    eye: { pupilShape: 'slit-vertical', pupilNarrow: 0.18, irisColor: 0xc9a227, keepPainted: true },
+    eye: { pupilShape: 'slit-vertical', pupilNarrow: 0.18, irisColor: 0xc9a227, keepPainted: true, lowerLid: 0.55 },
     mouth: { fangs: true },
   },
   {

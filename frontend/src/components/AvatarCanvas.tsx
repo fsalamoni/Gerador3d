@@ -28,7 +28,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm'
 import type { FaceFrame } from '../lib/face-tracking'
 import { applyFaceToProcedural, applyFaceToVrm, applyFaceToGlbMorphs, headLerp, renderLerp } from '../lib/avatar-mapping'
-import { computeFaceFrame, faceYaw, lipsFromCorners, restBoxes, type FaceLandmarks } from '../lib/face-frame'
+import { computeFaceFrame, faceYaw, isSnout, lipsFromCorners, restBoxes, type FaceLandmarks } from '../lib/face-frame'
 import {
   applyEyeShine,
   applyRecipe,
@@ -37,6 +37,7 @@ import {
   type AvatarLive,
   loadRecipe,
   DEFAULT_VIEW,
+  VIEW_REACH,
   modelMeshes,
   standardMaterials,
   tintRecipe,
@@ -177,6 +178,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
   recipeRef.current = recipe
   const onReadyRef = useRef(onReady)
   const viewRef = useRef(DEFAULT_VIEW)
+  const [building, setBuilding] = useState(false)
   const liveRef = useRef<AvatarLive>(DEFAULT_LIVE)
   const relookRef = useRef<(() => void) | null>(null)
   const refitRef = useRef<(() => void) | null>(null)
@@ -515,7 +517,9 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       setHeadCam(fit.y, half / tan)
       // Desloca a imagem, não a câmera: com a câmera andando, o personagem no canto era visto de lado e de cima, como se estivesse torto.
       const [w, h] = [container!.clientWidth || 1, container!.clientHeight || 1]
-      if (v.x || v.y) camera.setViewOffset(w, h, (-v.x * w) / 2, (v.y * h) / 2, w, h)
+      // ponytail: limite fixo; o centro do rosto nunca passa de 0,6 de meia tela. Trocar por um que dependa do zoom se alguém precisar do canto.
+      const [x, y] = [THREE.MathUtils.clamp(v.x, -VIEW_REACH, VIEW_REACH), THREE.MathUtils.clamp(v.y, -VIEW_REACH, VIEW_REACH)]
+      if (x || y) camera.setViewOffset(w, h, (-x * w) / 2, (y * h) / 2, w, h)
       else camera.clearViewOffset()
     }
     refitRef.current = applyFit
@@ -555,7 +559,9 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       faceMeshRef.current = findLargestMesh(root)
       const given = recipeRef.current
       let face: [THREE.Mesh, FaceLandmarks] | null = null
-      if (onReadyRef.current) root.visible = false
+      // Escondido até o rosto estar montado: o arquivo cru pode vir de lado e ficava assim na tela (e no OBS) por até 20 s.
+      root.visible = false
+      setBuilding(true)
       void (given ? Promise.resolve(given) : loadRecipe(modelUrl ?? '')).then(async (saved) => {
         if (!saved) return
         if (saved.view) viewRef.current = saved.view
@@ -572,8 +578,9 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
           // O avatar ainda acompanha a cabeça; só as expressões ficam de fora.
           console.error('Não foi possível reconstruir o rosto salvo.', e)
         }
-      }).then(async () => {
+      }).catch((e) => console.error(e)).then(async () => {
         if (disposed) return
+        setBuilding(false)
         applyLook()
         const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
         const head = vrm?.humanoid?.getRawBoneNode('head')
@@ -581,7 +588,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         floor = ours ? camera.position.y - camera.position.z * tan : head.getWorldPosition(new THREE.Vector3()).y - 0.2
         if (face && ours) settle(...face)
         else { fit = headFit(root, floor, tan); applyFit() }
-        if (!onReadyRef.current) return
+        if (!onReadyRef.current) { root.visible = true; return }
         await renderer.compileAsync(scene, camera).catch(() => {})
         if (disposed) return
         root.visible = true
@@ -693,6 +700,17 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       if ((hitMesh.geometry as THREE.BufferGeometry)?.getAttribute('position')) {
         faceMeshRef.current = hitMesh
       }
+      // Clique em cima de uma marca fica no lugar dela: no canto da boca de um focinho, a escama da frente tapa o canto e o ponto
+      // pulava para ela, sem a pessoa querer mudar nada (draconato vermelho). Só num pulo curto: marca perdida na nuca se conserta.
+      const size = hitMesh.localToWorld(new THREE.Vector3(1, 0, 0)).distanceTo(hitMesh.localToWorld(new THREE.Vector3())) * (sourceGeometry(hitMesh).boundingSphere ?? new THREE.Sphere(undefined, 1)).radius
+      const marked = markersRef.current?.children.find((m) => {
+        if (!m.userData.local) return false
+        const at = m.getWorldPosition(new THREE.Vector3())
+        const jump = at.distanceTo(hit.point)
+        at.project(camera)
+        return jump > 0.02 * size && jump < 0.12 * size && Math.hypot((at.x - ndc.x) * rect.width, (at.y - ndc.y) * rect.height) < 8 // 4 px: a tela vai de −1 a 1
+      })
+      if (marked) marked.getWorldPosition(hit.point)
       const localV = hitMesh.worldToLocal(hit.point.clone())
       pickResolveRef.current = null
       resolve({
@@ -808,7 +826,11 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
     }
   }, [modelUrl, modelKind, transparent, interactive, restarts])
 
-  return <div ref={containerRef} className={`h-full w-full ${className}`} />
+  return (
+    <div ref={containerRef} className={`relative h-full w-full ${className}`}>
+      {building && !transparent && <p className="pointer-events-none absolute inset-x-0 top-1/2 text-center text-sm text-slate-400">Montando o personagem…</p>}
+    </div>
+  )
 })
 
 export default AvatarCanvas
@@ -894,7 +916,7 @@ function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks 
   // Focinho comprido: a linha dos olhos até a ponta do lábio dá a frente com mais precisão.
   const eyes = new THREE.Vector3(...lm.eyeLeft).add(new THREE.Vector3(...lm.eyeRight)).multiplyScalar(0.5)
   const snout = new THREE.Vector3(...lm.upperLip).sub(eyes)
-  const long = snout.length() > new THREE.Vector3(...lm.eyeLeft).distanceTo(new THREE.Vector3(...lm.eyeRight))
+  const long = isSnout(snout, fwd, new THREE.Vector3(...lm.eyeLeft).distanceTo(new THREE.Vector3(...lm.eyeRight)))
   if (long) fwd.copy(snout)
   fwd.transformDirection(mesh.matrixWorld)
   const dir = (a: FaceLandmarks['eyeLeft'], b: FaceLandmarks['eyeLeft']) => new THREE.Vector3(...b).sub(new THREE.Vector3(...a)).transformDirection(mesh.matrixWorld)

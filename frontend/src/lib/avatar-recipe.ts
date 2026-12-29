@@ -56,6 +56,8 @@ export interface AvatarRecipe {
 /** `zoom` 1 = cabeça inteira com folga; `x`/`y` deslocam o personagem em meias-telas (direita e cima positivos). */
 export interface AvatarView { zoom: number; x: number; y: number }
 export const DEFAULT_VIEW: AvatarView = { zoom: 1, x: 0, y: 0 }
+/** Até onde o enquadramento desloca o personagem, em meias-telas: além disso o rosto saía do quadro. */
+export const VIEW_REACH = 0.6
 
 /**
  * `blink` e `jaw` multiplicam o quanto a pálpebra fecha e a boca abre (1 = como a câmera lê).
