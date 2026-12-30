@@ -997,3 +997,7 @@ quadros por segundo com isso em placa integrada.
 **Barba (0.7.98).** Barba comprida achada sozinha (`beard.ts`), presa ao queixo no rig e virando com a cabeça em
 `neck-bend.ts`; o balanço da ponta (`beardSway`) roda em `scene.onBeforeRender` com passo fixo, sem alocar. Vale
 igual no Estúdio e em `/obs` (diferença 0 em dois barbudos). Bigode e barba curta seguem o rosto de referência.
+
+**Espécie sozinha (0.7.99).** A montagem automática escolhe felino, réptil, canino, ave ou herbívoro e os óculos
+pela rede de visão local (`face_points.py`, `creature-face.ts`), sem ponto nem escolha à mão; a escolha do usuário,
+quando existe, vence. Nada disso roda por quadro: acontece uma vez, na montagem.

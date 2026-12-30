@@ -27,7 +27,7 @@ import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, 
 import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
 import { CREATURE_PRESETS } from '../src/lib/creature-presets'
 import { presetById } from '../src/lib/creature-presets'
-import { beakTip, better, lipLine, longBeak, startsOf, type Start } from '../src/lib/creature-face'
+import { beakTip, better, lipLine, longBeak, startsOf, traitsOf, type Start } from '../src/lib/creature-face'
 
 let failed = 0
 const ok = (name: string, good: boolean, seen?: unknown) => { console.log(good ? 'PASS' : 'FAIL', name, good ? '' : seen); if (!good) failed++ }
@@ -143,6 +143,14 @@ const beak = openBeak(relief('bico'), toon!.eyes)
 ok('ave: bico aberto dá os quatro pontos da boca', !!beak && near(beak.upper[0], 256, 4) && near(beak.upper[1], 294, 5) && beak.lower[1] > 300 && beak.lower[1] < 326 && near(beak.left[0], 200, 10) && near(beak.right[0], 312, 10), beak)
 // Coruja: cara chata com uma crista estreita que desce do meio dos olhos e acaba em -0,6. Sem crista, não há bico.
 const crest = (x: number, y: number) => 0.3 + (y > -0.62 && Math.abs(x + 0.1) < 0.08 ? 0.2 : 0)
+// Espécie, óculos e dentes vistos pela rede: a média das vistas passa da metade ou não vale.
+const none = { feline: 0.1, reptile: 0.1, canine: 0.1, grazer: 0.1, glasses: 0.1 }
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+ok('marcas: gente fica como estava', same(traitsOf([none, none, none]), {}))
+ok('marcas: vale a espécie de nota maior', traitsOf([{ ...none, feline: 0.6, canine: 0.9 }]).presetId === 'canine')
+ok('marcas: uma vista só não decide', traitsOf([{ ...none, reptile: 0.9 }, none, none]).presetId === undefined)
+ok('marcas: herbívoro ganha dente chato, e óculos ficam firmes', same(traitsOf([{ ...none, grazer: 0.8, glasses: 0.8 }]), { look: { teeth: { kind: 'flat' }, glasses: true } }))
+ok('marcas: espécie com dente próprio não vira herbívoro', traitsOf([{ ...none, reptile: 0.9, grazer: 0.8 }]).look === undefined)
 const nib = beakTip(crest)
 ok('coruja: a ponta do bico é o fim da crista', !!nib && Math.abs(nib[0] + 0.1) < 0.06 && Math.abs(nib[1] + 0.6) < 0.03 && nib[2] === 0.5, nib)
 ok('coruja: cara lisa não tem bico', beakTip((x) => 0.3 - x * x) === null)
@@ -1560,6 +1568,44 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
   const [px, at] = [(cover.material as THREE.MeshStandardMaterial).map!.image as { data: Uint8Array; width: number; height: number }, cover.geometry.getAttribute('uv')]
   const gold = Math.max(...Array.from({ length: at.count }, (_, v) => { const k = (Math.min(px.height - 1, Math.floor(at.getY(v) * px.height)) * px.width + Math.min(px.width - 1, Math.floor(at.getX(v) * px.width))) * 4; return px.data[k] }))
   ok('draconato: a pálpebra não leva o amarelo da íris', gold < 130, gold)
+}
+
+// ── Cara chata de bicho (leão, siamês, tigre): olho só pintado, da cor do pelo, e o sulco raso entre o focinho e o queixo ──
+{
+  const own = (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas
+  const inks: Rgb[] = [[96, 60, 30], [78, 49, 25]]
+  ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = class {
+    getContext() { return { drawImage() {}, getImageData: (_x: number, _y: number, S: number) => ({ data: Uint8ClampedArray.from({ length: S * S * 4 }, (_, i) => [...inks[Math.floor(((i >> 2) % S) / S * inks.length)], 255][i % 4]) }) } }
+  }
+  const eyes = [-0.4, 0.4].map((x) => new THREE.Vector3(x, 0.6, 0.6))
+  // Testa plana e inclinada, sem nada redondo onde assentar um globo.
+  const geo = new THREE.BoxGeometry(1.6, 1.2, 1.6, 60, 60, 60).translate(0, 0.4, -0.2).toNonIndexed()
+  const q = geo.getAttribute('position')
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => [(eyes.some((e) => e.distanceTo(new THREE.Vector3().fromBufferAttribute(q, i)) < 0.1) ? 1.5 : 0.5) / 2, 0.5]).flat(), 2))
+  const m = { eyeLeft: eyes[0].toArray(), eyeRight: eyes[1].toArray(), mouthLeft: [-0.5, 0, 0], mouthRight: [0.5, 0, 0], upperLip: [0, 0.03, 0.62], lowerLip: [0, -0.03, 0.62] } as unknown as FaceLandmarks
+  const map = new THREE.Texture({ width: 2, height: 1 } as unknown as HTMLImageElement)
+  const { lids, geometry } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ map }), 'm', 'l')
+  ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = own
+  const [cover, flesh] = [lids!, new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }))]
+  ;(cover.material as THREE.Material).side = THREE.DoubleSide
+  const covered = (w: number) => {
+    for (const name of ['eyeBlinkLeft', 'eyeBlinkRight']) cover.morphTargetInfluences![cover.morphTargetDictionary![name]] = w
+    const spots = eyes.flatMap((e) => Array.from({ length: 12 }, (_, k) => e.clone().add(new THREE.Vector3(0.08 * Math.cos(k * Math.PI / 6), 0.05 * Math.sin(k * Math.PI / 6), 1))))
+    return spots.filter((from) => { const ray = new THREE.Raycaster(from, new THREE.Vector3(0, 0, -1)); const [a, b] = [ray.intersectObject(cover)[0], ray.intersectObject(flesh)[0]]; return a && (!b || a.distance < b.distance) }).length / spots.length
+  }
+  ok('olho pintado da cor do pelo: piscar cobre os dois, por fora da pele', covered(1) === 1, covered(1))
+
+  // Perfil com um sulco: fundo (boca aberta, águia) ou raso (tigre).
+  const rest = (deep: number) => {
+    const side: [number, number][] = [[-1, 1], [0.6, 1], [1, 0.15], [1 - deep, 0.13], [1 - deep, -0.13], [1, -0.15], [0.9, -0.6], [-1, -0.6]]
+    const dense = side.flatMap(([z, y], i) => { const [z2, y2] = side[(i + 1) % side.length]; const n = Math.ceil(Math.hypot(z2 - z, y2 - y) / 0.04); return Array.from({ length: n }, (_, k) => new THREE.Vector2(z + ((z2 - z) * k) / n, y + ((y2 - y) * k) / n)) })
+    const head = new THREE.ExtrudeGeometry(new THREE.Shape(dense), { depth: 1, steps: 16, bevelEnabled: false }).translate(0, 0, -0.5).rotateY(-Math.PI / 2)
+    const lm = { eyeLeft: [-0.5, 0.8, 0], eyeRight: [0.5, 0.8, 0], mouthLeft: [-0.5, 0, 0], mouthRight: [0.5, 0, 0], upperLip: [0, 0.15, 1], lowerLip: [0, -0.15, 1] } as FaceLandmarks
+    const built = buildMuzzleRig(head, muzzleFrame(lm)!, { gain: 1, mouth: true, eyes: false }, [lm.eyeLeft as V3, lm.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l').geometry.getAttribute('position')
+    // Altura da ponta do queixo, a mais à frente dali.
+    return Math.max(...Array.from({ length: built.count }, (_, v) => (built.getZ(v) > 0.93 && built.getY(v) < 0.1 ? built.getY(v) : -Infinity)))
+  }
+  ok('sulco raso não é boca aberta: o queixo fica onde estava', rest(0.12) < -0.1 && rest(0.45) > -0.1, [rest(0.12), rest(0.45)])
 }
 
 // ── Pálpebra da cor da pele de cada olho: nem o aro verde do globo (kobold de D&D), nem a sombra do outro lado (lagarto), nem o espinho azul de cima (dragão vermelho) ──

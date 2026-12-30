@@ -57,6 +57,39 @@ vistas, ombro = [], 0  # recorte decidido: uma olhada só, nada muda
 assert backends._recortar(cheia).getpixel((250, 400))[3] == 0 and len(vistas) == 1
 print("ok")
 
+# Testa cinza em fundo cinza, sem degrau de cor entre os dois: o que o rembg deu como certo não é "sobra de fundo".
+yy, xx = np.mgrid[:512, :512]
+cinza = 205 - 60 * np.clip((yy - 60) / 200, 0, 1) * (np.abs(xx - 256) < 120)
+cinza[330:, 90:420] = 30
+dentro = np.zeros((512, 512), bool); dentro[60:, 136:376] = True; dentro[330:, 90:420] = True
+def sabe(rgb, session=None):
+    out = rgb.copy(); out.putalpha(Image.fromarray((dentro * 255).astype("uint8"))); return out
+sys.modules["rembg"].remove = sabe
+testa = np.asarray(backends._recortar(Image.fromarray(np.repeat(cinza[..., None], 3, 2).astype("uint8"))).getchannel("A"))
+assert testa[90:320, 150:360].min() > 200
+
+# Fundo liso: a rede de visão confunde a capa com o fundo, mas a cor dela diz que é figura. Só com paisagem é que não.
+try:
+    import torch
+except ImportError:
+    torch = None
+if torch:
+    class Olho(torch.nn.Module):
+        def __init__(self):
+            super().__init__(); self.p = torch.nn.Parameter(torch.zeros(1))
+        def forward(self, x, output_hidden_states=True):
+            pele = torch.nn.functional.avg_pool2d(x[:, :1] - x[:, 2:], 14).flatten() > .5
+            t = torch.stack([pele.float(), (~pele).float()], -1)
+            return types.SimpleNamespace(hidden_states=[torch.cat([t[:1], t])[None]] * 24)
+    def nota(ceu):
+        f = np.full((512, 512, 3), 200, "uint8"); f[80:300, 180:330] = (220, 130, 90); f[300:, 90:420] = 35
+        if ceu: f[250:] = np.where(f[250:] == 200, np.uint8(60), f[250:])
+        a = np.zeros((512, 512), "float32"); a[80:300, 180:330] = 1
+        return backends._parece_figura(Olho(), Image.fromarray(f), a)
+    n = nota(False)
+    assert n[55, 37] > .5 and n[25, 37] > .5 and n[10, 5] < .5 and n[60, 5] < .5
+    assert nota(True)[60, 5] < .5
+
 # O recorte perdeu um ombro inteiro e a rede de visão o devolve; onde ela erra e a cor é a do fundo, nada entra.
 sorte = np.random.default_rng(0)
 foto = np.full((512, 512, 3), (90, 110, 80), "int16")

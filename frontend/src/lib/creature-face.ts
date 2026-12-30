@@ -7,10 +7,12 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { FaceLandmarks, V3 } from './face-frame'
 import { muzzleFrame } from './muzzle-rig'
+import type { AvatarLook } from './avatar-recipe'
 
 type Name = 'eyeLeft' | 'eyeRight' | 'mouthLeft' | 'mouthRight' | 'upperLip' | 'lowerLip'
 type Peak = [x: number, y: number, likeness: number]
 type Peaks = Record<string, Partial<Record<Name, Peak>>>
+type View = Peaks & { bird: number; traits: Record<string, number> }
 /** Quadro de uma vista: centro (no modelo sem giro) e meio lado. */
 interface Frame { center: THREE.Vector3; half: number }
 
@@ -232,17 +234,50 @@ async function references() {
   return out
 }
 
-async function peaks(images: string[]): Promise<(Peaks & { bird: number })[] | null> {
+async function peaks(images: string[]): Promise<View[] | null> {
   const ask = (refs: unknown[]) => fetch('/api/local/face-points', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ images, key: KEY, refs }) })
   let r = await ask([])
   if (r.status === 409) r = await ask(await references())
   return r.ok ? (await r.json()).views : null
 }
 
-/** Semelhança média abaixo disto não é rosto de bicho. Medido: objetos (barco, baú, casa, caminhão) até 0,35; bichos de 0,38 para cima. */
-export const LEAST = 0.37
+/** Semelhança média abaixo disto não é rosto de bicho. Medido com as 23 cabeças: objetos (barco, baú, casa, caminhão, carro) até 0,38; bichos de 0,41 para cima. */
+export const LEAST = 0.4
+/** Altura máxima do canto da boca em relação ao beiço, em larguras da boca, numa cara chata. */
+const LEVEL = 0.05
+/** Daqui para cima é bicho com certeza, mesmo de cara chata (gato, touro). Medido: de 0,57 a 0,74. */
+export const SURE = 0.52
+/** Focinho que se garante a ele, em larguras de boca: o rig de focinho pede mais de 0,45, e mais de 0,55 para fechar olho sem globo. */
+const SNOUT = 0.62
 /** Média das cinco vistas acima disto é cabeça de ave. Medido na biblioteca do dono: as duas aves, 0,79 e 0,83; o resto, até 0,38. */
 const BIRD = 0.6
+
+/** O que a cabeça é, para nascer com a boca, os olhos e a pele certos. */
+export interface Traits { presetId?: string; look?: AvatarLook }
+
+/** Cada nota passa de 0,5 quando a rede reconhece a marca. A espécie é a de nota maior. */
+export function traitsOf(views: Record<string, number>[]): Traits {
+  const mean = (name: string) => views.reduce((sum, v) => sum + (v[name] ?? 0), 0) / views.length
+  const [best] = ['feline', 'reptile', 'canine'].sort((a, b) => mean(b) - mean(a))
+  const presetId = mean(best) > 0.5 ? best : undefined
+  const look: AvatarLook = { ...(!presetId && mean('grazer') > 0.5 && { teeth: { kind: 'flat' as const } }), ...(mean('glasses') > 0.5 && { glasses: true }) }
+  return { ...(presetId && { presetId }), ...(Object.keys(look).length && { look }) }
+}
+
+/** Olha a cabeça de frente e um pouco de cada lado, com o rosto já achado. Sem a rede neste PC, nada. */
+export async function creatureTraits(source: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], given: THREE.Matrix4, face: FaceLandmarks): Promise<Traits> {
+  const stage = new Stage()
+  try {
+    stage.show(source, material, given)
+    const at = Object.fromEntries(NAMES.map((n) => [n, stage.toModel(face[n] as V3)])) as Record<Name, THREE.Vector3>
+    const across = at.eyeRight.clone().sub(at.eyeLeft)
+    const yaw = THREE.MathUtils.radToDeg(Math.atan2(across.z, across.x))
+    const views = await peaks([0, 30, -30].map((w) => stage.photo(yaw + w, headFrame(at))))
+    return views ? traitsOf(views.map((v) => v.traits)) : {}
+  } finally {
+    stage.close()
+  }
+}
 
 interface Seen { likeness?: number; yaw?: number; accord?: number; face?: FaceLandmarks; beak?: boolean }
 /** Uma vista da volta inteira de onde a busca de perto pode partir. */
@@ -381,6 +416,11 @@ async function search(source: THREE.BufferGeometry, material: THREE.Material | T
       // Ave de cara chata: os palpites do canto podem cair todos na pena. Não faz falta, o bico é achado no fim.
       blunt = !sides && !!seen.beak
       if (blunt) sides = { corner: upper, left: tip.clone().addScaledVector(across, -0.2 * eye), right: tip.clone().addScaledVector(across, 0.2 * eye) }
+      // Olhos e beiço achados, e os cantos não (siamês, de cara toda preta): deduz os dois, com nota zero.
+      if (!sides && !seen.beak) {
+        const [left, right] = [-1, 1].map((k) => { const p = tip.clone().addScaledVector(across, 0.45 * k * eye); return stage.onto(turned - 60 * k, p) ?? p })
+        sides = { corner: { p: left, s: 0, agree: 0 }, left, right }
+      }
       if (!sides) return null
       const { corner, left, right } = sides
       accord = (eyeL.agree + eyeR.agree + corner.agree + upper.agree + lower.agree) / 5
@@ -403,6 +443,47 @@ async function search(source: THREE.BufferGeometry, material: THREE.Material | T
     }
     if (!likeness) return null
     Object.assign(at!, { eyeLeft: hearts[0], eyeRight: hearts[1] })
+    if (!seen.beak) {
+      // O beiço fica no meio do rosto: em focinho peludo ele saía para um lado, e a boca abria torta (gnoll, lobisomem).
+      const mid = hearts[0].clone().add(hearts[1]).multiplyScalar(0.5)
+      const across = hearts[1].clone().sub(hearts[0]).setY(0)
+      const eye = across.length()
+      across.divideScalar(eye)
+      for (const n of ['upperLip', 'lowerLip'] as const) {
+        const off = at![n]!.clone().sub(mid).dot(across)
+        const p = Math.abs(off) > 0.08 * eye && stage.onto(yaw, at![n]!.clone().addScaledVector(across, -off))
+        if (p) at![n] = p
+      }
+      // Boca fechada tem os dois beiços juntos (medido: até 0,15 nos certos). Longe assim, o de cima foi lido no nariz (0,29 a 0,71:
+      // pantera, lobisomem, gnoll), e a boca abria ali. ponytail: num modelo de boca entreaberta fica a linha do beiço de baixo.
+      if (at!.upperLip!.distanceTo(at!.lowerLip!) > 0.25 * eye) {
+        // O de baixo muito mais fundo caiu por trás do queixo (0,73 numa raposa de lenço): aí vale o de cima.
+        const under = at!.upperLip!.clone().sub(at!.lowerLip!).dot(new THREE.Vector3(-across.z, 0, across.x)) > 0.5 * eye
+        const [good, bad, side] = under ? (['upperLip', 'lowerLip', -1] as const) : (['lowerLip', 'upperLip', 1] as const)
+        const p = stage.onto(yaw, at![good]!.clone().setY(at![good]!.y + side * 0.05 * eye))
+        if (p) at![bad] = p
+      }
+    }
+    if (!seen.beak && likeness >= SURE) {
+      // Cara chata com a boca bem lida: os cantos entram na cabeça até dar um focinho. O rig de gente trocava os olhos e rasgava a boca.
+      const [left, right] = [at!.mouthLeft!, at!.mouthRight!]
+      const back = left.clone().add(right).multiplyScalar(0.5).sub(at!.upperLip!.clone().add(at!.lowerLip!).multiplyScalar(0.5))
+      const across = right.clone().sub(left)
+      const width = across.length()
+      back.addScaledVector(across, -back.dot(across) / width ** 2)
+      const ahead = hearts[1].clone().sub(hearts[0]).setY(0).normalize()
+      ahead.set(-ahead.z, 0, ahead.x)
+      const [deep, rise] = [-back.dot(ahead), back.y]
+      const flat = Math.max(0, (SNOUT * width) ** 2 - rise ** 2) > deep ** 2
+      // Em cara chata o canto fica na altura do beiço e a até meia distância dos olhos do meio (medido em sete). Lido largo ou alto
+      // demais, o corte saía por cima da bochecha do tigre e rasgava o queixo do leopardo.
+      const [eye, high] = [hearts[0].distanceTo(hearts[1]), flat ? THREE.MathUtils.clamp(rise, -LEVEL * width, LEVEL * width) : rise]
+      const slim = flat ? Math.min(1, (0.96 * eye) / width) : 1
+      for (const [p, k] of [[left, 1], [right, -1]] as const) p.addScaledVector(across, (k * (1 - slim)) / 2).setY(p.y + high - rise)
+      // `need` é o que falta para trás, com a altura que os cantos já têm.
+      const need = Math.sqrt(Math.max(0, (SNOUT * slim * width) ** 2 - high ** 2)) - deep
+      if (need > 0) for (const p of [left, right]) p.addScaledVector(ahead, -need)
+    }
     const read = () => Object.fromEntries(NAMES.map((n) => [n, stage.toMesh(at![n]!)])) as unknown as FaceLandmarks
     let face = read()
     // Ave de cara chata: os cantos lidos caem na pena. Só no fim, porque nas voltas isso desviava a águia.

@@ -400,8 +400,8 @@ export default function GeneratePage() {
                   <span>
                     Pintar com as cores da imagem
                     <span className="block text-[11px] text-slate-500">
-                      Cerca de 1 minuto a mais e uns 10 GB de VRAM. Na primeira vez baixa os
-                      modelos de cor (cerca de 17 GB). Se a cor falhar, o modelo sai só com a forma.
+                      Cerca de 2 minutos a mais; funciona em placa de 8 GB. Na primeira vez baixa os
+                      modelos de cor (cerca de 10 GB) e demora bem mais. Se a cor falhar, o modelo sai só com a forma.
                     </span>
                   </span>
                 </label>

@@ -41,9 +41,11 @@ import {
   modelMeshes,
   standardMaterials,
   tintRecipe,
+  type AvatarLook,
   type AvatarRecipe,
   type AvatarView,
 } from '../lib/avatar-recipe'
+import { IS_LOCAL } from '../lib/runtime'
 import { estimateFaceLandmarks } from '../lib/face-landmark-estimate'
 import { detectFaceLandmarks } from '../lib/face-landmark-detect'
 import { undoDefaultMetal } from '../lib/gltf-metal'
@@ -74,7 +76,7 @@ export interface AvatarCanvasHandle {
   setMarkers: (points: { local: [number, number, number]; color?: number }[]) => void
   /** Finds the face on the model (same detector as the webcam). `detected: false`
    * = it saw no face and the points are only a guess from proportions. */
-  guessLandmarks: () => Promise<{ landmarks: FaceLandmarks; detected: boolean; iris?: string; sclera?: string; beak?: boolean } | null>
+  guessLandmarks: () => Promise<{ landmarks: FaceLandmarks; detected: boolean; iris?: string; sclera?: string; beak?: boolean; presetId?: string; look?: AvatarLook } | null>
   /** Meio dos lábios de cima e de baixo, na superfície do modelo, a partir dos dois olhos e
    * dos dois cantos da boca já marcados. Poupa dois cliques em criaturas, onde o detector
    * de rosto não funciona. O rig depois acha a linha exata entre os lábios. */
@@ -255,6 +257,13 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       const upright = (m: THREE.Mesh) => new THREE.Matrix4().makeRotationY(facesBackRef.current ? Math.PI : 0)
         .multiply(root.matrixWorld.clone().invert()).multiply(m.matrixWorld)
       const seen: { iris?: string; sclera?: string; beak?: boolean } = {}
+      // Espécie, óculos e dentes, para nascer pronto. Ave já vem do detector. Falhou, fica Humano, como antes.
+      const traits = async (m: THREE.Mesh, face: FaceLandmarks) => (IS_LOCAL && !seen.beak ? import('../lib/creature-face').then(async (c) => {
+        const known = await c.creatureTraits(sourceGeometry(m), m.material, upright(m), face)
+        // Raposa que o detector de gente aceitou: a boca de gente mal abria no focinho. É bicho, valem os pontos de bicho.
+        const creature = known.presetId && face.points ? await c.creatureFace(sourceGeometry(m), m.material, upright(m)) : null
+        return { ...known, ...(creature && { landmarks: creature }) }
+      }).catch(() => ({})) : {})
       // Personagem em várias peças: o rosto pode não estar na maior (que costuma ser a roupa).
       // Primeiro cada peça como o arquivo a traz, da maior para a menor; só depois as outras posições.
       const count = (m: THREE.Mesh) => sourceGeometry(m).getAttribute('position')?.count ?? 0
@@ -263,10 +272,10 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         const found = await detectFaceLandmarks(piece, sourceGeometry(piece), upright(piece), seen, false)
         if (!found) continue
         faceMeshRef.current = piece
-        return { landmarks: found, detected: true, ...seen }
+        return { landmarks: found, detected: true, ...seen, ...await traits(piece, found) }
       }
       const found = await detectFaceLandmarks(mesh, sourceGeometry(mesh), upright(mesh), seen)
-      if (found) return { landmarks: found, detected: true, ...seen }
+      if (found) return { landmarks: found, detected: true, ...seen, ...await traits(mesh, found) }
       const guess = (landmarks: FaceLandmarks) => ({ landmarks, detected: false })
       // Geometry-based estimate: snaps to the real surface + mirrors L/R, so it
       // works on stylized/drawn humanoids too. Falls back to a bbox guess.

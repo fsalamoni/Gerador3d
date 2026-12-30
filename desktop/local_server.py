@@ -133,7 +133,14 @@ class Store:
     def _persist(self):
         tmp = self.file.with_suffix(".tmp")
         tmp.write_text(json.dumps(list(self.jobs.values()), ensure_ascii=False), "utf-8")
-        tmp.replace(self.file)
+        for wait in (.05, .1, .2, .4, .8, 0):
+            try:
+                tmp.replace(self.file)
+                return
+            except PermissionError:  # Windows: antivírus ou backup com o arquivo aberto derrubava a geração
+                if not wait:
+                    raise
+                time.sleep(wait)
 
     def list(self, trash=False):
         with self.lock:
@@ -475,11 +482,11 @@ def _pset(**kw):
         PROVISION.update(kw)
 
 
-def _run(cmd, cwd=None, env=None, timeout=1800):
+def _run(cmd, cwd=None, env=None, timeout=7200):
     """Roda um comando transmitindo o stdout para o log. Um watchdog mata o
     processo se ele travar (a iteração de stdout bloqueia até o filho fechar o
     pipe — sem o watchdog, um download/pip travado prenderia o provisionamento
-    para sempre). Default: 30 min por etapa."""
+    para sempre). Default: 2 h por etapa (30 min cortava internet abaixo de ~11 Mbps)."""
     _plog("$ " + " ".join(str(c) for c in cmd))
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1)
@@ -496,7 +503,16 @@ def _run(cmd, cwd=None, env=None, timeout=1800):
         if timer:
             timer.cancel()
     if proc.returncode != 0:
-        raise RuntimeError(f"comando falhou ou expirou (código {proc.returncode}): {cmd[0]}")
+        raise RuntimeError("A instalação parou ou demorou demais. Confira a internet e clique de novo "
+                           f"para tentar outra vez. (código {proc.returncode}: {Path(str(cmd[0])).name})")
+
+
+# Espaço livre mínimo (GB) para começar cada instalação; medido no PC: ~25 GB no total.
+NEED_GB = {"generation": 8, "hunyuan": 15, "blender": 2}
+
+
+def _free_gb(path) -> float:
+    return shutil.disk_usage(path).free / 2**30
 
 
 def _download(url, dest, label=""):
@@ -1184,6 +1200,10 @@ def create_app(data_dir: Path) -> FastAPI:
               "hunyuan": provision_hunyuan}.get(target)
         if not fn:
             raise HTTPException(400, "target inválido (use 'generation', 'hunyuan' ou 'blender').")
+        free = _free_gb(data_dir)
+        if free < NEED_GB[target]:
+            raise HTTPException(507, f"Falta espaço em disco: há {free:.0f} GB livres e esta instalação "
+                                     f"precisa de uns {NEED_GB[target]} GB. Libere espaço e clique de novo.")
         with _PLOCK:
             PROVISION.update({"active": True, "target": target, "progress": 0,
                               "done": False, "ok": False, "error": None, "log": []})
