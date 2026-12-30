@@ -17,7 +17,7 @@ import { exportObj } from '../src/lib/avatar-export'
 import { DepthMap } from '../src/lib/face-rig'
 import { EditMesh } from '../src/lib/face-mesh-cut'
 import { findMouthGap, shutMouth, throatDark } from '../src/lib/mouth-gap'
-import { amberEdge, buttonEye, globesMissed, goggleEye, mirrored, ownIrises, paintedEye, paleSkin, ringTones, roundEyes, type Spot } from '../src/lib/painted-eye'
+import { amberEdge, blackEyes, buttonEye, globesMissed, goggleEye, mirrored, ownIrises, paintedEye, paleSkin, ringTones, roundEyes, type Spot } from '../src/lib/painted-eye'
 import { DEFAULT_RECIPE, modelMeshes, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
 import { computeFaceFrame, movePoints, restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
@@ -342,6 +342,10 @@ if (gap) {
   ok('olhão: mede o branco inteiro e a pupila fora do centro', !!seen && near(seen.width, 6, 0.4) && near(seen.center[0], -1, 0.25) && near(seen.center[1], 0.8, 0.25) && near(seen.iris!.radius, 0.6, 0.12) && Math.hypot(...seen.look) < 0.1, seen && [seen.width, seen.center, seen.look, seen.iris])
   ok('olhão: pupila solta em pele clara não é olho', goggleEye((x, y) => (Math.hypot(x, y) < 0.6 ? [14, 12, 12] : [226, 214, 208]), [0, 0], 3) === null)
 
+  // Sapo: olho pequeno, muito longe do outro, com pupila de 0,6 do branco.
+  const toad = (x: number, y: number): Rgb => (Math.hypot(x, y) < 0.8 ? [14, 12, 12] : Math.hypot(x, y) < 1.3 ? [244, 244, 242] : [120, 160, 40])
+  ok('olhão: pupila grande só vale quando se pede (sapo)', goggleEye(toad, [0, 0], 1.5) === null && near(goggleEye(toad, [0, 0], 1.5, 0.65)?.width ?? 0, 2.6, 0.2), goggleEye(toad, [0, 0], 1.5, 0.65)?.width)
+
   // Olho humano: amêndoa de 3 × 1,2 com íris de raio 0,6 olhando um pouco para o lado, cortada pelas pálpebras.
   const almond = Array.from({ length: 32 }, (_, k): [number, number] => [1.5 * Math.cos((k * Math.PI) / 16), 0.6 * Math.sin((k * Math.PI) / 16)])
   const human = (iris: Rgb, pupil: Rgb) => (x: number, y: number): Rgb => {
@@ -403,7 +407,8 @@ if (gap) {
   ok('duas leituras do mesmo rosto; boca no peito é outro', sameFace(turned(40), turned(35)) && !sameFace(turned(40), turned(40, -0.5)) && !sameFace(turned(40), turned(0)))
   ok('a cara do bicho no mesmo lugar, mesmo de outro jeito; na orelha, não', samePlace(turned(40), turned(10)) && !samePlace(turned(40), turned(-60)))
   const looks = (y: number) => ({ eyeLeft: [-0.2, y, 0], eyeRight: [0.2, y, 0] }) as unknown as FaceLandmarks
-  ok('olho pintado bem acima do que a rede vê é sobrancelha', onBrows(looks(0.21), looks(0.06), new THREE.Matrix4()) && !onBrows(looks(0.09), looks(0.06), new THREE.Matrix4()) && !onBrows(looks(-0.1), looks(0.06), new THREE.Matrix4()))
+  ok('olho pintado bem acima do que a rede vê é sobrancelha', onBrows(looks(0.21), looks(0.06), new THREE.Matrix4()) && !onBrows(looks(0.09), looks(0.06), new THREE.Matrix4()) && !onBrows(looks(0.03), looks(0.06), new THREE.Matrix4()))
+  ok('olho pintado bem abaixo do que a rede vê é narina (jacaré)', onBrows(looks(-0.1), looks(0.06), new THREE.Matrix4()) === -1 && onBrows(looks(0.21), looks(0.06), new THREE.Matrix4()) === 1, onBrows(looks(-0.1), looks(0.06), new THREE.Matrix4()))
   // Gato preto: olho amarelo de pupila escura, e a boca é uma sombra fraca no degrau do beiço sobre o queixo; embaixo, o lenço.
   const cat = (x: number, y: number): Rgb | null => {
     if (Math.abs(x - 256) > 150 || y < 60) return null
@@ -529,6 +534,25 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
     }
     return best
   }
+}
+
+// Sapo: olhão logo acima do canto da boca, e a boca de lado a lado. O canto descia com a pele do olho, e a boca aberta rasgava num degrau.
+{
+  const base = marks(false)
+  const y = base.eyeLeft[1]
+  const lm = { ...base, mouthLeft: onHead([heart[0] - 4.2, y - 1.8, 0]), mouthRight: onHead([heart[0] + 4.2, y - 1.8, 0]), upperLip: onHead([heart[0], y - 2.7, 0]), lowerLip: onHead([heart[0], y - 3, 0]) } as FaceLandmarks
+  const { mesh } = rig((x, dy) => (Math.hypot(x, dy) < 0.8 ? [14, 12, 12] : Math.hypot(x, dy) < 1.3 ? [244, 244, 242] : [120, 160, 40]), false, 0, undefined, undefined, 0, lm)
+  const g = mesh.geometry
+  const [q, d] = [g.getAttribute('position'), g.morphAttributes.position[mesh.morphTargetDictionary!.jawOpen]]
+  /** Quanto desce o que mais desce na linha da boca, em cada coluna. */
+  const fall = Array.from({ length: 15 }, (_, i) => {
+    const x = heart[0] + 0.25 * i
+    let most = 0
+    for (let v = 0; v < q.count; v++) if (Math.abs(q.getX(v) - x) < 0.13 && q.getZ(v) > 0 && Math.abs(q.getY(v) - (y - 2.85 + 1.05 * ((0.25 * i) / 4.2) ** 2)) < 0.5) most = Math.max(most, -d.getY(v))
+    return most
+  })
+  const step = Math.max(...fall.slice(1).map((f, i) => fall[i] - f)) / fall[0]
+  ok('sapo: o lábio desce em curva até perto do canto, sem degrau', fall[0] > 0.1 && step < 0.3, [step, ...fall])
 }
 
 // Espécie Felino num gato de olho pintado: o olho dele fica (trocava por um globo de fábrica), e os dentes da frente são miúdos.
@@ -1623,6 +1647,11 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
   ok('olhão de desenho: acha o círculo grande; ave não aceita olho desse tamanho', !!cartoon && near(cartoon.r, 0.24, 0.021) && near(cartoon.at[0][1], 0.06, 0.03) && !roundEyes(big([45, 0, -20]), 1), cartoon)
   ok('olhão de desenho: contorno fraco (leão, siamês) fica com o oval', !roundEyes(big([74, 0, 5]), 1, true))
   ok('olho de ave: mancha de pena num lado só não é olho', !roundEyes([0, 1].map(() => disc(0, 0, 0, down, (x) => (x > 0.1 ? [20, 0, 0] : down))), 1))
+  // Raposa facetada: olho todo preto, com o risco do contorno saindo do canto, e o ponto do olho na beira dele.
+  const black = (cx: number, cy: number, dark: (x: number, y: number) => boolean) => Array.from({ length: 91 * 91 }, (_, k): Spot => { const [x, y] = [(k % 91 - 45) / 100, (Math.floor(k / 91) - 45) / 100]; return { x, y, tone: dark(x - cx, y - cy) ? [6, 0, 2] : [70, 20, 40] } })
+  const fox = blackEyes([black(-0.08, -0.05, (x, y) => Math.hypot(x, y) < 0.12 || (x < 0 && x > -0.18 && Math.abs(y) < 0.015)), black(0.08, -0.05, (x, y) => Math.hypot(x, y) < 0.12)], 1)
+  ok('olho todo preto: o tamanho e o meio dele, sem o risco do canto', !!fox && near(fox.r, 0.12, 0.012) && near(fox.at[0][0], -0.08, 0.02) && near(fox.at[1][1], -0.05, 0.012), fox)
+  ok('risco preto, pelo preto e a sombra funda em volta do olho (hiena) não são olho', !blackEyes([0, 1].map(() => black(0, 0, (x, y) => Math.hypot(x, y) < 0.16)), 1) && !blackEyes([0, 1].map(() => black(0, 0, (x, y) => Math.abs(y) < 0.04 && Math.abs(x) < 0.2)), 1) && !blackEyes([0, 1].map(() => black(0, 0, () => true)), 1))
   // A pálpebra da ave é lisa: pena clara de um lado, escura do outro, com riscos pretos do contorno do olho no meio.
   const plumes = (from = -Math.PI) => Array.from({ length: 81 * 81 }, (_, k) => {
     const [x, y] = [(k % 81 - 40) / 100, (Math.floor(k / 81) - 40) / 100]

@@ -328,10 +328,39 @@ export function roundEyes(eyes: Spot[][], span: number, huge = false): { r: numb
 }
 
 /**
+ * Olho todo preto, sem íris nem branco (raposa facetada): a mancha preta mais perto do ponto do olho, inteira, com o mesmo
+ * tamanho nos dois lados. Risco (contorno, sobrancelha) é comprido, e pelo preto não acaba: nenhum dos dois serve. Nem a
+ * sombra em volta do olho de um bicho realista: em distâncias entre os olhos, ela deu 0,16 numa hiena; os olhos, 0,07 e 0,12.
+ */
+export function blackEyes(eyes: Spot[][], span: number): { r: number; at: [number, number][] } | null {
+  const cell = 0.012 * span
+  const found = eyes.map((spots) => {
+    const dark = new Map(spots.filter((q) => q.tone[0] < 20 && Math.hypot(q.tone[1], q.tone[2]) < 20).map((q) => [`${Math.round(q.x / cell)},${Math.round(q.y / cell)}`, q]))
+    const start = [...dark.values()].reduce<Spot | null>((a, b) => (a && Math.hypot(a.x, a.y) <= Math.hypot(b.x, b.y) ? a : b), null)
+    if (!start || Math.hypot(start.x, start.y) > 0.12 * span) return null
+    const blob = new Set([start])
+    for (const q of blob) for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const next = dark.get(`${Math.round(q.x / cell) + i},${Math.round(q.y / cell) + j}`)
+      if (next) blob.add(next)
+    }
+    const [xs, ys] = [[...blob].map((q) => q.x), [...blob].map((q) => q.y)]
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+    const [w, h] = [x1 - x0 + cell, y1 - y0 + cell]
+    if (Math.max(w, h) > 2.2 * Math.min(w, h) || blob.size * cell * cell < 0.5 * w * h) return null
+    // Pela área e pelo meio dela: o risco do canto do olho emenda na mancha, e a caixa dela era bem maior que o olho.
+    return { r: Math.sqrt((blob.size * cell * cell) / Math.PI), at: [xs, ys].map((q) => q.reduce((a, b) => a + b, 0) / q.length) as [number, number] }
+  })
+  if (!found.every((q) => q)) return null
+  const sizes = found.map((q) => q!.r)
+  const r = Math.max(...sizes)
+  return r > 1.5 * Math.min(...sizes) || r < 0.06 * span || r > 0.14 * span ? null : { r, at: found.map((q) => q!.at) }
+}
+
+/**
  * Olhão de desenho: globo branco e redondo com uma pupila escura miúda (vaca, burro), que `paintedEye`
  * não mede porque a janela dele cabe inteira no branco. Raios a partir da pupila acham a beira dela e a do branco.
  */
-export function goggleEye(at: (x: number, y: number) => Rgb | null, c: [number, number], human: number): PaintedEye | null {
+export function goggleEye(at: (x: number, y: number) => Rgb | null, c: [number, number], human: number, pupil = 0.5): PaintedEye | null {
   const step = human / 40
   const tone = (x: number, y: number) => { const q = at(x, y); return q && lab(q) }
   const core = tone(...c)
@@ -372,7 +401,7 @@ export function goggleEye(at: (x: number, y: number) => Rgb | null, c: [number, 
   // Brilho e sombra encurtam um raio ou outro: vale a mediana dos vizinhos.
   const round = edge.map((_, i) => median([-3, -2, -1, 0, 1, 2, 3].map((k) => edge[(i + k + 48) % 48])))
   const size = median(round)
-  if (!(radius > 0.08 * size && radius < 0.5 * size) || size < 0.6 * human || size > 2 * human || Math.max(...round) > 1.6 * size || Math.min(...round) < 0.5 * size) return null
+  if (!(radius > 0.08 * size && radius < pupil * size) || size < 0.6 * human || size > 2 * human || Math.max(...round) > 1.6 * size || Math.min(...round) < 0.5 * size) return null
   // A pupila cabe inteira no branco. Em pele clara a medida escorrega do olho para a bochecha (menina).
   if (Math.hypot(look[0] - c[0], look[1] - c[1]) > radius || Math.hypot(look[0] - center[0], look[1] - center[1]) + radius > size) return null
   const outline = hull(rays.map(([x, y], i): [number, number] => [center[0] + round[i] * x, center[1] + round[i] * y]))

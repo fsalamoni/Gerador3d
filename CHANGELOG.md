@@ -2,6 +2,21 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.104 — 2026-12-30 (bichos de desenho: olhos nas narinas, boca que rasgava, pálpebra da raposa)
+
+- `face-landmark-detect.ts`: quando os "olhos" achados pela rede são na verdade narinas (jacaré de desenho), procura os
+  olhos pintados perto e usa a boca da rede se for mais larga. `painted-face.ts` ganha o parâmetro `near`.
+- `face-rig.ts`: a pele que segue o olho para antes da linha do lábio (`eyeReach`), então a boca larga do sapo abre em
+  curva sem rasgar; segunda chance para pupila grande; forro recuado para dentro da bochecha em cara larga.
+- `painted-eye.ts` (`blackEyes`) e `muzzle-rig.ts`: olho todo preto de desenho (raposa) fecha inteiro; cor da pálpebra
+  tirada da pele logo abaixo do olho.
+- Medido no PC do dono: 55 dos 58 personagens da biblioteca (cópia) com geometria idêntica à 0.7.103; os outros 3 mudam
+  pouco e nenhum piora em repouso, boca aberta, piscada e sorriso.
+- Sobra: lascas verdes nos cantos da boca aberta do jacaré; borda de cima da boca do sapo quase reta e bochecha que
+  enruga; pálpebra da raposa cinza em vez de laranja. Depois do último ajuste (limite de tamanho de 0,20 para 0,14) só 6
+  dos 125 modelos de estudo foram remontados.
+- `tests/rosto.ts`: 397 (5 novos). Sem câmera real.
+
 ## 0.7.103 — 2026-12-30 (espécie de bicho em estilo desenho)
 
 - `worker-3dgen/face_points.py` (`TOON`): segundo jogo de pesos de felino, réptil e canino, ensinado também com figuras

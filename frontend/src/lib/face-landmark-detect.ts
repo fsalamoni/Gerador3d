@@ -141,7 +141,7 @@ export async function detectFaceLandmarks(
       }
     }
     /** Personagem de desenho: olhos e boca pela pintura, vista de frente. Com `eyes`, já achados, só a boca. */
-    const drawn = (beast: boolean, upright = given, eyes?: [V3, V3], nearLips?: V3): FaceLandmarks | null => {
+    const drawn = (beast: boolean, upright = given, eyes?: [V3, V3], nearLips?: V3, around?: [V3, V3]): FaceLandmarks | null => {
       const bb = new THREE.Box3().setFromBufferAttribute(source.getAttribute('position') as THREE.BufferAttribute).applyMatrix4(upright)
       const [size, mid] = [bb.getSize(new THREE.Vector3()), bb.getCenter(new THREE.Vector3())]
       copy.matrix.copy(upright)
@@ -167,7 +167,12 @@ export async function detectFaceLandmarks(
       }
       const row = (y: number) => (0.5 - (y - mid.y) / (2 * half)) * SIZE
       const cartoon = () => {
-        const face = paintedFace(view, SIZE, depth)
+        const face = paintedFace(view, SIZE, depth, around?.map(seat) as [[number, number], [number, number]] | undefined)
+        if (face && around) {
+          const eyes = face.eyes.map((e): [number, number] => [e.look[0], -e.look[1]]) as [[number, number], [number, number]]
+          const seam = seamMouth(view, depth, eyes, true)
+          return seam && { eyes, mouth: seam, muzzle: true }
+        }
         const beak = face && openBeak(depth, face.eyes)
         const mouth = face && (beak ?? (behindBeak(depth, face) ? null : face.mouth))
         // Mancha de onça também faz par de olhos: com boca embaixo, só rosto. E num personagem de pé
@@ -347,8 +352,16 @@ export async function detectFaceLandmarks(
       if (creature && guess.beak && !(level && muzzleFrame(cartoon))) return creature
       // Bicho sem dúvida nenhuma: a pintura lia nariz e boca do cachorro como uma boca só, aberta em cima do nariz.
       if (creature && !guess.beak && guess.likeness! >= certain) return creature
-      if (!guess.face || !(guess.likeness! >= enough) || !onBrows(cartoon, guess.face, given)) return cartoon
-      return drawn(true, given, [guess.face.eyeLeft as V3, guess.face.eyeRight as V3]) ?? cartoon
+      const brows = guess.face && guess.likeness! >= enough ? onBrows(cartoon, guess.face, given) : 0
+      if (!guess.face || !brows) return cartoon
+      const eyes: [V3, V3] = [guess.face.eyeLeft as V3, guess.face.eyeRight as V3]
+      // Narina lida como olho (visto num jacaré): os olhos pintados existem mais acima, perto dos que a rede viu.
+      const again = brows < 0 ? drawn(false, given, undefined, undefined, eyes) : null
+      // O jacaré pinta o meio da boca mais escuro que os lados: vale a boca que a rede viu, se for mais larga.
+      const wide = (q: Partial<FaceLandmarks>) => Math.hypot(...[0, 1, 2].map((k) => (q.mouthLeft as V3)[k] - (q.mouthRight as V3)[k]))
+      const { mouthLeft, mouthRight, upperLip, lowerLip } = guess.face
+      if (again && wide(guess.face) > wide(again)) return { ...again, mouthLeft, mouthRight, upperLip, lowerLip } as FaceLandmarks
+      return again ?? drawn(true, given, eyes) ?? cartoon
     }
     /** Rosto de gente achado só na segunda chance, longe de onde está a cara do bicho (visto: na orelha de um gato preto). */
     const astray = async (found: FaceLandmarks) => { await animal(); return !!guess.face && guess.likeness! >= enough && !samePlace(found, guess.face) }
@@ -473,12 +486,14 @@ export function sameFace(a: FaceLandmarks, b: FaceLandmarks): boolean {
 
 /**
  * Sobrancelha grossa e escura lida como olho (visto num porco): os dois olhos da pintura bem acima dos que a rede de
- * criaturas vê. Em distâncias entre os olhos, o erro deu 0,38; nas leituras certas, até 0,09.
+ * criaturas vê (1). Ou narina lida como olho (num jacaré): os dois bem abaixo (−1). Em distâncias entre os olhos, o erro
+ * deu 0,38 e −0,41; nas leituras certas, até 0,09. Zero: a pintura vale.
  */
-export function onBrows(paint: FaceLandmarks, net: FaceLandmarks, given: THREE.Matrix4): boolean {
+export function onBrows(paint: FaceLandmarks, net: FaceLandmarks, given: THREE.Matrix4): number {
   const v = (p: number[]) => new THREE.Vector3(p[0], p[1], p[2]).applyMatrix4(given)
   const apart = v(net.eyeLeft as V3).distanceTo(v(net.eyeRight as V3))
-  return (['eyeLeft', 'eyeRight'] as const).every((k) => v(paint[k] as V3).y - v(net[k] as V3).y > 0.25 * apart)
+  const off = (['eyeLeft', 'eyeRight'] as const).map((k) => (v(paint[k] as V3).y - v(net[k] as V3).y) / apart)
+  return off.every((q) => q > 0.25) ? 1 : off.every((q) => q < -0.25) ? -1 : 0
 }
 
 /** O meio dos olhos de um cai a menos de uma distância entre os olhos do meio dos olhos do outro. */
