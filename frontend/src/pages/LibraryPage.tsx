@@ -7,6 +7,7 @@ import { Download, Sparkles, Video, UploadCloud, Trash2, Pencil, SlidersHorizont
 import { useTranslation } from 'react-i18next'
 import { subscribeJobs, deleteJob, jobName, renameJob, fold, listTrash, restoreJob, TRASH_DAYS } from '../lib/jobs-store'
 import { IS_LOCAL } from '../lib/runtime'
+import { loadRecipe } from '../lib/avatar-recipe'
 import { useJobPolling } from '../lib/job-poller'
 import type { GenerationJob } from '../lib/firestore-types'
 import ModelViewer from '../components/ModelViewer'
@@ -18,6 +19,30 @@ const STATUS_STYLES: Record<string, string> = {
   succeeded: 'bg-emerald-500/20 text-emerald-300',
   failed: 'bg-red-500/20 text-red-300',
   canceled: 'bg-slate-500/20 text-slate-400',
+}
+
+const when = (t: string | number) => {
+  const d = new Date(t)
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+}
+
+/** Data e hora de criação e da última mudança salva no rosto (a receita), quando houver. */
+function Stamp({ created, url }: { created?: string; url?: string }) {
+  const [saved, setSaved] = useState(0)
+  useEffect(() => {
+    let on = true
+    if (url) void loadRecipe(url).then((r) => { if (on) setSaved(r?.savedAt ?? 0) })
+    return () => { on = false }
+  }, [url])
+  const made = created ? when(created) : ''
+  if (!made && !saved) return null
+  return (
+    <p className="mt-1 text-[11px] text-slate-500">
+      {made && <>Criado em {made}</>}
+      {made && saved > 0 && ' · '}
+      {saved > 0 && <>Última revisão em {when(saved)}</>}
+    </p>
+  )
 }
 
 type Undo = { id: number; text: string; back: () => void; done?: () => void }
@@ -292,6 +317,7 @@ export default function LibraryPage() {
               ) : jobName(job) && (
                 <p className="mt-2 line-clamp-2 text-sm text-slate-300">{jobName(job)}</p>
               )}
+              <Stamp created={job.created_at} url={job.outputs?.vrmUrl || job.outputs?.glbUrl} />
 
               {job.status === 'failed' && job.error && (
                 <p className="mt-2 line-clamp-3 text-xs text-red-300/90">
