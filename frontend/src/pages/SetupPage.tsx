@@ -265,7 +265,7 @@ export default function SetupPage() {
         <p className="mt-2 text-xs text-slate-500">
           {gen?.ready
             ? 'Já instalado ✓ — fica salvo. O app repara o ambiente sozinho ao abrir; só reinstale se a geração falhar.'
-            : 'Baixa de 3 a 13 GB conforme a placa e precisa de uns 25 GB livres em disco. Com internet lenta pode passar de uma hora. Você só faz isso uma vez.'}
+            : 'Baixa uns 20 GB ao todo com a placa de 8 GB (parte na primeira criação) e precisa de uns 25 GB livres em disco. Com internet lenta pode passar de uma hora. Você só faz isso uma vez.'}
         </p>
 
         {/* Upgrade de qualidade: Hunyuan3D-2mini (geometria PBR) */}

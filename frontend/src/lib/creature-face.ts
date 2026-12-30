@@ -186,10 +186,24 @@ export function beakTip(deep: (x: number, y: number) => number | null): V3 | nul
     rows.push(row)
   }
   const top = rows.reduce((p, q) => (q.rise > p.rise ? q : p))
-  if (top.rise < 0.12) return null
+  if (top.rise < 0.12) {
+    // Bico largo (papagaio) não faz crista: a ponta é onde a pele do meio cai de uma vez.
+    const drop = (y: number) => (deep(0, y) ?? 0) - (deep(0, y - 0.15) ?? Infinity)
+    const y = rows.map((r) => r.tip[1]).filter((q) => q < -0.3).reduce((p, q) => (drop(q) > drop(p) + 0.02 ? q : p), -0.35)
+    return drop(y) < 0.12 ? null : [0, y, deep(0, y)!]
+  }
   let k = rows.indexOf(top)
   while (rows[k + 1]?.rise > 0.75 * top.rise) k++
   return rows[k].tip
+}
+
+/** A boca de um bico curto e curvo: ela sai do lado, na raiz do bico, e passa por baixo da ponta. Cortada só na altura da ponta, a
+ *  coruja, o corvo e o papagaio mal abriam o bico. Tudo em distâncias entre os olhos, como em `beakTip`. */
+export function hookBeak([x, y, z]: V3, deep: (x: number, y: number) => number | null): Record<'left' | 'right' | 'upper' | 'lower', V3> {
+  const [w, root] = [0.24, 0.55 * y]
+  // Nunca mais íngreme que 45 graus: num bico que desce reto (coruja) o de cima passava por mandíbula e era ele que subia.
+  const side = Math.min(z + 0.45 * y, ...[-w, w].map((s) => (deep(x + s, root) ?? z) - 0.08))
+  return { left: [x - w, root, side], right: [x + w, root, side], upper: [x, y, z], lower: [x, y - 0.08, z - 0.04] }
 }
 
 /** A boca de um bico comprido (tucano, corvo): os lábios lidos caem na ponta dele, e só ela abria. O corte fica no meio da altura, e os
@@ -488,17 +502,18 @@ async function search(source: THREE.BufferGeometry, material: THREE.Material | T
     let face = read()
     // Ave de cara chata: os cantos lidos caem na pena. Só no fim, porque nas voltas isso desviava a águia.
     // Ponta lida acima dos cantos é o começo do bico, entre os olhos.
-    const high = at!.upperLip!.y - (at!.mouthLeft!.y + at!.mouthRight!.y) / 2 > 0.3 * hearts[0].distanceTo(hearts[1])
+    const high = at!.upperLip!.y - (at!.mouthLeft!.y + at!.mouthRight!.y) / 2 > 0.12 * hearts[0].distanceTo(hearts[1])
     if (seen.beak && (blunt || high || !muzzleFrame(face))) {
       const mid = hearts[0].clone().add(hearts[1]).multiplyScalar(0.5)
       const across = hearts[1].clone().sub(hearts[0]).setY(0)
       const eye = across.length()
       const ahead = new THREE.Vector3(-across.z, 0, across.x).divideScalar(eye)
       const spot = (x: number, y: number, z = 0) => mid.clone().addScaledVector(across, x).addScaledVector(ahead, z * eye).setY(mid.y + y * eye)
-      const end = beakTip((x, y) => { const p = stage.onto(yaw, spot(x, y)); return p && p.sub(mid).dot(ahead) / eye })
+      const deep = (x: number, y: number) => { const p = stage.onto(yaw, spot(x, y)); return p && p.sub(mid).dot(ahead) / eye }
+      const end = beakTip(deep)
       if (end) {
-        const [x, y, z] = end
-        Object.assign(at!, { mouthLeft: spot(x - 0.16, y, z - 0.2), mouthRight: spot(x + 0.16, y, z - 0.2), upperLip: spot(x, y + 0.03, z), lowerLip: spot(x, y - 0.05, z - 0.06) })
+        const cut = hookBeak(end, deep)
+        Object.assign(at!, { mouthLeft: spot(...cut.left), mouthRight: spot(...cut.right), upperLip: spot(...cut.upper), lowerLip: spot(...cut.lower) })
         face = read()
       }
     }

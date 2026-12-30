@@ -129,6 +129,58 @@ export interface MuzzleRig {
 
 type Delta = (x: number, y: number, z: number, lower: boolean) => V3 | null
 
+/**
+ * Presas que saem por fora dos cantos da boca, em coordenadas do focinho: um par de peças claras e compridas, uma de cada
+ * lado, que cruza a linha da boca. Pelo branco do focinho não serve: passa pelo queixo ou é tão largo quanto alto.
+ */
+export function sideTusks(P: ArrayLike<number>, tri: ArrayLike<number>, n: number, texel: ((u: number, v: number) => ArrayLike<number>) | null, uv: { getX(i: number): number; getY(i: number): number }): Set<number> {
+  const none = new Set<number>()
+  if (!texel) return none
+  const near = (i: number) => P[i * 3 + 2] > -0.3 && Math.abs(P[i * 3]) < 1.8 && Math.abs(P[i * 3 + 1]) < 1
+  const tone = new Map<number, V3>()
+  for (let i = 0; i < Math.min(n, 2e5); i++) if (near(i)) tone.set(i, lab(Array.from(texel(uv.getX(i), uv.getY(i))) as V3))
+  const light = [...tone.values()].map((q) => q[0]).sort((a, b) => a - b)
+  if (light.length < 100) return none
+  const pale = (i: number) => { const q = tone.get(i); return !!q && q[0] > 50 && q[0] > light[light.length >> 1] + 15 && Math.hypot(q[1], q[2]) < 38 }
+  // Vértices no mesmo lugar (emenda da textura) contam como um.
+  const first = new Map<string, number>()
+  const parent = new Map<number, number>()
+  const find = (i: number): number => { let r = i; while (parent.get(r) !== r) r = parent.get(r)!; parent.set(i, r); return r }
+  for (const i of tone.keys()) {
+    if (!pale(i)) continue
+    const key = [0, 1, 2].map((k) => Math.round(P[i * 3 + k] * 1e4)).join()
+    if (!first.has(key)) first.set(key, i)
+    parent.set(i, first.get(key)!)
+  }
+  for (let t = 0; t < tri.length; t += 3) for (const [a, b] of [[tri[t], tri[t + 1]], [tri[t + 1], tri[t + 2]]]) if (parent.has(a) && parent.has(b)) parent.set(find(a), find(b))
+  const groups = new Map<number, number[]>()
+  for (const i of parent.keys()) { const r = find(i); const l = groups.get(r); if (l) l.push(i); else groups.set(r, [i]) }
+  const sides: number[][][] = [[], []]
+  for (const list of groups.values()) {
+    if (list.length < 20) continue
+    const [xs, ys] = [0, 1].map((c) => list.map((i) => P[i * 3 + c]))
+    const s = Math.sign(xs[0])
+    if (Math.min(...xs.map((x) => x * s)) < 0.3 || Math.min(...ys) > -0.2 || Math.max(...ys) < 0.03) continue
+    // Comprida: ao longo do eixo dela, bem mais do que de través.
+    const c = [0, 1, 2].map((k) => list.reduce((sum, i) => sum + P[i * 3 + k], 0) / list.length)
+    let axis = [s, -1, 0]
+    for (let pass = 0; pass < 12; pass++) {
+      const next = [0, 0, 0]
+      for (const i of list) { const d = [0, 1, 2].map((k) => P[i * 3 + k] - c[k]); const f = d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2]; for (let k = 0; k < 3; k++) next[k] += f * d[k] }
+      const len = Math.hypot(...next) || 1
+      axis = next.map((q) => q / len)
+    }
+    let [along, across] = [0, 0]
+    for (const i of list) { const d = [0, 1, 2].map((k) => P[i * 3 + k] - c[k]); const f = d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2]; along += f * f; across += d[0] ** 2 + d[1] ** 2 + d[2] ** 2 - f * f }
+    if (along > 1.5 * across) sides[s < 0 ? 0 : 1].push(list)
+  }
+  const pair = sides.map((l) => l.sort((a, b) => b.length - a.length)[0])
+  if (!pair[0] || !pair[1] || Math.min(pair[0].length, pair[1].length) < 0.35 * Math.max(pair[0].length, pair[1].length)) return none
+  // Manchas escuras do marfim ficam de fora da cor: entra também o que está colado à presa.
+  const core = pair.flat().map((i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]])
+  return new Set([...tone.keys()].filter((i) => core.some((q) => Math.hypot(P[i * 3] - q[0], P[i * 3 + 1] - q[1], P[i * 3 + 2] - q[2]) < 0.05)))
+}
+
 export function buildMuzzleRig(
   source: THREE.BufferGeometry, m: Muzzle, opts: { gain: number; mouth: boolean; eyes: boolean; mouthOptions?: MouthOptions; look?: FaceLook; eyeOptions?: EyeOptions },
   eyePoints: [V3, V3], material: THREE.Material, groupName: string, lidName: string,
@@ -158,7 +210,12 @@ export function buildMuzzleRig(
   // Sulco raso entre o focinho e o queixo não é boca aberta: fechá-lo jogava o queixo do tigre por cima do beiço (0,11 de fundura;
   // as bocas abertas de verdade, águia e lobisomem, têm 0,21 e 0,53).
   const gap = hollow && [-0.15, 0, 0.15].reduce((sum, x) => sum + hollow.front(x) - hollow.back(x), 0) / 3 > 0.16 ? hollow : null
-  const inMouth = (x: number, z: number) => z > 0 && z < Lz * 1.4 && Math.abs(x) < REACH
+  // Presas grandes para fora dos cantos (orc): cortadas na linha da boca, rasgavam ao meio. Ficam inteiras, com o beiço de cima,
+  // e o corte para no canto da boca, antes delas.
+  const uvs = source.getAttribute('uv')
+  const ivory = opts.mouth && !gap && !opts.mouthOptions?.beak && uvs ? sideTusks(P, edit.tri, edit.count, readTexels(material as THREE.MeshStandardMaterial, 1024), uvs) : new Set<number>()
+  const END = ivory.size ? 0.55 : REACH
+  const inMouth = (x: number, z: number) => z > 0 && z < Lz * 1.4 && Math.abs(x) < END
   // A linha da boca de verdade não é reta: o vinco entre os beiços sobe e desce ao longo do
   // focinho. Procura-se o vinco em volta do focinho (ângulo visto de cima), perto do plano.
   const BINS = 48
@@ -250,7 +307,7 @@ export function buildMuzzleRig(
   // Sem a opção da boca não se corta (como no caminho humano): a mandíbula só deforma a pele.
   if (opts.mouth && !gap) edit.split((a, b) => {
     const [ya, yb] = [above(a), above(b)]
-    if (!(ya * yb < 0)) return 0
+    if (!(ya * yb < 0) || ivory.has(a) || ivory.has(b)) return 0
     const t = ya / (ya - yb)
     return inMouth(P[a * 3] + (P[b * 3] - P[a * 3]) * t, P[a * 3 + 2] + (P[b * 3 + 2] - P[a * 3 + 2]) * t) ? t : 0
   })
@@ -300,8 +357,8 @@ export function buildMuzzleRig(
   // assim mesmo: parada, a ave não sorria nem fazia cara triste.
   const soft = opts.mouthOptions?.beak ? 0 : g
   const moves: [string, Delta][] = [
-    // Com gancho, a mandíbula que sobra é curta e fica atrás dele: de frente mal se via abrir.
-    ['jawOpen', (...at) => open((hooked ? 1.5 : 1) * gape * g)(...at)],
+    // Com gancho, a mandíbula que sobra é curta e fica atrás dele: de frente mal se via abrir. O bico curto inteiro é assim.
+    ['jawOpen', (...at) => open((hooked ? 1.5 : beak && !gap ? 1.25 : 1) * gape * g)(...at)],
     ['jawLeft', (_x, _y, z, lower) => (lower ? [-0.1 * g * z * hinge(z), 0, 0] : null)],
     ['jawRight', (_x, _y, z, lower) => (lower ? [0.1 * g * z * hinge(z), 0, 0] : null)],
     ['jawForward', (_x, _y, z, lower) => (lower ? [0, 0, 0.06 * g * hinge(z)] : null)],
@@ -344,7 +401,7 @@ export function buildMuzzleRig(
   const touch = new Int8Array(n0) // bit 1: usado em cima, bit 2: usado embaixo
   for (let t = 0; t < nt; t++) if (sideOf[t]) for (let k = 0; k < 3; k++) touch[edit.tri[t * 3 + k]] |= sideOf[t] > 0 ? 1 : 2
   const twin = new Map<number, number>()
-  for (let i = 0; i < n0; i++) if (touch[i] === 3 && opts.mouth && !gap) twin.set(i, edit.clone(i))
+  for (let i = 0; i < n0; i++) if (touch[i] === 3 && opts.mouth && !gap && !ivory.has(i)) twin.set(i, edit.clone(i))
   for (let t = 0; t < nt; t++) {
     if (sideOf[t] < 0) for (let k = 0; k < 3; k++) edit.tri[t * 3 + k] = twin.get(edit.tri[t * 3 + k]) ?? edit.tri[t * 3 + k]
   }
@@ -405,6 +462,18 @@ export function buildMuzzleRig(
     // atravessado na boca aberta (minotauro).
     if (leak && i < n0 && (touch[i] === 1 || touch[i] === 2)) { lower[i] = touch[i] - 1; continue }
     lower[i] = leak ? Number((y < seamAt(x, z) || lowerRim.has(i)) && !twin.has(i) && y > -1.2 && Math.abs(x) < REACH) : Number(jawRoots.has(find(i)))
+  }
+
+  // A pele junto da presa cede aos poucos: solta de uma vez, abria um buraco ao lado dela.
+  if (ivory.size) {
+    const hard = [...ivory].map((i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]])
+    for (let i = 0; i < n; i++) {
+      if (!lower[i]) continue
+      const [x, y, z] = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]
+      let d = ivory.has(i) ? 0 : Math.hypot(Math.max(0, END - Math.abs(x)), y - seamAt(x, z))
+      for (const q of hard) d = Math.min(d, Math.hypot(x - q[0], y - q[1], z - q[2]))
+      lower[i] *= smooth(d / 0.18)
+    }
   }
 
   // Cabeça sentada no peito: quem desce do beiço de baixo pela pele chega à garganta e sai no peito, que está ligado à

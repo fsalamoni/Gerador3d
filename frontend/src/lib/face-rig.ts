@@ -23,7 +23,7 @@ import { EditMesh } from './face-mesh-cut'
 import { reduceGeometry } from './mesh-reduce'
 import { BLIND_LENGTH, buildMuzzleRig, muzzleFrame, readTexels, skinColor, TOOTH_SIZE } from './muzzle-rig'
 import { dentLift, findMouthGap, seenGap, shutMouth, throatDark, throatFilm, type MouthGap } from './mouth-gap'
-import { gapOf, hull, buttonEye, goggleEye, lab, ownIrises, paintedEye, paleSkin, type OwnIris, type PaintedEye } from './painted-eye'
+import { amberEdge, gapOf, hull, buttonEye, goggleEye, lab, ownIrises, paintedEye, paleSkin, type OwnIris, type PaintedEye } from './painted-eye'
 import { computeFaceFrame, faceForward, meshCentroid, type FaceLandmarks } from './face-frame'
 
 export const MOUTH_INTERIOR_NAME = 'GR3D_MouthInterior'
@@ -572,7 +572,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   if (opts.mouth) crease = gap ?? dent ? gapLine((gap ?? dent)!, placeSeam()) : findCrease(placeSeam())
   const seam = placeSeam()
   const [xL, xR] = [seam[0][0], seam[seam.length - 1][0]]
-  const eyes: EyeFit[] = opts.eyes ? fitEyes().map(toToneEdge) : []
+  // Olho âmbar em pele cinza (troll): um ou outro ponto amarelado é luz na pele. Vale quando os dois olhos, juntos, são assim em mais da metade.
+  const edges = opts.eyes ? fitEyes().map(toToneEdge) : []
+  const amber = edges.reduce((s, e) => s + e.golden, 0) > 25
+  const eyes: EyeFit[] = edges.map((e) => e.fit(amber))
   // Presa para fora da boca fechada (meio-orc) passa pela frente do outro lábio: o corte dá a volta nela.
   // Lida antes de a malha ser refinada: os vértices novos não têm cor.
   const tusks: { x: number; from: number; to: number; up: boolean }[] = []
@@ -1482,8 +1485,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
    * sob o olho fechado. Em cada coluna, a cor logo dentro da borda continua para fora enquanto se parece mais com ela
    * (claridade incluída) do que com a pele logo depois. O escuro é cílio e fica na pele.
    */
-  function toToneEdge(e: EyeFit): EyeFit {
-    if (!paintOn || e.drawn) return e
+  function toToneEdge(e: EyeFit): { golden: number; fit: (amber: boolean) => EyeFit } {
+    if (!paintOn || e.drawn) return { golden: 0, fit: () => e }
     const low = lidLine(e.rim, false)
     const [x0, wide] = [low[0][0], low[low.length - 1][0] - low[0][0]]
     const c = mid(...e.rim)
@@ -1498,23 +1501,32 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       return tone(c[0] + dx * d, c[1] + dy * d)?.[0] ?? -1
     }).filter((q) => q >= 0).sort((a, b) => a - b)
     const light = inside.length > 96 ? inside[Math.floor(0.95 * inside.length)] : undefined
-    const far = Array.from({ length: N + 1 }, (_, i) => {
+    const golden: (number | null)[] = []
+    const plain = Array.from({ length: N + 1 }, (_, i) => {
       const x = x0 + (wide * i) / N
       const y = along(low, x)[1]
       const [own, skin] = [tone(x, y + 0.03 * wide), tone(x, y - 0.25 * wide)]
+      // Olho âmbar em pele cinza: a sombra engana a claridade, e o que separa os dois é só o amarelo.
+      if (skin && Math.max(Math.abs(skin[1]), Math.abs(skin[2])) < 8) {
+        golden[i] = amberEdge((q) => (tone(x, y - q * wide)?.[2] ?? -99) - skin[2])
+      }
       // Tão rosado quanto a pele, já é pele: a borda está certa.
       if (!own || !skin || own[0] < 20 || dist(own, skin) < 10 || own[1] > skin[1] - 3) return 0
       let d = 0
       while (d < 0.2) { const q = tone(x, y - (d + 0.01) * wide); if (!q || q[0] < 0.6 * own[0] || dist(q, own) >= dist(q, skin)) break; d += 0.01 }
       return d
     })
-    // Sobra é um fio. Cor que não acaba logo é pele rosada, sombra ou pintura de guerra: não dá para separar.
-    if (far.slice(4, -4).some((d) => d > 0.135) || far.filter((d) => d > 0.03).length < 5) return { ...e, light }
-    const near = (l: number[], i: number) => [-2, -1, 0, 1, 2].map((k) => l[Math.max(0, Math.min(N, i + k))])
-    let calm = far.map((_, i) => near(far, i).sort((a, b) => a - b)[2])
-    calm = calm.map((_, i) => Math.max(...near(calm, i)))
-    for (let k = 0; k < 4; k++) calm = calm.map((_, i) => near(calm, i).reduce((a, b) => a + b, 0) / 5)
-    return shiftRim({ ...e, light }, calm.map((d, i) => d * wide * smooth(Math.min(i, N - i) / 3)), calm.map(() => 0))
+    const fit = (amber: boolean): EyeFit => {
+      const far = amber ? plain.map((_, i) => golden[i] ?? 0) : plain
+      // Sobra é um fio. Cor que não acaba logo é pele rosada, sombra ou pintura de guerra: não dá para separar.
+      if (far.slice(4, -4).some((d) => d > (amber ? 0.29 : 0.135)) || far.filter((d) => d > 0.03).length < 5) return { ...e, light }
+      const near = (l: number[], i: number) => [-2, -1, 0, 1, 2].map((k) => l[Math.max(0, Math.min(N, i + k))])
+      let calm = far.map((_, i) => near(far, i).sort((a, b) => a - b)[2])
+      calm = calm.map((_, i) => Math.max(...near(calm, i)))
+      for (let k = 0; k < 4; k++) calm = calm.map((_, i) => near(calm, i).reduce((a, b) => a + b, 0) / 5)
+      return shiftRim({ ...e, light }, calm.map((d, i) => d * wide * smooth(Math.min(i, N - i) / (amber ? 1.5 : 3))), calm.map(() => 0))
+    }
+    return { golden: golden.filter((d) => d != null).length, fit }
   }
 
   /**

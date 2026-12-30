@@ -229,6 +229,19 @@ export function paleSkin(at: (x: number, y: number) => Rgb | null, c: [number, n
 }
 
 /**
+ * Até onde o amarelo do olho segue para baixo da borda, ou nulo se o olho não é âmbar. `yellow(d)`: quanto o ponto `d`
+ * abaixo é mais amarelo que a pele. Fio escuro no meio da íris não a encerra: vale o mais amarelo de três pontos.
+ */
+export function amberEdge(yellow: (d: number) => number): number | null {
+  const gold = (d: number) => Math.max(yellow(d), yellow(d + 0.015), yellow(d + 0.03))
+  const full = gold(0.03)
+  if (!(full > 11)) return null
+  let d = 0
+  while (d < 0.3 && gold(d) > 0.45 * full) d += 0.01
+  return d
+}
+
+/**
  * Olhão de desenho: globo branco e redondo com uma pupila escura miúda (vaca, burro), que `paintedEye`
  * não mede porque a janela dele cabe inteira no branco. Raios a partir da pupila acham a beira dela e a do branco.
  */

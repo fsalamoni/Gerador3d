@@ -2,6 +2,26 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.100 — 2026-12-30 (aves, orc, troll e download que continua)
+
+- **Regressão da 0.7.99 corrigida:** com as cabeças de referência novas, um papagaio montado do zero ficava com a
+  boca na testa (`beakTip` agora acha a ponta de bico largo, sem crista).
+- `creature-face.ts` (`hookBeak`): em coruja, corvo, papagaio e aarakocra a boca começa na raiz do bico, e não só na
+  ponta; `jawOpen` 1,25 no bico curto.
+- `muzzle-rig.ts` (`sideTusks`): presas grandes por fora dos cantos (orc) ficam inteiras; o corte para antes delas e a
+  pele ao lado cede aos poucos.
+- `face-rig.ts` + `painted-eye.ts` (`amberEdge`): olho âmbar em pele cinza (troll) tem a pálpebra cobrindo o olho; os
+  dois olhos decidem juntos (corte 25; o troll dá 34, o segundo rosto mais alto 14).
+- `painted-face.ts` (`underLip`): boca lida no contorno do lábio de cima (anão de lábio escuro) desce para o traço.
+- `local_server.py` (`_download`): baixa para `.part`, confere o tamanho, tenta mais 4 vezes seguindo de onde parou
+  quando o servidor deixa; arquivo cortado não ganha mais o nome final. Vale para os zips de código e o Blender, não
+  para o pip nem para os pesos dos modelos.
+- `SetupPage.tsx`: o tamanho do download diz uns 20 GB (medido), não 3 a 13.
+- Conferido: `tests/rosto.ts` 373, `test_engine.py` 61 de 61, demais baterias, `tsc` e builds. No PC do dono, 57 de 58
+  personagens já montados ficam com geometria idêntica à da 0.7.99 (o outro não tem pontos e não monta em nenhuma).
+- Limites: tucano e aarakocra não refotografados com o código final; pálpebra da coruja cobre só parte do olho; risco
+  cinza na ponta do bico do corvo; manchas escuras na barba de dois anões com a cabeça virada mais de 45 graus.
+
 ## 0.7.99 — 2026-12-30 (o app reconhece a espécie sozinho; instalação num clique)
 
 - `face_points.py` + `face_heads.npz` (40 KB, médias de 19 cabeças de estudo) + `creature-face.ts`: a mesma rede de
