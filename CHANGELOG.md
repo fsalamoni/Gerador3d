@@ -2,6 +2,25 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.102 — 2026-12-30 (aviso de versão nova, bochecha redonda, pálpebra de ave, forro da boca do réptil)
+
+- `desktop/update.js` (novo) + `main.js` (`offerUpdate`): ao abrir, o app consulta uma vez o Release público mais recente
+  e, se houver versão maior, mostra "Saiu a versão X" com "Baixar agora" (abre a página do Release) e "Depois" (não
+  repete até sair outra). Não baixa nem instala sozinho; sem internet fica quieto. `node desktop/update.js`: 9 de 9.
+  Conferido numa cópia de teste do app com versão forjada; não conferido sem internet nem dentro do pacote instalado.
+- `muzzle-rig.ts` (`held`, `inside`): em cara de bochecha redonda, o que está ao lado da boca fica com a cara e o forro
+  acompanha o beiço (dragão de desenho: a bochecha abaixo do canto descia 0,342 e o forro 0,273 larguras de boca; agora
+  os dois abaixo de 0,05).
+- `painted-eye.ts` (`ringTones`): a pálpebra de ave usa a cor da pele em volta, por direção (coruja manchada, riscos na
+  águia de desenho).
+- `painted-eye.ts` (`globesMissed`, `mirrored`): crocodilo fecha os dois olhos na piscada.
+- `muzzle-rig.ts` (`FLESH`, `wetness`): no réptil o forro da boca clareia para carne conforme abre (morph de cor em
+  `jawOpen`); fechada continua escuro. O GLB exportado não leva essa mudança de cor.
+- Fica de fora: dragão de desenho ainda reconhecido como Humano; a faixa cinza no bico do corvo e os pontos na barba do
+  anão careca a 70 graus estão na pintura do 3D, não no rig.
+- Conferido: `tests/rosto.ts` 392 e demais baterias; no PC do dono, 51 de 58 personagens da biblioteca idênticos à
+  0.7.101 e só os 7 répteis mudam (repouso e piscada iguais). Sem câmera real.
+
 ## 0.7.101 — 2026-12-30 (olho redondo de ave, raposa, boca de crocodilo e lagarto)
 
 - `painted-eye.ts` (`roundEyes`) + `muzzle-rig.ts`: ave fecha o olho pelo círculo da íris pintada, que passa do globo
