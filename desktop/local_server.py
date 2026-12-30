@@ -442,6 +442,8 @@ def run_rig(store: Store, job, source_url: str):
 
 import importlib.util  # noqa: E402
 import zipfile  # noqa: E402
+import http.client  # noqa: E402
+import urllib.error  # noqa: E402
 import urllib.request  # noqa: E402
 
 PROVISION = {"active": False, "target": None, "progress": 0,
@@ -516,9 +518,36 @@ def _free_gb(path) -> float:
 
 
 def _download(url, dest, label=""):
+    """Baixa para `dest`. Conexão que cai: tenta de novo e segue de onde parou, se o servidor deixar.
+    O arquivo só ganha o nome final inteiro: antes, um zip cortado no meio passava por pronto."""
     _plog(f"baixando {label or url} ...")
-    with urllib.request.urlopen(url, timeout=600) as r, open(dest, "wb") as f:
-        shutil.copyfileobj(r, f)
+    part = Path(f"{dest}.part")
+    part.unlink(missing_ok=True)  # sobra de outro dia pode ser de outra versão do arquivo
+    for wait in (2, 5, 15, 30, None):
+        have = part.stat().st_size if part.exists() else 0
+        try:
+            req = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                have = have if r.status == 206 else 0  # sem retomada, começa de novo
+                size = r.headers.get("Content-Length")
+                with open(part, "ab" if have else "wb") as f:
+                    shutil.copyfileobj(r, f)
+            if size and part.stat().st_size < have + int(size):
+                raise OSError("a conexão caiu no meio")
+            os.replace(part, dest)
+            return
+        except urllib.error.HTTPError as e:
+            if e.code < 500 and e.code not in (408, 416, 429):
+                raise
+            if e.code == 416:
+                part.unlink(missing_ok=True)
+            err = e
+        except (OSError, http.client.HTTPException) as e:
+            err = e
+        if wait is None:
+            raise RuntimeError(f"Não consegui baixar {label or url}. Confira a internet e clique de novo. ({err})")
+        _plog(f"a conexão caiu; tentando de novo em {wait} s ...")
+        time.sleep(wait)
 
 
 # Troca de versão em pylibs: `pip --target` não substitui pasta existente sem --upgrade, e sem

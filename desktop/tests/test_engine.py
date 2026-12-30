@@ -297,5 +297,39 @@ if np is not None:
     seen = [look["bird"] for look in fpm._looks(np.stack([np.where(inside, way, -way), np.where(inside, -way, way)]), [shot, shot])]
     check("face-points: ave pela figura, e não pelo fundo", way.size == 1536 and seen[0] > 0.6 > seen[1])
 
+# download: cai no meio, segue de onde parou, e arquivo cortado nunca fica com o nome final
+from http.server import BaseHTTPRequestHandler, HTTPServer  # noqa: E402
+BODY, asked = bytes(range(256)) * 4000, []
+class Flaky(BaseHTTPRequestHandler):
+    def do_GET(self):
+        asked.append(self.headers.get("Range"))
+        if self.path == "/404":
+            return self.send_error(404)
+        ranged = self.path == "/range" and asked[-1]
+        rest = BODY[int(asked[-1][6:-1]):] if ranged else BODY
+        self.send_response(206 if ranged else 200)
+        self.send_header("Content-Length", str(len(rest)))
+        self.end_headers()
+        self.wfile.write(rest if len(asked) > 1 and self.path != "/never" else rest[:300_000])
+    def log_message(self, *a): pass
+web = HTTPServer(("127.0.0.1", 0), Flaky)
+threading.Thread(target=web.serve_forever, daemon=True).start()
+def fetch(path):
+    asked.clear()
+    out = data / ("dl" + path[1:])
+    with mock.patch.object(ls.time, "sleep"):
+        try: ls._download(f"http://127.0.0.1:{web.server_port}{path}", out)
+        except Exception as e: return out, e  # noqa: E701
+    return out, None
+out, err = fetch("/range")
+check("download: segue de onde parou", err is None and out.read_bytes() == BODY and asked == [None, "bytes=300000-"])
+out, err = fetch("/plain")
+check("download: servidor sem retomada começa de novo", err is None and out.read_bytes() == BODY)
+out, err = fetch("/never")
+check("download: cortado sempre dá erro claro e não deixa arquivo", isinstance(err, RuntimeError) and not out.exists() and len(asked) == 5)
+out, err = fetch("/404")
+check("download: endereço que não existe não fica tentando", err is not None and len(asked) == 1)
+web.shutdown()
+
 print("\nRESULT:", "ALL PASS" if all(OK) else "SOME FAILED", f"({sum(OK)}/{len(OK)})")
 sys.exit(0 if all(OK) else 1)

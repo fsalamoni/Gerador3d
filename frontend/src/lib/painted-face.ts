@@ -590,6 +590,21 @@ export function underMoustache(row: (v: number) => Rgb | null): number {
 }
 
 /**
+ * Boca lida no contorno claro do lábio de cima (anão de lábio escuro): quanto descer até o traço entre os lábios, ou 0.
+ * O ponto certo cai num traço escuro; ali ele é mais claro que a pele logo acima, e o traço, bem mais escuro que os dois
+ * lábios, vem depois. Mesma medida de `underMoustache`; só para boca fechada.
+ */
+export function underLip(row: (v: number) => Rgb | null): number {
+  const light = (v: number) => row(v)?.[0] ?? NaN
+  const here = Math.min(...[-0.02, 0, 0.02].map(light))
+  const above = [-0.12, -0.1, -0.08, -0.06].map(light).sort((a, b) => a - b)[2]
+  if (!(here > 1.1 * above)) return 0
+  let slit = [0, 0.5 * here]
+  for (let v = 0.04; v < 0.29; v += 0.02) { const q = light(v); if (q < slit[1]) slit = [v, q] }
+  return slit[0] && Math.max(...[0.02, 0.04, 0.06, 0.08].map((d) => light(slit[0] + d))) > here ? slit[0] : 0
+}
+
+/**
  * Até onde a linha da boca segue além de um canto. O detector é de gente: em boca larga (macaco,
  * palhaço) ele para no meio da linha. Segue o traço mais escuro que a pele de cima e de baixo,
  * enquanto sobe: a que desce é barba ou ruga, e a reta costuma ser sombra. Em pixels, y para baixo;

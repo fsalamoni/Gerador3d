@@ -10,7 +10,7 @@ import * as THREE from 'three'
 import { createImageLandmarker } from './face-tracking'
 import { IS_LOCAL } from './runtime'
 import type { FaceLandmarks, V3 } from './face-frame'
-import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, paintedFace, seamMouth, SURE, underMoustache } from './painted-face'
+import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, paintedFace, seamMouth, SURE, underLip, underMoustache } from './painted-face'
 import { DepthMap } from './face-rig'
 import { lab } from './painted-eye'
 import { closedLash, readEyes, type EyeCorners } from './eye-color'
@@ -509,7 +509,7 @@ export function sunk(face: FaceLandmarks, given: THREE.Matrix4): boolean {
   return m.z < Math.min(a.z, b.z) - 0.25 * a.distanceTo(b)
 }
 
-/** Boca lida em cima do bigode desce inteira até a fenda que fica embaixo dele. */
+/** Boca lida em cima do bigode, ou no contorno do lábio de cima, desce inteira até a fenda que fica embaixo. */
 function lowerMouth(
   face: { x: number; y: number }[], points: (V3 | null)[], paint: (x: number, y: number) => V3 | null,
   hit: (p: { x: number; y: number }) => V3 | null,
@@ -517,13 +517,15 @@ function lowerMouth(
   const mid = (...ids: number[]) => ({ x: ids.reduce((s, i) => s + face[IBUG68[i]].x, 0) / ids.length, y: ids.reduce((s, i) => s + face[IBUG68[i]].y, 0) / ids.length })
   const [a, b, seam] = [mid(36, 39), mid(42, 45), mid(62, 66)]
   const [ux, uy] = [b.x - a.x, b.y - a.y]
-  const drop = underMoustache((v) => {
+  const row = (v: number) => {
     const line = [-0.12, -0.08, -0.04, 0, 0.04, 0.08, 0.12].flatMap((u) => {
       const c = paint(Math.round((seam.x + u * ux - v * uy) * SIZE), Math.round((seam.y + u * uy + v * ux) * SIZE))
       return c ? [lab(c)] : []
     })
     return line.length < 5 ? null : [0, 1, 2].map((k) => line.map((q) => q[k]).sort((p, q) => p - q)[line.length >> 1]) as V3
-  })
+  }
+  const parted = Math.hypot(...[0, 1, 2].map((k) => points[62]![k] - points[66]![k])) > 0.05 * Math.hypot(...[0, 1, 2].map((k) => points[45]![k] - points[36]![k]))
+  const drop = underMoustache(row) || (parted ? 0 : underLip(row))
   if (!drop) return
   const down = Array.from({ length: 20 }, (_, k) => ({ x: face[IBUG68[48 + k]].x - drop * uy, y: face[IBUG68[48 + k]].y + drop * ux }))
   const moved = down.map(hit)

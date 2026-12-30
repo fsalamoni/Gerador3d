@@ -17,17 +17,17 @@ import { exportObj } from '../src/lib/avatar-export'
 import { DepthMap } from '../src/lib/face-rig'
 import { EditMesh } from '../src/lib/face-mesh-cut'
 import { findMouthGap, shutMouth, throatDark } from '../src/lib/mouth-gap'
-import { buttonEye, goggleEye, ownIrises, paintedEye, paleSkin } from '../src/lib/painted-eye'
+import { amberEdge, buttonEye, goggleEye, ownIrises, paintedEye, paleSkin } from '../src/lib/painted-eye'
 import { DEFAULT_RECIPE, modelMeshes, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
 import { computeFaceFrame, movePoints, restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
 import { blunted, crease, crooked, facing, missesMouth, onBrows, sameFace, samePlace, snouted, sunk, tooLow } from '../src/lib/face-landmark-detect'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
-import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, paintedFace, seamMouth, underMoustache } from '../src/lib/painted-face'
-import { buildMuzzleRig, muzzleFrame } from '../src/lib/muzzle-rig'
+import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, paintedFace, seamMouth, underLip, underMoustache } from '../src/lib/painted-face'
+import { buildMuzzleRig, muzzleFrame, sideTusks } from '../src/lib/muzzle-rig'
 import { CREATURE_PRESETS } from '../src/lib/creature-presets'
 import { presetById } from '../src/lib/creature-presets'
-import { beakTip, better, lipLine, longBeak, startsOf, traitsOf, type Start } from '../src/lib/creature-face'
+import { beakTip, better, hookBeak, lipLine, longBeak, startsOf, traitsOf, type Start } from '../src/lib/creature-face'
 
 let failed = 0
 const ok = (name: string, good: boolean, seen?: unknown) => { console.log(good ? 'PASS' : 'FAIL', name, good ? '' : seen); if (!good) failed++ }
@@ -151,10 +151,39 @@ ok('marcas: vale a espécie de nota maior', traitsOf([{ ...none, feline: 0.6, ca
 ok('marcas: uma vista só não decide', traitsOf([{ ...none, reptile: 0.9 }, none, none]).presetId === undefined)
 ok('marcas: herbívoro ganha dente chato, e óculos ficam firmes', same(traitsOf([{ ...none, grazer: 0.8, glasses: 0.8 }]), { look: { teeth: { kind: 'flat' }, glasses: true } }))
 ok('marcas: espécie com dente próprio não vira herbívoro', traitsOf([{ ...none, reptile: 0.9, grazer: 0.8 }]).look === undefined)
+// Claridade lida a cada 0,02 distância entre os olhos, de 0,16 acima da boca para baixo: o Anão das correntes e a Policial.
+const lipDrop = (list: number[]) => underLip((v) => { const l = list[Math.round((v + 0.16) / 0.02)]; return l === undefined ? null : [l, 5, 5] })
+ok('anão: do contorno do lábio a boca desce até o traço', near(lipDrop([29, 23, 31, 23, 32, 32, 32, 50, 51, 50, 40, 40, 32, 26, 30, 22, 26, 16, 9, 11, 5, 22, 45, 67, 72, 66, 59, 52, 45]), 0.24, 0.001))
+ok('policial: boca já no traço não sai do lugar', lipDrop([60, 51, 43, 41, 35, 31, 33, 25, 11, 18, 37, 46, 50, 54, 53, 52, 49, 46, 43, 41, 34, 30, 32, 35, 37, 41, 51, 55, 59]) === 0)
+// Amarelo a mais que a pele cinza, medido no troll a cada 0,04 abaixo da borda lida.
+const amber = (l: number[]) => amberEdge((d) => l[Math.min(l.length - 1, Math.round(d / 0.04))])
+const troll = amber([24, 26, 21, 15, 7, 2, 1, 0])
+ok('troll: a borda do olho âmbar vai até onde o amarelo acaba', troll !== null && troll > 0.09 && troll < 0.2, String(troll))
+ok('troll: olho sem amarelo não passa por esta regra', amber([3, 2, 1, 0]) === null)
+// Pele verde com um cano claro de cada lado da boca (orc); e o mesmo claro num focinho branco inteiro (tigre).
+const orc = (white: (x: number, y: number) => boolean) => {
+  const [P, tri, N]: [number[], number[], number] = [[], [], 41]
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) P.push(-1.6 + 0.08 * i, -0.9 + 0.045 * j, 0.3)
+  for (let j = 0; j + 1 < N; j++) for (let i = 0; i + 1 < N; i++) { const a = j * N + i; tri.push(a, a + 1, a + N, a + 1, a + N + 1, a + N) }
+  const uv = { getX: (i: number) => P[i * 3], getY: (i: number) => P[i * 3 + 1] }
+  return [...sideTusks(P, tri, N * N, (x, y) => (white(x, y) ? [235, 215, 185] : [70, 80, 20]), uv)].map((i) => P[i * 3])
+}
+const tube = orc((x, y) => y < 0.15 && y > -0.6 && Math.abs(Math.abs(x) - 0.7 + y) < 0.12)
+ok('orc: as duas presas são achadas, e só elas', tube.some((x) => x < 0) && tube.some((x) => x > 0) && tube.every((x) => Math.abs(x) > 0.3), String(tube.length))
+ok('tigre: focinho branco não é presa', orc((x, y) => y < 0.2 && Math.abs(x) < 1).length === 0)
+ok('orc: um lado só não vale', orc((x, y) => x > 0 && y < 0.15 && y > -0.6 && Math.abs(x - 0.7 + y) < 0.12).length === 0)
 const nib = beakTip(crest)
 ok('coruja: a ponta do bico é o fim da crista', !!nib && Math.abs(nib[0] + 0.1) < 0.06 && Math.abs(nib[1] + 0.6) < 0.03 && nib[2] === 0.5, nib)
 ok('coruja: cara lisa não tem bico', beakTip((x) => 0.3 - x * x) === null)
 // Tucano: ponta em -0,75 e 1,07 à frente. A boca lida era a ponta; o corte sobe para o meio, com os cantos na raiz. Bico curto fica como estava.
+// Relevo lido no papagaio: bico largo, sem crista, que acaba de uma vez.
+const broad = (x: number, y: number) => (y > -0.65 ? 0.48 : 0.25) - 0.8 * x * x
+const parrot = beakTip(broad)
+ok('papagaio: a ponta do bico largo é onde a pele cai', !!parrot && parrot[1] < -0.5 && parrot[1] > -0.7, String(parrot))
+const reaches = (tip: [number, number, number], deep: (x: number, y: number) => number) => { const c = hookBeak(tip, deep); return { up: c.left[1] - tip[1], ahead: tip[2] - c.left[2], wide: c.right[0] - c.left[0] } }
+const straight = reaches([0, -0.7, 0.41], () => 0.4)
+ok('coruja: a boca começa na raiz do bico, não na ponta', straight.up > 0.25 && straight.wide > 0.4, JSON.stringify(straight))
+ok('coruja: o corte não passa de 45 graus (senão o bico de cima vira mandíbula)', straight.ahead >= straight.up - 1e-6, JSON.stringify(straight))
 const long = longBeak([-0.75, 1.07], (y) => 1.3 + 0.3 * y)
 ok('tucano: a boca sobe da ponta para o meio do bico', !!long && near(long.upper[0], -0.37, 0.02) && long.lower[0] < long.upper[0] && near(long.upper[1], 1.18, 0.02) && long.corner[0] > long.upper[0] && long.corner[1] < 0.3, long)
 ok('coruja, papagaio e gavião: bico curto não muda', [[-0.66, 0.38], [-0.91, 0.33], [-0.73, 0.63]].every(([y, z]) => longBeak([y, z], () => 0.9) === null))
