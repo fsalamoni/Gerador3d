@@ -2,6 +2,18 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.103 — 2026-12-30 (espécie de bicho em estilo desenho)
+
+- `worker-3dgen/face_points.py` (`TOON`): segundo jogo de pesos de felino, réptil e canino, ensinado também com figuras
+  de desenho geradas para isso. Por vista vale o maior entre a nota de antes e a nova menos 0,35, então nenhuma nota
+  baixa. Vale só para personagem montado do zero; receitas guardadas não mudam.
+- Medido no PC do dono: em 15 figuras inéditas, 4 de 4 répteis reconhecidos e nenhuma espécie errada (raposa e leão
+  seguem Humano); com o grupo da figura fora do ensino, répteis de desenho 5 para 19 de 34, caninos 7 para 11 de 25,
+  felinos 14 de 23 igual, falsos 1 igual. Cerca de 4 em 10 répteis de desenho ainda saem Humano. Nos 58 da biblioteca
+  (cópia) nenhum muda de espécie; a folga de 0,35 foi escolhida olhando esses 58, então eles não são prova independente.
+- Efeito colateral: gato de desenho liso, quando reconhecido como felino, ganha pelo nas orelhas.
+- `desktop/tests/test_engine.py`: 66 de 66 (2 novos, que pedem numpy). Sem câmera real.
+
 ## 0.7.102 — 2026-12-30 (aviso de versão nova, bochecha redonda, pálpebra de ave, forro da boca do réptil)
 
 - `desktop/update.js` (novo) + `main.js` (`offerUpdate`): ao abrir, o app consulta uma vez o Release público mais recente

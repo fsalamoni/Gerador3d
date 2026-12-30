@@ -311,6 +311,15 @@ if np is not None:
     inside = fpm._figure(shot).reshape(fpm.GRID, fpm.GRID, 1)
     seen = [look["bird"] for look in fpm._looks(np.stack([np.where(inside, way, -way), np.where(inside, -way, way)]), [shot, shot])]
     check("face-points: ave pela figura, e não pelo fundo", way.size == 1536 and seen[0] > 0.6 > seen[1])
+    # a espécie ensinada com desenhos só acrescenta: reconhece o dragão de desenho e nunca baixa a nota do realista
+    def looks(w):
+        w = np.frombuffer(base64.b64decode("".join(w)), "int8").astype("float32")
+        return fpm._looks(np.broadcast_to(w / np.linalg.norm(w), (1, fpm.GRID, fpm.GRID, w.size)), [shot])[0]
+    toon, real = [{n: looks(w) for n, (w, _, _) in known.items()} for known in (fpm.TOON, fpm.TRAITS)]
+    with mock.patch.object(fpm, "TOON", {}):
+        before = {n: looks(w) for n, (w, _, _) in fpm.TRAITS.items()}
+    check("face-points: figura de desenho ganha a espécie dela", all(max(toon[n], key=toon[n].get) == n and toon[n][n] > 0.5 for n in fpm.TOON))
+    check("face-points: e nenhuma marca de antes perde nota", all(real[n][m] >= before[n][m] for n in before for m in before[n]) and set(real["feline"]) == set(before["feline"]))
 
 # download: cai no meio, segue de onde parou, e arquivo cortado nunca fica com o nome final
 from http.server import BaseHTTPRequestHandler, HTTPServer  # noqa: E402
