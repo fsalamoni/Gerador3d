@@ -153,6 +153,75 @@ TRAITS = {
         "DBH2CwzlGEMg9cnvEfHZIuT//PXxKs4I"
     ), 0.0261854, -0.0488104),
 }
+
+# A espécie de novo, agora ensinada também com figuras de desenho (`TRAITS` é de bicho realista, e dragão de desenho ficava Humano).
+# Só acrescenta: vale quando passa a de `TRAITS` com 0,35 de folga, já descontada na soma. Com menos, robô, elefante e bichinho azul viravam réptil.
+TOON = {
+    "feline": ((
+        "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"
+        "1ioA9fbt4+gRngY8/rMRINcX/ijWDdTM"
+    ), 0.0147454, -0.323841),
+    "reptile": ((
+        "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"
+        "FxYCFOgf/Pqy7wPgBiMT+xv3+x3V0DnU"
+    ), 0.0128079, 0.0425309),
+    "canine": ((
+        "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"
+        "9QXhAvfZBwz38wn6HBoL6kT2F9MN1UfK"
+    ), 0.019236, -0.650182),
+}
+
 _net = None
 _timer = None
 
@@ -246,13 +315,16 @@ def _heads():
 def _looks(grids, images):
     """Por imagem, quanto a figura parece cada coisa (`bird` e as de `TRAITS`): perto de 1 é, perto de 0 não é."""
     import numpy as np
-    known = {"bird": (BIRD, BIRD_BY, BIRD_AT), **TRAITS}
-    ways = np.stack([np.frombuffer(base64.b64decode("".join(w)), "int8").astype("float32") * by for w, by, _ in known.values()], 1)
+    known = [("bird", (BIRD, BIRD_BY, BIRD_AT)), *TRAITS.items(), *TOON.items()]
+    ways = np.stack([np.frombuffer(base64.b64decode("".join(w)), "int8").astype("float32") * by for _, (w, by, _) in known], 1)
     each = grids.reshape(len(images), GRID * GRID, -1) @ ways
     out = []
     for s, f in zip(each, map(_figure, images)):
         mean = s[f].mean(0) if f.any() else None
-        out.append({n: 0.0 if mean is None else round(float(mean[k]) + known[n][2], 4) for k, n in enumerate(known)})
+        look = {}
+        for k, (n, (_, _, at)) in enumerate(known):
+            look[n] = 0.0 if mean is None else max(look.get(n, -9.0), round(float(mean[k]) + at, 4))
+        out.append(look)
     return out
 
 
