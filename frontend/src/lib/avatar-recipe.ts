@@ -33,6 +33,8 @@ export interface AvatarRecipe {
   eyes: boolean
   hair: boolean
   presetId: string
+  /** Tipo que o app reconheceu sozinho ao montar; só para a frase "Reconhecido como". */
+  seenAs?: string
   /** Qual malha do modelo é o rosto (ordem de {@link modelMeshes}). */
   meshIndex?: number
   material?: MaterialPatch
@@ -247,6 +249,7 @@ export function parseRecipe(raw: unknown): AvatarRecipe | null {
     eyes: o.eyes !== false,
     hair: o.hair === true,
     presetId: typeof o.presetId === 'string' ? o.presetId : DEFAULT_RECIPE.presetId,
+    seenAs: typeof o.seenAs === 'string' ? o.seenAs : undefined,
     meshIndex: num(o.meshIndex, 0, 1e6),
     material: { color: hex(mat.color), metalness: num(mat.metalness, 0, 1), roughness: num(mat.roughness, 0, 1) },
     hairColor: hex(o.hairColor),

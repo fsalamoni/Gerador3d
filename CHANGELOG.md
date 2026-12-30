@@ -2,6 +2,15 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.105 — 2026-12-30 (data e hora nos personagens da Biblioteca)
+
+- Biblioteca: cada personagem mostra "Criado em" com data e hora e, quando o rosto já foi salvo, "Última revisão em"
+  (o `savedAt` da receita). Pedido do dono.
+- "Reconhecido como: X" volta ao reabrir o personagem: o tipo reconhecido na montagem automática vai na receita
+  (`seenAs`, opcional).
+- Conferido: teste da tela da Biblioteca com a data de criação (largo e estreito) e teste da receita em
+  `tests/rosto.ts`. A linha "Última revisão" não tem teste automático.
+
 ## 0.7.104 — 2026-12-30 (bichos de desenho: olhos nas narinas, boca que rasgava, pálpebra da raposa)
 
 - `face-landmark-detect.ts`: quando os "olhos" achados pela rede são na verdade narinas (jacaré de desenho), procura os

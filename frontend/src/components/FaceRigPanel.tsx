@@ -174,6 +174,7 @@ export default function FaceRigPanel({
       setEyes(r.eyes)
       setHair(r.hair)
       setPresetId(r.presetId)
+      setSeenAs(r.seenAs)
       if (r.hairColor) setHairColor(r.hairColor)
       if (r.irisColor) setIrisColor(r.irisColor)
       if (r.look) setLook(r.look)
@@ -346,8 +347,9 @@ export default function FaceRigPanel({
       const pid = presetId === 'human' ? (g.beak ? 'bird' : g.presetId ?? presetId) : presetId
       const seenLook = { ...g.look, ...look }
       if (pid !== presetId) setPresetId(pid)
-      setSeenAs(g.beak ? 'bird' : g.presetId ?? 'human')
-      await applyAndSave({ landmarks: g.landmarks, gain, mouth: true, eyes: true, hair, presetId: pid, ...iris, scleraColor: g.sclera, look: seenLook })
+      const seen = g.beak ? 'bird' : g.presetId ?? 'human'
+      setSeenAs(seen)
+      await applyAndSave({ seenAs: seen, landmarks: g.landmarks, gain, mouth: true, eyes: true, hair, presetId: pid, ...iris, scleraColor: g.sclera, look: seenLook })
       setLook(seenLook)
       setInterior(true)
       setEyes(true)
