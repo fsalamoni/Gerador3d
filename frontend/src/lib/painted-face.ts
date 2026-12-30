@@ -54,7 +54,7 @@ function darkDiscs(light: Float32Array, S: number, R: number, edge: number, q: n
 }
 
 /** `depth` (opcional): relevo na mesma vista, em pixels, maior = mais perto. */
-export function paintedFace(view: View, S: number, depth?: (x: number, y: number) => number): PaintedFace | null {
+export function paintedFace(view: View, S: number, depth?: (x: number, y: number) => number, near?: [P2, P2]): PaintedFace | null {
   const light = new Float32Array(S * S)
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const c = view(x, y)
@@ -78,6 +78,7 @@ export function paintedFace(view: View, S: number, depth?: (x: number, y: number
     const [w, r] = [uneven(a.eye.width, b.eye.width), uneven(a.eye.iris!.radius, b.eye.iris!.radius)]
     const spread = (2 * apart) / (a.eye.width + b.eye.width)
     if (dx < 0.95 * apart || w > 1.8 || r > 1.7 || spread < 1 || spread > 7 || gapOf(lab(a.eye.skin), lab(b.eye.skin)) > 9) continue
+    if (near && [a, b].some((q, k) => Math.hypot(q.eye.look[0] - near[k][0], -q.eye.look[1] - near[k][1]) > 0.35 * Math.hypot(near[1][0] - near[0][0], near[1][1] - near[0][1]))) continue
     // Olhos afastados demais para gente (ave) só valem se não houver outro par.
     const score = (a.votes + b.votes) / (w * r) / (spread > 4 ? 1e3 : 1)
     const wide = spread > 4

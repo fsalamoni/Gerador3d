@@ -18,7 +18,7 @@ import { EditMesh } from './face-mesh-cut'
 import type { FaceLandmarks, V3 } from './face-frame'
 import type { EyeOptions, FaceLook, MouthOptions } from './face-rig'
 import { findMouthGap, shutMouth, throatDark, throatFilm } from './mouth-gap'
-import { globesMissed, lab, mirrored, ringTones, roundEyes, type Spot } from './painted-eye'
+import { blackEyes, globesMissed, lab, mirrored, ringTones, roundEyes, type Spot } from './painted-eye'
 import { JAW_MAX } from './avatar-mapping'
 
 export interface Muzzle {
@@ -1103,7 +1103,8 @@ export function buildMuzzleRig(
       const from: Eye = { ...eye, R: wide, c: at.map((q, k) => q - wide * eye.n[k]) as V3 }
       return { from, view: spotsOf(from) }
     })
-    const rim = roundEyes(seen.map((q) => q.view), eyeSpan, huge)
+    const cartoon = roundEyes(seen.map((q) => q.view), eyeSpan, huge)
+    const rim = cartoon ?? (huge ? blackEyes(seen.map((q) => q.view), eyeSpan) : null)
     if (rim) {
       const r = 1.15 * rim.r // folga: o aro claro da íris e o contorno escuro passam um pouco do círculo
       const discs = seen.map(({ from, view }, i) => {
@@ -1119,7 +1120,12 @@ export function buildMuzzleRig(
         const half = Math.atan(r / R)
         const ball: Eye = { ...from, c, R, n: n.toArray(), a: a.toArray(), b: new THREE.Vector3().crossVectors(n, a).toArray(), az: [-half, half], top: half, bottom: -half, disc: r, oval: false }
         const paint = paintOf(ball, true, true)
-        if (!paint || huge) return paint && { ...ball, paint: { ...paint, fold: () => paint.color.clone().multiplyScalar(1.4) } }
+        if (!paint || (huge && cartoon)) return paint && { ...ball, paint: { ...paint, fold: () => paint.color.clone().multiplyScalar(1.4) } }
+        if (huge) {
+          // Olho todo preto: a cor do meio da pele logo abaixo dele, sem o contorno. Acima é sobrancelha, de outra cor.
+          const under = view.filter((q) => { const far = Math.hypot(q.x - x, q.y - y) / r; return far > 1 && far < 1.6 && q.y < y - 0.5 * r && q.tone[0] > 30 }).sort((p, q) => p.tone[0] - q.tone[0])
+          return { ...ball, paint: under.length ? { ...paint, fold: () => under[under.length >> 1].hue.clone() } : paint }
+        }
         // Ave: a pálpebra é lisa, da cor da pele que ela encosta. A pena copiada de outro lugar saía manchada (coruja) ou com o contorno
         // do olho repetido em riscos (águia de desenho).
         const ring = ringTones(view.map((q) => ({ x: q.x - x, y: q.y - y, tone: q.tone, hue: q.hue })), r)

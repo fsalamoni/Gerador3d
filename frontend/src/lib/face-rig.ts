@@ -869,6 +869,13 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   const fitted = new Map<number, V3>()
   /** Lado da boca de cada vértice da referência: +1 de cima, −1 de baixo. */
   const side = new Map([...tpl.upperLip.map((i): [number, number] => [i, 1]), ...tpl.lowerLip.map((i): [number, number] => [i, -1])])
+  // Até onde a pele acompanha cada olho, em raios. Num sapo o olho fica logo acima do canto da boca: sem parar antes da
+  // linha dos lábios, o canto descia junto e a boca aberta rasgava num degrau.
+  const eyeReach = eyes.map((eye) => {
+    const e = eye.drawn?.human ?? eye
+    const lips = Math.min(...seam.map((q) => Math.hypot(q[0] - e.center[0], q[1] - e.center[1])))
+    return Math.max(0.9, Math.min(2, lips / e.radius))
+  })
   for (const i of skinVerts) {
     const p = place(tp(i))
     if (gap && p[0] > gap.x0 && p[0] < gap.x1) {
@@ -885,9 +892,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     }
     // A pele em volta acompanha o olho que foi aberto ou aumentado.
     // (Olho grande pintado: vale o humano; esticar até lá dobraria a pele por cima da boca.)
-    for (const eye of eyes) {
+    for (const [n, eye] of eyes.entries()) {
       const e = eye.drawn?.human ?? eye
-      const k = 1 - smooth((Math.hypot(p[0] - e.center[0], p[1] - e.center[1]) / e.radius - 0.8) / 1.2)
+      const k = 1 - smooth((Math.hypot(p[0] - e.center[0], p[1] - e.center[1]) / e.radius - 0.8) / (eyeReach[n] - 0.8))
       p[0] += (p[0] - e.center[0]) * (e.stretch[0] - 1) * k
       p[1] += (p[1] - e.center[1]) * (e.stretch[1] - 1) * k
     }
@@ -1592,7 +1599,9 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     if (!seen[0] && !seen[1]) {
       // Olhão em que a janela da medida cabe inteira no branco. Vem em par de tamanho parecido; um só é engano.
       const wide = marks.map(([mx, my]) => paintOn(new DepthMap(P, edit.tri, mx - 3.2 * human, my - 3.2 * human, 257, 257, human / 40)))
-      const [one, two] = marks.map(([mx, my], k) => goggleEye(wide[k], [mx, my], human))
+      const goggles = (size: number, pupil?: number) => marks.map(([mx, my], k) => goggleEye(wide[k], [mx, my], size, pupil))
+      let [one, two] = goggles(human)
+      if (!one && !two && !lm.points) [one, two] = goggles(0.5 * human, 0.65)
       if (one && two && Math.max(one.width, two.width) <= 1.6 * Math.min(one.width, two.width)) {
         // Franja por cima de um deles: a pálpebra dos dois fica com a cor mais clara, a da pele.
         one.skin = two.skin = lab(one.skin)[0] > lab(two.skin)[0] ? one.skin : two.skin
@@ -2811,7 +2820,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     for (const name of ['mouthUpperUpLeft', 'mouthUpperUpRight', 'noseSneerLeft', 'noseSneerRight']) moves.get(name)?.forEach((x, i) => { raisedP[i] += x })
     const raised = new DepthMap(raisedP, skinTri, -5, -5, 101, 101, 0.1)
     // Aberta, o queixo desce e recua: o forro da boca atravessava a pele dele.
-    const dropped = new DepthMap(P.slice(0, n0 * 3).map((x, i) => x + moves.get('jawOpen')![i]), skinTri, -5, -9, 101, 141, 0.1)
+    const reach = Math.max(5, Math.ceil(Math.max(-xL, xR) + 2))
+    const dropped = new DepthMap(P.slice(0, n0 * 3).map((x, i) => x + moves.get('jawOpen')![i]), skinTri, -reach, -9, 20 * reach + 1, 141, 0.1)
     const jawAt = new Map([...jaw.idx].map((i, k) => [i, [0, 1, 2].map((c) => jaw.d[k * 3 + c] * M[c] * opts.gain)]))
     const front = along(seam, (xL + xR) / 2)[2]
     // Cabeça fina ou focinho curto: o interior encolhe em profundidade até caber dentro dela.
@@ -2955,6 +2965,13 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       let pos: number[] = []
       for (const i of ids) {
         const p = spots.get(i)!
+        // Boca que vai de lado a lado do rosto: o forro passava do canto e saía pela bochecha. Volta até ter pele na frente.
+        if (part === 'inner' && broad) {
+          const [mx, z, fall] = [(xL + xR) / 2, squeeze(p[2]) + 0.2, jawAt.get(i) ?? [0, 0, 0]]
+          const side = 0.3 * Math.sign(p[0] - mx)
+          const hidden = () => depth.at(p[0] + side, p[1]) > z && dropped.at(p[0] + side + fall[0], p[1] + fall[1]) > z + fall[2]
+          for (let n = 0; n < 40 && Math.abs(p[0] - mx) > 0.45 * (xR - xL) && !hidden(); n++) p[0] += 0.05 * (mx - p[0])
+        }
         // O que aparecia embaixo do queixo sobe até ter pele na frente.
         const lip = along(seam, p[0])[1] - 0.4
         const deep = Math.max(squeeze(part === 'inner' ? p[2] : p[2] - back) - 0.5, front - 2.5)
