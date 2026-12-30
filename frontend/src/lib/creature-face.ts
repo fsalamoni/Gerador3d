@@ -305,6 +305,13 @@ export function startsOf(all: Start[]): Start[] {
   return kept
 }
 
+/** Sem a dobra do papo, embaixo do queixo, que ganhava dos cantos da boca no voto (crocodilo, dragão-barbudo). Medido em 43 criaturas: o canto
+ *  certo fica até 0,11 abaixo da ponta, em distâncias entre os olhos; a dobra, a 0,30 e 0,46. Se só há palpites baixos, ficam eles. */
+export function aboveFold<T extends { p: { y: number } }>(all: T[], tipY: number, eye: number): T[] {
+  const high = all.filter((h) => tipY - h.p.y < 0.2 * eye)
+  return high.length ? high : all
+}
+
 /** Outro começo só vale se convence mais: cada tentativa é mais uma chance de acaso. Em todas elas, seis objetos (barco,
  *  caminhão, baú) deram até 0,38; os bichos, de 0,41 para cima. */
 export const better = (likeness = 0, before = 0) => likeness >= Math.max(0.4, before + 0.02)
@@ -414,8 +421,9 @@ async function search(source: THREE.BufferGeometry, material: THREE.Material | T
       const deep = tip.distanceTo(eyes)
       const turned = THREE.MathUtils.radToDeg(Math.atan2(across.z, across.x))
       const corners = (far: number) => {
-        const corner = vote([...heard.get('mouthLeft')!, ...heard.get('mouthRight')!.map((h) => ({ p: mirror(h.p), s: h.s }))]
-          .filter((h) => tip.y - h.p.y < deep && h.p.clone().sub(eyes).dot(across) < 0 && h.p.distanceTo(tip) >= far * eye))
+        const all = [...heard.get('mouthLeft')!, ...heard.get('mouthRight')!.map((h) => ({ p: mirror(h.p), s: h.s }))]
+          .filter((h) => tip.y - h.p.y < deep && h.p.clone().sub(eyes).dot(across) < 0 && h.p.distanceTo(tip) >= far * eye)
+        const corner = vote(aboveFold(all, tip.y, eye))
         const [left, right] = corner ? [stage.onto(turned + 60, corner.p), stage.onto(turned - 60, mirror(corner.p))] : []
         return corner && left && right ? { corner, left, right } : null
       }

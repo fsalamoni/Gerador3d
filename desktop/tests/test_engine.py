@@ -93,6 +93,21 @@ with mock.patch.object(ls.genbackends, "generate", side_effect=lambda **k: (gen_
     j = ls.new_job("text_to_3d", prompt="a red car"); store.put(j); ls.run_generate(store, j)
 check("cor que falha vira aviso na tela", store.get(j["id"])["status"] == "succeeded" and store.get(j["id"])["warning"] == "saiu sem cor")
 
+# Alta qualidade que não roda: sai o modelo simples, e a tela sabe por quê (para oferecer "Tentar de novo" ou a Configuração).
+class OutOfMemoryError(RuntimeError): pass
+def falls_back(error):
+    def gen(backend_name, **k):
+        if backend_name != "triposr": raise error
+        gen_ok(backend_name, **k)
+    with mock.patch.object(ls.genbackends, "generate", side_effect=gen), mock.patch.object(ls, "set_backend") as chosen:
+        j = ls.new_job("text_to_3d", prompt="a red car"); j["params"]["_backend"] = "hunyuan-mini"; store.put(j); ls.run_generate(store, j)
+    j = store.get(j["id"])
+    return j["status"], j.get("fallback"), chosen.called, j["warning"]
+status, why, switched, text = falls_back(OutOfMemoryError("CUDA out of memory. Tried to allocate 2 GiB"))
+check("sem memória: sai o modelo simples, diz por quê e guarda a escolha", (status, why, switched) == ("succeeded", "memory", False) and "Feche jogos" in text and "CUDA" not in text)
+check("não instalado: diz para instalar e troca a escolha", falls_back(ModuleNotFoundError("hy3dgen"))[:3] == ("succeeded", "missing", True))
+check("outra falha: mostra o detalhe", falls_back(ValueError("malha vazia"))[1] == "error" and "malha vazia" in falls_back(ValueError("malha vazia"))[3])
+
 j = ls.new_job("image_to_3d"); j["params"]["_imageDataUrl"] = ""; store.put(j); ls.run_generate(store, j)
 check("image sem imagem -> failed", store.get(j["id"])["status"] == "failed")
 

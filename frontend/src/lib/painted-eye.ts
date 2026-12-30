@@ -241,6 +241,50 @@ export function amberEdge(yellow: (d: number) => number): number | null {
   return d
 }
 
+/** Um ponto da pele em volta do olho, no plano dele e a partir do ponto do olho, com a cor em Lab. */
+export type Spot = { x: number; y: number; tone: [number, number, number] }
+
+/**
+ * Olho redondo de ave: o círculo em que a cor muda de uma vez, com o mesmo raio nos dois olhos (como nos leitores de íris).
+ * Cada um dos 12 setores tem de ver a mudança (vale o quarto mais fraco): na média, mancha de pena num lado só passava por olho.
+ * `span` = distância entre os olhos. Sem círculo claro (corvo preto, olho miúdo do papagaio): `null`.
+ * `huge`: só o olhão de desenho, maior que o de qualquer ave. Medido: dragão de desenho 30,7; leão, siamês e leopardo, até 19.
+ */
+export function roundEyes(eyes: Spot[][], span: number, huge = false): { r: number; at: [number, number][] } | null {
+  const shifts = Array.from({ length: 11 }, (_, i) => (0.02 * i - 0.1) * span)
+  const jumpAt = (spots: Spot[], cx: number, cy: number, r: number) => {
+    const sums = new Float64Array(24 * 4)
+    for (const { x, y, tone } of spots) {
+      const d = Math.hypot(x - cx, y - cy) / r
+      if (d < 0.75 || d >= 1.3) continue
+      const at = 4 * (2 * (Math.floor((Math.atan2(y - cy, x - cx) / (2 * Math.PI) + 0.5) * 12) % 12) + +(d >= 1))
+      for (let k = 0; k < 3; k++) sums[at + k] += tone[k]
+      sums[at + 3]++
+    }
+    return Array.from({ length: 12 }, (_, i) => {
+      const [a, b] = [8 * i, 8 * i + 4]
+      return sums[a + 3] && sums[b + 3] ? Math.hypot(...[0, 1, 2].map((k) => sums[a + k] / sums[a + 3] - sums[b + k] / sums[b + 3])) : 0
+    }).sort((p, q) => p - q)[3]
+  }
+  const rings = Array.from({ length: huge ? 24 : 20 }, (_, i) => {
+    const r = 0.01 * (i + 4) * span
+    const tops = eyes.map((spots) => {
+      let top = [0, 0, 0]
+      for (const x of shifts) for (const y of shifts) { const q = jumpAt(spots, x, y, r); if (q > top[0]) top = [q, x, y] }
+      return top
+    })
+    return { r, at: tops.map(([, x, y]) => [x, y] as [number, number]), jump: Math.min(...tops.map((q) => q[0])) }
+  })
+  const top = rings.reduce((p, q) => (q.jump > p.jump ? q : p))
+  if (huge) return top.jump > 25 && top.r > 0.195 * span ? { r: top.r, at: top.at } : null
+  if (top.jump < 16 || top.r > 0.195 * span) return null // maior que isso já é o desenho da cara
+  // Quase empate (íris com contorno escuro): o de fora, que cobre os dois. Círculo miúdo é a pupila: vale o pico de mais fora com metade da
+  // força dela. Num olho já do tamanho certo, não: o de fora é o risco preto em volta (águia de desenho).
+  const peak = (q: number, i: number) => top.r < 0.105 * span && q >= Math.max(16, 0.5 * top.jump) && q >= (rings[i - 1]?.jump ?? 0) && q >= (rings[i + 1]?.jump ?? 0)
+  const rim = rings.filter((q, i) => q.r < 0.195 * span && (q.jump > 0.9 * top.jump || peak(q.jump, i))).pop()!
+  return { r: rim.r, at: rim.at }
+}
+
 /**
  * Olhão de desenho: globo branco e redondo com uma pupila escura miúda (vaca, burro), que `paintedEye`
  * não mede porque a janela dele cabe inteira no branco. Raios a partir da pupila acham a beira dela e a do branco.

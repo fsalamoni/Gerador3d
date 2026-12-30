@@ -17,7 +17,7 @@ import { exportObj } from '../src/lib/avatar-export'
 import { DepthMap } from '../src/lib/face-rig'
 import { EditMesh } from '../src/lib/face-mesh-cut'
 import { findMouthGap, shutMouth, throatDark } from '../src/lib/mouth-gap'
-import { amberEdge, buttonEye, goggleEye, ownIrises, paintedEye, paleSkin } from '../src/lib/painted-eye'
+import { amberEdge, buttonEye, goggleEye, ownIrises, paintedEye, paleSkin, roundEyes, type Spot } from '../src/lib/painted-eye'
 import { DEFAULT_RECIPE, modelMeshes, parseRecipe, tintRecipe } from '../src/lib/avatar-recipe'
 import { computeFaceFrame, movePoints, restBoxes } from '../src/lib/face-frame'
 import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
@@ -27,7 +27,7 @@ import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, 
 import { buildMuzzleRig, muzzleFrame, sideTusks } from '../src/lib/muzzle-rig'
 import { CREATURE_PRESETS } from '../src/lib/creature-presets'
 import { presetById } from '../src/lib/creature-presets'
-import { beakTip, better, hookBeak, lipLine, longBeak, startsOf, traitsOf, type Start } from '../src/lib/creature-face'
+import { aboveFold, beakTip, better, hookBeak, lipLine, longBeak, startsOf, traitsOf, type Start } from '../src/lib/creature-face'
 
 let failed = 0
 const ok = (name: string, good: boolean, seen?: unknown) => { console.log(good ? 'PASS' : 'FAIL', name, good ? '' : seen); if (!good) failed++ }
@@ -1457,6 +1457,12 @@ for (const yaw of [-0.9, -0.5, 0.5, 0.9]) {
   ok('focinho curto (lagarto) usa a boca de bicho; gente e gato, não', !!at(0.52) && !at(0.39))
   ok('lábios fundos atrás do bigode não viram focinho', !at(-0.6))
   ok('modelo com os lados trocados ainda tem focinho', !!at(-1))
+  // Dragão-barbudo com os cantos marcados à mão: a boca é mais larga que a distância entre os olhos.
+  const wide = { eyeLeft: [-0.31, 0.47, 0.56], eyeRight: [0.29, 0.47, 0.56], mouthLeft: [-0.45, 0.225, 0.54], mouthRight: [0.45, 0.225, 0.52], upperLip: [0, 0.34, 0.9], lowerLip: [0.01, 0.31, 0.9] } as unknown as FaceLandmarks
+  ok('lagarto de boca larga marcado à mão usa a boca de bicho; gente de boca larga, não', !!muzzleFrame(wide, true) && !muzzleFrame(wide))
+  const guess = (y: number) => ({ p: { y } })
+  const votes = [guess(-0.53), guess(-0.54), guess(-0.39), guess(-0.41)]
+  ok('canto da boca: a dobra do papo não vota, e só fica se não há outro', aboveFold(votes, -0.23, 1).length === 2 && aboveFold(votes.slice(0, 2), -0.23, 1).length === 2)
 }
 
 // ── Pálpebra de bicho: a pele em volta do olho continua nela, sem trazer a cor do vizinho ──
@@ -1597,6 +1603,76 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
   const [px, at] = [(cover.material as THREE.MeshStandardMaterial).map!.image as { data: Uint8Array; width: number; height: number }, cover.geometry.getAttribute('uv')]
   const gold = Math.max(...Array.from({ length: at.count }, (_, v) => { const k = (Math.min(px.height - 1, Math.floor(at.getY(v) * px.height)) * px.width + Math.min(px.width - 1, Math.floor(at.getX(v) * px.width))) * 4; return px.data[k] }))
   ok('draconato: a pálpebra não leva o amarelo da íris', gold < 130, gold)
+}
+
+// ── Ave: o olho é um círculo, e a íris pintada passa do globo esculpido; o aro dela ficava de fora com o olho fechado (coruja) ──
+{
+  const disc = (x0: number, y0: number, r: number, inner: V3, outer: (x: number, y: number) => V3): Spot[] => Array.from({ length: 61 * 61 }, (_, k) => {
+    const [x, y] = [(k % 61 - 30) / 100, (Math.floor(k / 61) - 30) / 100]
+    const d = Math.hypot(x - x0, y - y0)
+    return { x, y, tone: r && d < 0.07 ? [5, 0, 0] : d < r ? inner : outer(x, y) }
+  })
+  const [amber, down]: V3[] = [[60, 10, 45], [70, 2, 8]]
+  const both = [disc(-0.04, -0.06, 0.17, amber, () => down), disc(0.06, 0, 0.17, amber, () => down)]
+  const rim = roundEyes(both, 1)
+  ok('olho de ave: acha o círculo da íris, no mesmo tamanho nos dois', !!rim && near(rim.r, 0.17, 0.015) && near(rim.at[0][0], -0.04, 0.021) && near(rim.at[0][1], -0.06, 0.021) && near(rim.at[1][0], 0.06, 0.021), rim)
+  ok('olho de ave: sem mudança de cor em volta (corvo) não há círculo', !roundEyes([0, 1].map(() => disc(0, 0, 0.17, [8, 0, 0], () => [12, 0, 0])), 1))
+  // Mancha de um lado só (pena escura ao lado do olho) não é um olho maior.
+  const big = (tone: V3) => [0, 1].map(() => Array.from({ length: 91 * 91 }, (_, k): Spot => { const [x, y] = [(k % 91 - 45) / 100, (Math.floor(k / 91) - 45) / 100]; return { x, y, tone: Math.hypot(x, y - 0.06) < 0.24 ? tone : [92, 0, 5] } }))
+  const cartoon = roundEyes(big([45, 0, -20]), 1, true)
+  ok('olhão de desenho: acha o círculo grande; ave não aceita olho desse tamanho', !!cartoon && near(cartoon.r, 0.24, 0.021) && near(cartoon.at[0][1], 0.06, 0.03) && !roundEyes(big([45, 0, -20]), 1), cartoon)
+  ok('olhão de desenho: contorno fraco (leão, siamês) fica com o oval', !roundEyes(big([74, 0, 5]), 1, true))
+  ok('olho de ave: mancha de pena num lado só não é olho', !roundEyes([0, 1].map(() => disc(0, 0, 0, down, (x) => (x > 0.1 ? [20, 0, 0] : down))), 1))
+
+  const own = (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas
+  const inks: Rgb[] = [[190, 180, 165], [200, 140, 40], [8, 8, 10], [190, 180, 165]]
+  ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = class {
+    getContext() { return { drawImage() {}, getImageData: (_x: number, _y: number, S: number) => ({ data: Uint8ClampedArray.from({ length: S * S * 4 }, (_, i) => [...inks[Math.floor(((i >> 2) % S) / S * inks.length)], 255][i % 4]) }) } }
+  }
+  const [c, r, iris] = [[0.42, 0.34, 0.2], 0.13, 0.15]
+  const look = (s: number) => new THREE.Vector3(0.5 * s, 0.5, 0.7).normalize()
+  const eyeOf = (s: number) => new THREE.Vector3(c[0] * s, c[1], c[2]).addScaledVector(look(s), r)
+  const aside = (p: THREE.Vector3, s: number) => p.clone().sub(eyeOf(s)).projectOnPlane(look(s)).length()
+  const ink = (g: THREE.BufferGeometry) => {
+    const q = g.getAttribute('position')
+    return g.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => {
+      const p = new THREE.Vector3().fromBufferAttribute(q, i)
+      const d = p.distanceTo(eyeOf(Math.sign(p.x) || 1)) < 0.3 ? aside(p, Math.sign(p.x) || 1) : 9
+      return [((d < 0.05 ? 2 : d < iris ? 1 : 0) + 0.5) / inks.length, 0.5]
+    }).flat(), 2))
+  }
+  const ball = (s: number) => ink(new THREE.SphereGeometry(r, 160, 120).translate(c[0] * s, c[1], c[2]))
+  const geo = mergeGeometries([ink(new THREE.SphereGeometry(1, 240, 180).scale(0.6, 0.5, 1.5)), ball(-1), ball(1)])!
+  const m = { eyeLeft: eyeOf(-1).toArray(), eyeRight: eyeOf(1).toArray(), mouthLeft: [-0.6, 0, 0], mouthRight: [0.6, 0, 0], upperLip: [0, 0.03, 1.5], lowerLip: [0, -0.03, 1.5] } as unknown as FaceLandmarks
+  const map = new THREE.Texture({ width: 4, height: 1 } as unknown as HTMLImageElement)
+  const { lids, geometry } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true, mouthOptions: { beak: true } }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ map }), 'm', 'l')
+  ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = own
+  const [cover, flesh] = [lids!, new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }))]
+  ;(cover.material as THREE.Material).side = THREE.DoubleSide
+  for (const name of ['eyeBlinkLeft', 'eyeBlinkRight']) cover.morphTargetInfluences![cover.morphTargetDictionary![name]] = 1
+  let [bare, tried] = [0, 0]
+  for (const s of [-1, 1]) for (let turn = 0; turn < 24; turn++) for (const away of [0, 0.4, 0.7, 0.9]) {
+    const side = new THREE.Vector3(0, 1, 0).cross(look(s)).normalize().applyAxisAngle(look(s), (turn * Math.PI) / 12)
+    const ray = new THREE.Raycaster(eyeOf(s).addScaledVector(look(s), 1).addScaledVector(side, away * iris), look(s).negate())
+    const [a, b] = [ray.intersectObject(cover)[0], ray.intersectObject(flesh)[0]]
+    tried++
+    if (b && !(a && a.distance < b.distance)) bare++
+  }
+  ok('coruja: a pálpebra fechada cobre a íris inteira, também o aro pintado fora do globo', bare === 0, `${bare}/${tried}`)
+}
+
+// ── Bochecha redonda, mais larga que a boca (dragão de desenho): metade dela caía com a mandíbula, como uma prateleira ──
+{
+  const m = { eyeLeft: [-0.5, 0.6, 0.4], eyeRight: [0.5, 0.6, 0.4], mouthLeft: [-0.5, 0, 0], mouthRight: [0.5, 0, 0], upperLip: [0, 0.03, 0.62], lowerLip: [0, -0.03, 0.62] } as unknown as FaceLandmarks
+  const drop = (wide: number) => {
+    const geo = new THREE.SphereGeometry(1, 120, 90).scale(wide, 1, 0.95).translate(0, 0, -0.32).toNonIndexed()
+    const { geometry } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: true, eyes: false }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
+    const [p, open] = [geometry.getAttribute('position'), geometry.morphAttributes.position.find((q) => q.name === 'jawOpen')!]
+    const most = (from: number, to: number, low = 9) => Math.max(0, ...Array.from({ length: p.count }, (_, i) => (Math.abs(p.getX(i)) >= from && Math.abs(p.getX(i)) < to && Math.abs(p.getY(i)) < low ? Math.hypot(open.getX(i), open.getY(i), open.getZ(i)) : 0)))
+    return { side: most(0.62, 9, 0.04), chin: most(0, 0.2) }
+  }
+  const round = drop(1.2)
+  ok('bochecha redonda não solta na altura da boca, e o queixo desce', round.side < 0.08 && round.chin > 0.15, round)
 }
 
 // ── Cara chata de bicho (leão, siamês, tigre): olho só pintado, da cor do pelo, e o sulco raso entre o focinho e o queixo ──

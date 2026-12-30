@@ -391,7 +391,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   // Focinho comprido com olho esculpido: outra boca (mandíbula de dobradiça), outro rig. Sem olho
   // esculpido ele não fabrica o globo: focinho curto segue o caminho da cabeça de referência; o
   // comprido fica com os olhos parados, porque a cabeça de gente rasgava o rosto (visto num dragão e num dino).
-  const muzzle = muzzleFrame(lm)
+  const muzzle = muzzleFrame(lm, opts.eyeOptions?.lowerLid !== undefined)
   const muzzleSkin = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
   const beast = muzzle && buildMuzzleRig(source, muzzle, opts, [lm.eyeLeft, lm.eyeRight], muzzleSkin, MOUTH_INTERIOR_NAME, `${EYE_ANATOMY_NAME}_lids`)
   const blind = !!beast && !beast.eyes && muzzle!.length > BLIND_LENGTH

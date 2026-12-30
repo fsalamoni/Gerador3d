@@ -463,6 +463,20 @@ export default function GeneratePage() {
               {String(activeJob.warning)}
             </p>
           ) : null}
+          {activeJob?.status === 'succeeded' && activeJob.fallback && (activeJob.fallback === 'missing' ? (
+            <Link to="/app/setup" className="mt-2 inline-flex items-center justify-center rounded-lg border border-amber-400/40 px-4 py-2 text-sm font-medium text-amber-200 transition hover:bg-amber-500/10">
+              Abrir a Configuração
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={handleGenerate}
+              disabled={!canGenerate || busy}
+              className="mt-2 inline-flex items-center justify-center rounded-lg border border-amber-400/40 px-4 py-2 text-sm font-medium text-amber-200 transition hover:bg-amber-500/10 disabled:opacity-50"
+            >
+              Tentar de novo em alta qualidade
+            </button>
+          ))}
 
           {activeJob?.status === 'succeeded' && activeJob.outputs?.glbUrl && (
             <Link

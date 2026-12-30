@@ -128,6 +128,8 @@ export interface GenerationJob {
   error?: string
   /** Aviso de um trabalho que terminou, mas não como pedido (ex.: caiu para outro modelo). */
   warning?: string
+  /** A alta qualidade não rodou e saiu o modelo simples: por quê. */
+  fallback?: 'missing' | 'memory' | 'error'
   created_at: string
   updated_at: string
 }
