@@ -2,6 +2,27 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.101 — 2026-12-30 (olho redondo de ave, raposa, boca de crocodilo e lagarto)
+
+- `painted-eye.ts` (`roundEyes`) + `muzzle-rig.ts`: ave fecha o olho pelo círculo da íris pintada, que passa do globo
+  esculpido (na coruja, 41 de 192 pontos do olho ficavam descobertos); sem círculo claro (corvo) fica como antes.
+- `muzzle-rig.ts`: pintura que serve num olho só não basta, os dois fecham com a pele em volta (raposa); réptil de boca
+  mais larga que a distância entre os olhos, com cantos marcados à mão, usa a boca de bicho (`muzzleFrame(lm, scaly)`).
+- `creature-face.ts` (`aboveFold`): a dobra do papo não vota como canto da boca (crocodilo parado de boca aberta,
+  lagarto abrindo no lugar errado).
+- `muzzle-rig.ts`: em bochecha redonda, bem mais larga que a boca (dragão de desenho, tigre, rato), o corte para no
+  canto da boca em vez de derrubar meia bochecha com a mandíbula; olhão de desenho fecha inteiro, com pálpebra lisa
+  (`roundEyes(..., huge)`).
+- `FaceRigPanel.tsx`: depois da montagem automática o painel diz "Reconhecido como: X. Não é? Clique no tipo certo."
+- `local_server.py` + `GeneratePage.tsx`: quando a alta qualidade cai para o TripoSR, o trabalho grava `fallback`
+  (missing, memory, error) com a frase do motivo, e a tela oferece "Tentar de novo em alta qualidade" ou "Abrir a
+  Configuração". Falta de memória de verdade na placa não foi testada, só simulada.
+- Conferido: `tests/rosto.ts` 382, `test_engine.py` 64 de 64, demais baterias, `tsc` e builds. No PC do dono, os 58 personagens já montados têm
+  geometria idêntica à da 0.7.100; 66 de 67 modelos de estudo remontam do zero (o outro não tem rosto e o app avisa).
+- Limites: dragão de desenho ainda tem abas escuras nos cantos da boca aberta e entra como Humano; pálpebra manchada na coruja,
+  com riscos na águia de desenho e clara no crocodilo; cunha preta no canto da boca do lagarto; pontinhos pretos na
+  barba do Anão careca a 70 graus. O app não avisa de versão nova: quem recebe o instalador atualiza à mão.
+
 ## 0.7.100 — 2026-12-30 (aves, orc, troll e download que continua)
 
 - **Regressão da 0.7.99 corrigida:** com as cabeças de referência novas, um papagaio montado do zero ficava com a

@@ -18,7 +18,7 @@ import type { FaceLandmarks, LandmarkKey } from '../lib/face-frame'
 import { movePoints } from '../lib/face-landmark-detect'
 import LookFields from './LookFields'
 import { DEFAULT_RECIPE, loadRecipe, saveRecipe, undoGroup, type AvatarLook, type AvatarRecipe } from '../lib/avatar-recipe'
-import { CREATURE_PRESETS } from '../lib/creature-presets'
+import { CREATURE_PRESETS, presetById } from '../lib/creature-presets'
 import { upload3DModel } from '../lib/upload-service'
 import CopilotPhotoButton from './CopilotPhotoButton'
 import VoiceLipSync from './VoiceLipSync'
@@ -139,7 +139,9 @@ export default function FaceRigPanel({
   // ponytail: limites de poucos casos (0,20 medido com folga; largura é palpite), e só vale enquanto o
   // painel lembra do que achou sozinho; guardar na receita se o aviso fizer falta ao reabrir.
   const [found, setFound] = useState<[number[], number[]]>()
-  useEffect(() => setFound(undefined), [modelUrl])
+  /** Tipo de rosto que a montagem automática reconheceu neste modelo. */
+  const [seenAs, setSeenAs] = useState<string>()
+  useEffect(() => { setFound(undefined); setSeenAs(undefined) }, [modelUrl])
   const strayMouth = (() => {
     const [l, r] = [marks.mouthLeft, marks.mouthRight]
     if (!found || !l || !r) return false
@@ -344,6 +346,7 @@ export default function FaceRigPanel({
       const pid = presetId === 'human' ? (g.beak ? 'bird' : g.presetId ?? presetId) : presetId
       const seenLook = { ...g.look, ...look }
       if (pid !== presetId) setPresetId(pid)
+      setSeenAs(g.beak ? 'bird' : g.presetId ?? 'human')
       await applyAndSave({ landmarks: g.landmarks, gain, mouth: true, eyes: true, hair, presetId: pid, ...iris, scleraColor: g.sclera, look: seenLook })
       setLook(seenLook)
       setInterior(true)
@@ -517,7 +520,9 @@ export default function FaceRigPanel({
 
       <div className="mt-3 rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-2">
         <p className="text-[11px] leading-snug text-slate-300">
-          Que tipo de rosto é? <span className="text-slate-500">(muda olhos, dentes e presas)</span>
+          {seenAs === presetId
+            ? <>Reconhecido como: <b className="text-brand-200">{presetById(seenAs)?.label}</b>. <span className="text-slate-500">Não é? Clique no tipo certo.</span></>
+            : <>Que tipo de rosto é? <span className="text-slate-500">(muda olhos, dentes e presas)</span></>}
         </p>
         <div className="mt-1 flex flex-wrap gap-1">
           {CREATURE_PRESETS.map((p) => (

@@ -299,17 +299,14 @@ def run_generate(store: Store, job):
             # mesmo quando o backend "premium" não roda na máquina dele.
             if backend == "triposr":
                 raise
-            not_installed = isinstance(e, (ImportError, ModuleNotFoundError))
-            motivo = "não instalado" if not_installed else f"falhou ({type(e).__name__})"
-            print(f"[engine] backend '{backend}' {motivo}: {e}; usando TripoSR.", flush=True)
-            store.update(jid, warning=(
-                f"O modelo escolhido ({backend}) {motivo} e este resultado saiu do TripoSR, "
-                f"que tem qualidade bem menor. Detalhe: {str(e)[:200]}"))
+            fallback, motivo = _why_fallback(e)
+            print(f"[engine] backend '{backend}' {fallback} ({type(e).__name__}): {e}; usando TripoSR.", flush=True)
+            store.update(jid, fallback=fallback, warning=f"Este resultado saiu com qualidade bem menor. {motivo}")
             # Só troca a seleção em definitivo quando o backend realmente não
             # está instalado. Falhas de runtime (ex.: falta de VRAM) podem ser
             # transitórias — outro app pode ter liberado a GPU depois —, então
             # preservamos a escolha do usuário e só usamos o TripoSR neste job.
-            if not_installed:
+            if fallback == "missing":
                 set_backend(store.dir, "triposr")
             store.update(jid, progress=10)
             genbackends.generate(backend_name="triposr", **gen_kwargs)
@@ -326,6 +323,16 @@ def run_generate(store: Store, job):
                     p.unlink()
         except Exception:
             pass
+
+
+def _why_fallback(e: Exception) -> tuple[str, str]:
+    """Por que a alta qualidade não rodou: (tipo para a tela, frase para o usuário)."""
+    if isinstance(e, ImportError):
+        return "missing", "O gerador de alta qualidade não está instalado. Instale em Configuração e gere de novo."
+    text = f"{type(e).__name__} {e}".lower()
+    if "outofmemory" in text or "out of memory" in text or "não coube" in text:
+        return "memory", "Faltou memória na placa de vídeo. Feche jogos e outros programas pesados e tente de novo."
+    return "error", f"O gerador de alta qualidade falhou. Detalhe: {str(e)[:200]}"
 
 
 def _resolve_source(store: Store, source_url: str, dest: Path) -> bool:
