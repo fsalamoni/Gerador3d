@@ -242,8 +242,28 @@ if (!app.requestSingleInstanceLock()) {
     enginePort = await getFreePort()
     startEngine(enginePort)
     await createWindow()
+    void offerUpdate()
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) void createWindow() })
   })
+}
+
+/** Avisa uma vez por versão nova; "Depois" fica lembrado até sair outra. */
+async function offerUpdate() {
+  const found = await require('./update').latest(app.getVersion())
+  if (!found || !win || win.isDestroyed()) return
+  const seen = path.join(app.getPath('userData'), 'versao-avisada.txt')
+  try { if (fs.readFileSync(seen, 'utf8').trim() === found.version) return } catch (_) { /* nunca avisou */ }
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'info',
+    title: 'Versão nova do Gerador3D',
+    message: `Saiu a versão ${found.version} (você está na ${app.getVersion()}).`,
+    detail: 'Baixe o instalador, feche o Gerador3D e instale por cima. Seus personagens continuam onde estão.',
+    buttons: ['Baixar agora', 'Depois'],
+    defaultId: 0,
+    cancelId: 1,
+  })
+  if (response === 0) shell.openExternal(found.url)
+  else try { fs.writeFileSync(seen, found.version) } catch (_) { /* avisa de novo na próxima */ }
 }
 
 function killEngine() {

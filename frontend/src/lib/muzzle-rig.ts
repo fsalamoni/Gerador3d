@@ -18,7 +18,7 @@ import { EditMesh } from './face-mesh-cut'
 import type { FaceLandmarks, V3 } from './face-frame'
 import type { EyeOptions, FaceLook, MouthOptions } from './face-rig'
 import { findMouthGap, shutMouth, throatDark, throatFilm } from './mouth-gap'
-import { lab, roundEyes, type Spot } from './painted-eye'
+import { globesMissed, lab, mirrored, ringTones, roundEyes, type Spot } from './painted-eye'
 import { JAW_MAX } from './avatar-mapping'
 
 export interface Muzzle {
@@ -50,6 +50,8 @@ const SUNK = 0.62
 export const TOOTH_SIZE = { short: 0.6, medium: 1, long: 1.5 }
 /** Abertura da mandíbula com jawOpen = 1. */
 const GAPE = (30 * Math.PI) / 180
+/** Claridade do forro da boca aberta do réptil, em partes da cor da gengiva. */
+const FLESH = 0.42
 /** Boca que já vem aberta: a articulação fica atrás do canto (em larguras de boca), como num crânio, senão a fala mal se nota. */
 const HINGE_BACK = 0.25
 /** A mandíbula só gira inteira a partir desta fração do focinho; antes disso a pele estica. */
@@ -470,6 +472,9 @@ export function buildMuzzleRig(
     lower[i] = leak ? Number((y < seamAt(x, z) || lowerRim.has(i)) && !twin.has(i) && y > -1.2 && Math.abs(x) < REACH) : Number(jawRoots.has(find(i)))
   }
 
+  /** Bochecha redonda: o que está ao lado da boca fica com a cara, em qualquer altura. Só pela distância do
+   *  corte, a bochecha logo abaixo dele descia inteira com a mandíbula e pendia em lascas dos dois lados (dragão de desenho). */
+  const held = (x: number) => smooth((END - Math.abs(x)) / 0.4)
   // A pele junto da presa, ou da bochecha redonda, cede aos poucos: solta de uma vez, abria um buraco ao lado dela.
   if (END < REACH) {
     const hard = [...ivory].map((i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]])
@@ -479,6 +484,7 @@ export function buildMuzzleRig(
       let d = ivory.has(i) ? 0 : Math.hypot(Math.max(0, END - Math.abs(x)), y - seamAt(x, z))
       for (const q of hard) d = Math.min(d, Math.hypot(x - q[0], y - q[1], z - q[2]))
       lower[i] *= smooth(d / 0.18)
+      if (plump) lower[i] *= held(x)
     }
   }
 
@@ -543,9 +549,9 @@ export function buildMuzzleRig(
   }
 
   // ── Olhos: o globo já está esculpido; acha-se a esfera dele e a abertura das pálpebras ──
-  interface Eye { name: 'Left' | 'Right'; score: number; c: V3; R: number; n: V3; a: V3; b: V3; top: number; bottom: number; az: [number, number]; paint?: Paint; oval?: boolean; disc?: number }
+  interface Eye { name: 'Left' | 'Right'; score: number; c: V3; R: number; n: V3; a: V3; b: V3; top: number; bottom: number; az: [number, number]; paint?: Paint; oval?: boolean; still?: boolean; disc?: number }
   /** Olho pintado que sai da esfera: contorno da pintura e altura da pele, em ângulos vistos do centro do globo. `gilt`: a "pele" da beira ainda é íris. */
-  interface Paint { c: V3; R: number; n: V3; a: V3; b: V3; color: THREE.Color; gilt: boolean; socket?: boolean; fold?: (az: number, el: number) => THREE.Color; az: [number, number]; edge: (az: number) => [number, number]; skin: (az: number, el: number) => number }
+  interface Paint { c: V3; R: number; n: V3; a: V3; b: V3; color: THREE.Color; gilt: boolean; socket?: boolean; slid?: number; fold?: (az: number, el: number) => THREE.Color; az: [number, number]; edge: (az: number) => [number, number]; skin: (az: number, el: number) => number }
   const eyes: Eye[] = []
   const around: number[] = []
   const eyeSpan = Math.hypot(...eyePoints[0].map((q, k) => q - eyePoints[1][k])) / W
@@ -862,6 +868,7 @@ export function buildMuzzleRig(
     // estimado: 0,15 a 0,20 nos certos; de 0,41 para cima nos erros.
     if (!socket && eye.R / 1.5 > Math.min(1.6 * ball.R, 0.38 * eyeSpan)) return undefined
     let { whole, far, tone, hue, dirs } = view
+    let slid = 0 // quanto o oval andou para o lado até o que mais se destaca
     const { round } = view
     // A íris achada pela cor vira um oval com folga: fecha também o contorno escuro, sem copiar os recortes da mancha.
     if (vivid && !socket) {
@@ -890,7 +897,9 @@ export function buildMuzzleRig(
       if (again) {
         eye = real
         ;({ far, tone, hue, dirs } = again)
-        if (ball.oval) [mid[0], mid[1], half[0], half[1]] = standout(tone, [mid[0], mid[1], half[0], half[1]])
+        const from = mid[0]
+        if (ball.oval && !ball.still) [mid[0], mid[1], half[0], half[1]] = standout(tone, [mid[0], mid[1], half[0], half[1]])
+        slid = mid[0] - from
         whole = new Set([...far.keys()].filter((k) => far[k] && Math.hypot((((k % SIDE) - HALF) * STEP - mid[0]) / half[0], ((Math.floor(k / SIDE) - HALF) * STEP - mid[1]) / half[1]) < 1))
       }
     }
@@ -974,7 +983,7 @@ export function buildMuzzleRig(
     for (let pass = 0; pass < 4; pass++) skinFar = blurred(skinFar, (q) => (q.length ? q.reduce((x, y) => x + y, 0) / q.length : 0))
     const ends: [number, number] = [(x0 - HALF - 0.5) * STEP, (x1 - HALF + 0.5) * STEP]
     return {
-      c: eye.c, R: eye.R, n: eye.n, a: eye.a, b: eye.b, color, gilt, socket, fold, az: ends,
+      c: eye.c, R: eye.R, n: eye.n, a: eye.a, b: eye.b, color, gilt, socket, slid, fold, az: ends,
       edge: (az) => {
         const f = clamp01((az - ends[0]) / (ends[1] - ends[0])) * (line.length - 1)
         const k = Math.min(line.length - 2, Math.floor(f))
@@ -1012,7 +1021,8 @@ export function buildMuzzleRig(
   if (opts.eyes) for (const eye of eyes) eye.paint = paintOf(eye)
   // Pupila em fenda corta a mancha, e a pálpebra cobria só a metade de fora (kobold). Do ponto do olho ao meio da mancha, em
   // raios dela: até 0,59 nos olhos certos; em todo par errado, um deles a 0,83 ou mais. Errou um, a casca redonda serve aos dois.
-  const astray = ({ paint: q, name }: Eye, limit = 0.7) => !!q && Math.hypot(...toFace(...eyePoints[name === 'Left' ? 0 : 1]).map((x, k) => x - q.c[k] - q.R * q.n[k])) > (limit * q.R) / 1.5
+  const strayed = ({ paint: q, name }: Eye) => (q ? (1.5 * Math.hypot(...toFace(...eyePoints[name === 'Left' ? 0 : 1]).map((x, k) => x - q.c[k] - q.R * q.n[k]))) / q.R : 0)
+  const astray = (eye: Eye, limit = 0.7) => strayed(eye) > limit
   if (eyes.every((eye) => eye.score) && eyes.some((eye) => astray(eye))) for (const eye of eyes) eye.paint = undefined
   // Olho só pintado (lobo) ou pupila em fenda que corta a mancha (draconato: a pálpebra fechava dourada e em metade do olho):
   // procura-se a íris pela cor viva. Vale nos dois olhos ou em nenhum.
@@ -1034,16 +1044,20 @@ export function buildMuzzleRig(
   // Íris apagada, da cor do pelo (leão, siamês, leopardo): a cor não diz onde o olho acaba, e a pálpebra ficava enterrada na pele.
   // Ou os dois globos assentados fora do olho (tigre); com um deles certo (lagarto de lado), fica como está. Vale um oval em volta do ponto do olho, do tamanho do olho de bicho: 0,2 da distância entre eles.
   if (opts.eyes && eyes.length === 2 && (material as THREE.MeshStandardMaterial).map
-    && (eyes.every((eye) => !eye.paint && !eye.score) || (eyes.every((eye) => astray(eye)) && eyes.some((eye) => astray(eye, 1.1))))) {
-    const ovals = ([[0, 'Left'], [1, 'Right']] as const).map(([e, name]) => {
+    && (eyes.every((eye) => !eye.paint && !eye.score) || globesMissed(eyes.map(strayed), eyes.map((eye) => eye.R)))) {
+    const oval = (still: boolean) => ([[0, 'Left'], [1, 'Right']] as const).map(([e, name]) => {
       const at = toFace(...eyePoints[e])
       const flat = findEye(e, name, undefined, { c: at, R: 0, n: [e ? 0.7 : -0.7, 0, 0.7], score: 0 } as Eye)
       if (!flat) return undefined
       const R = 0.25 * eyeSpan
-      const ball: Eye = { ...flat, R, c: at.map((q, k) => q - R * flat.n[k]) as V3, az: [-0.36, 0.36], top: 0.26, bottom: -0.26, oval: true }
+      const ball: Eye = { ...flat, R, c: at.map((q, k) => q - R * flat.n[k]) as V3, az: [-0.36, 0.36], top: 0.26, bottom: -0.26, oval: true, still }
       const paint = paintOf(ball, true, true)
       return paint && { ...ball, paint }
     })
+    let ovals = oval(false)
+    // Na escama, a sombra e a testa em volta do olho encovado se destacam mais que ele. Os olhos são espelhados: ovais que andaram os dois
+    // para o mesmo lado seguiram a sombra, e ficam no ponto do olho (crocodilo).
+    if (opts.eyeOptions?.lowerLid !== undefined && !mirrored(ovals[0]?.paint?.slid ?? 0, ovals[1]?.paint?.slid ?? 0)) ovals = oval(true)
     if (ovals.every((q) => q)) eyes.splice(0, 2, ...(ovals as Eye[]))
   }
   // Ave: o olho é redondo, e a íris pintada passa do globo esculpido (coruja, aarakocra: sobrava um aro dela com o olho fechado).
@@ -1059,7 +1073,7 @@ export function buildMuzzleRig(
     /** A pele vista de frente para o olho, ponto a ponto: a mais de fora em cada casa. */
     const spotsOf = (eye: Eye) => {
       const cell = 0.012 * eyeSpan
-      const seen = new Map<string, Spot & { z: number; slope: THREE.Vector3 }>()
+      const seen = new Map<string, Spot & { z: number; slope: THREE.Vector3; hue: THREE.Color }>()
       const [ahead, aside, above, from] = [eye.n, eye.a, eye.b, eye.c].map((q) => new THREE.Vector3(...q))
       for (let t = 0; t < edit.tri.length; t += 3) {
         const ids = [edit.tri[t], edit.tri[t + 1], edit.tri[t + 2]]
@@ -1077,9 +1091,9 @@ export function buildMuzzleRig(
           if (z < 0 || Math.hypot(x, y) > wide) continue
           const key = `${Math.round(x / cell)},${Math.round(y / cell)}`
           if ((seen.get(key)?.z ?? -1) >= z) continue
-          const tone = texel ? lab([...texel(mix((k) => uv.getX(ids[k])), mix((k) => uv.getY(ids[k])))].slice(0, 3) as V3)
-            : lab(new THREE.Color(mix((k) => tint.getX(ids[k])), mix((k) => tint.getY(ids[k])), mix((k) => tint.getZ(ids[k]))).convertLinearToSRGB().toArray().map((q) => 255 * q) as V3)
-          seen.set(key, { x, y, z, tone, slope })
+          const hue = texel ? new THREE.Color().setRGB(...[...texel(mix((k) => uv.getX(ids[k])), mix((k) => uv.getY(ids[k])))].slice(0, 3).map((q) => q / 255) as V3, THREE.SRGBColorSpace)
+            : new THREE.Color(mix((k) => tint.getX(ids[k])), mix((k) => tint.getY(ids[k])), mix((k) => tint.getZ(ids[k])))
+          seen.set(key, { x, y, z, tone: lab(hue.clone().convertLinearToSRGB().toArray().map((q) => 255 * q) as V3), slope, hue })
         }
       }
       return [...seen.values()]
@@ -1105,9 +1119,13 @@ export function buildMuzzleRig(
         const half = Math.atan(r / R)
         const ball: Eye = { ...from, c, R, n: n.toArray(), a: a.toArray(), b: new THREE.Vector3().crossVectors(n, a).toArray(), az: [-half, half], top: half, bottom: -half, disc: r, oval: false }
         const paint = paintOf(ball, true, true)
-        return paint && { ...ball, paint: huge ? { ...paint, fold: () => paint.color.clone().multiplyScalar(1.4) } : paint }
+        if (!paint || huge) return paint && { ...ball, paint: { ...paint, fold: () => paint.color.clone().multiplyScalar(1.4) } }
+        // Ave: a pálpebra é lisa, da cor da pele que ela encosta. A pena copiada de outro lugar saía manchada (coruja) ou com o contorno
+        // do olho repetido em riscos (águia de desenho).
+        const ring = ringTones(view.map((q) => ({ x: q.x - x, y: q.y - y, tone: q.tone, hue: q.hue })), r)
+        return { ...ball, paint: ring ? { ...paint, fold: (az: number, el: number) => ring(Math.atan2(el, az), Math.hypot(el, az) / half) } : paint }
       })
-      if (discs.every((q) => q)) { eyes.splice(0, 2, ...(discs as Eye[])); plain = huge }
+      if (discs.every((q) => q)) { eyes.splice(0, 2, ...(discs as Eye[])); plain = huge || discs.every((q) => q!.paint.fold) }
     }
   }
   // Sobrancelha: a pele acima do olho sobe ou desce (deformação, complemento das pálpebras).
@@ -1880,6 +1898,11 @@ export function buildMuzzleRig(
   const [ROOT, WHITE, PALE] = [new THREE.Color(0.72, 0.6, 0.42), new THREE.Color(1, 1, 1), new THREE.Color(0x8a6a66)]
   /** Primeiro vértice dos dentes e da gengiva: acompanham o beiço só em parte. */
   const bone = low.length
+  /** Quanto do forro é beirada (1) e não fundo da boca (0): são as fileiras da casca, da borda para o meio. */
+  const wetness = Array.from({ length: bone }, (_, i) => {
+    const rho = [1, ...RINGS][Math.floor(i / rim.length) % (RINGS.length + 1)]
+    return smooth((rho - 0.4) / 0.35) * (1 - 0.45 * smooth((rho - 0.8) / 0.2)) // a sombra do beiço, na borda
+  })
   /** Dente: cone que curva um pouco para trás, amarelado na raiz. */
   const cone = (base: V3, height: number, rad: number, isLower: boolean, tone: number) => {
     const way = isLower ? 1 : -1
@@ -2084,16 +2107,32 @@ export function buildMuzzleRig(
     ...moves.filter(([name]) => /^(jaw|mouth|noseSneer)/.test(name)),
     ['tongueOut', () => null],
   ]
+  /** O interior desce com a pele do beiço ao lado dele: na bochecha redonda ela cede até o canto, e solto ele a atravessava. */
+  const inside = (move: Delta, x: number, y: number, z: number, i: number): V3 | null => {
+    if (!plump || !low[i]) return move(x, y, z, low[i])
+    const lip = Math.min(1.15 * Math.abs(x), i < bone ? Math.abs(rim[i % rim.length].x) : END)
+    const k = held(lip) * smooth((END - lip) / 0.18)
+    const [up, down] = [move(x, y, z, false), move(x, y, z, true)]
+    return up || down ? [0, 1, 2].map((c) => (up?.[c] ?? 0) * (1 - k) + (down?.[c] ?? 0) * k) as V3 : null
+  }
   geo.morphAttributes.position = inner.map(([name, move]) => {
     const a = new THREE.BufferAttribute(new Float32Array(count3 * 3), 3)
     for (let i = 0; i < count3; i++) {
       const [x, y, z] = [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]
       const d = name === 'tongueOut'
         ? (isTongue[i] ? ([0, 0.03 * smooth(z / Lz), 0.3 * Lz * smooth(z / (0.8 * Lz))] as V3) : null)
-        : move(x, y, z, low[i])
+        : inside(move, x, y, z, i)
       const k = /^(noseSneer|mouthUpperUp|mouthLowerDown)/.test(name) ? slack(i) : 1
       if (d) a.setXYZ(i, ...turn(d[0] * k, d[1] * k, d[2] * k))
     }
+    a.name = name
+    return a
+  })
+  // Réptil: a boca é larga e de frente mostra o forro até o canto; quase preto, ele parecia um rasgo na cara. Clareia para carne
+  // conforme ela abre, e fechada continua escuro (claro, aparecia como um risco vermelho no sorriso).
+  if (opts.eyeOptions?.lowerLid !== undefined) geo.morphAttributes.color = inner.map(([name]) => {
+    const a = new THREE.BufferAttribute(new Float32Array(count3 * 3), 3)
+    if (name === 'jawOpen') for (let i = 0; i < bone; i++) for (let k = 0; k < 3; k++) a.setComponent(i, k, Math.max(0, FLESH * wetness[i] * gum.toArray()[k] - col[i * 3 + k]))
     a.name = name
     return a
   })
@@ -2114,7 +2153,7 @@ export function buildMuzzleRig(
     // Até onde a câmera leva a mandíbula: medido só em 1, o pescoço atravessava a língua no grito (dragão vermelho).
     const drop = (...p: [...V3, boolean]) => jawDrop(...p)?.map((q) => q * JAW_MAX) as V3 | undefined
     const at = Array.from({ length: bone }, (_, i): V3 => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]])
-    const down = at.map((p): V3 => { const d = drop(...p, true); return d ? [p[0] + d[0], p[1] + d[1], p[2] + d[2]] : p })
+    const down = at.map((p, i): V3 => { const d = low[i] ? inside(jawDrop, ...p, i)?.map((q) => q * JAW_MAX) : null; return d ? [p[0] + d[0], p[1] + d[1], p[2] + d[2]] : p })
     /** Altura mais baixa do assoalho em cada casa (x, z). */
     const floor = (q: V3[]) => {
       const map = new Map<string, number>()

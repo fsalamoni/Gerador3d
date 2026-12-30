@@ -245,6 +245,48 @@ export function amberEdge(yellow: (d: number) => number): number | null {
 export type Spot = { x: number; y: number; tone: [number, number, number] }
 
 /**
+ * Cor da pele em volta de um olho de raio `r`, por direção: a do meio da claridade em cada um dos 12 setores do anel, que ignora risco e
+ * mancha. Devolve a cor num ponto da pálpebra (`turn` = direção, `out` = 0 no meio e 1 na beira), ou `null` se falta pele à vista.
+ */
+export function ringTones<C extends { clone(): C; lerp(to: C, k: number): C }>(spots: (Spot & { hue: C })[], r: number): ((turn: number, out: number) => C) | null {
+  const around: (Spot & { hue: C })[][] = Array.from({ length: 12 }, () => [])
+  for (const q of spots) {
+    const far = Math.hypot(q.x, q.y) / r
+    if (far > 1.05 && far < 1.6) around[Math.floor(((Math.atan2(q.y, q.x) / (2 * Math.PI) + 1) % 1) * 12)].push(q)
+  }
+  /** Média da metade do meio, da mais escura à mais clara: um ponto só trazia a cor de um fio de pena. */
+  const middle = (all: (Spot & { hue: C })[]) => {
+    const sorted = [...all].sort((p, q) => p.tone[0] - q.tone[0])
+    const half = sorted.slice(sorted.length >> 2, sorted.length - (sorted.length >> 2))
+    const hue = half[0].hue.clone()
+    half.forEach((q, i) => hue.lerp(q.hue, 1 / (i + 1)))
+    return { ...half[half.length >> 1], hue, tone: [0, 1, 2].map((k) => half.reduce((sum, q) => sum + q.tone[k], 0) / half.length) as Spot['tone'] }
+  }
+  const each = around.map((all) => (all.length > 4 ? middle(all) : null))
+  const kept = each.filter((q) => q) as (Spot & { hue: C })[]
+  if (kept.length < 6) return null
+  const whole = middle(kept)
+  // Um setor muito diferente do todo é sombra ou contorno, não pele: vale o todo.
+  const side = each.map((q) => (q && Math.hypot(...[0, 1, 2].map((k) => q.tone[k] - whole.tone[k])) < 25 ? q.hue : whole.hue))
+  return (turn, out) => {
+    const at = ((turn / (2 * Math.PI) + 1) % 1) * 12 - 0.5
+    const k = Math.floor(at)
+    const near = side[(k + 12) % 12].clone().lerp(side[(k + 13) % 12], at - k)
+    return whole.hue.clone().lerp(near, Math.min(1, out) ** 2)
+  }
+}
+
+/**
+ * Os dois globos foram achados fora do olho? `off`: do ponto do olho à pintura de cada um, em raios dela; `size`: raio de cada globo.
+ * Os olhos de um rosto têm o mesmo tamanho: globos desiguais não são os olhos, e aí basta estarem um pouco fora (crocodilo).
+ */
+export const globesMissed = (off: number[], size: number[]) =>
+  off.every((q) => q > 0.7) && Math.max(...off) > (Math.max(...size) > 1.25 * Math.min(...size) ? 1 : 1.1)
+
+/** Os dois ovais andaram para lados opostos, como um par de olhos? Para o mesmo lado, os dois seguiram a sombra (crocodilo). */
+export const mirrored = (left: number, right: number) => Math.abs(left + right) <= 0.2
+
+/**
  * Olho redondo de ave: o círculo em que a cor muda de uma vez, com o mesmo raio nos dois olhos (como nos leitores de íris).
  * Cada um dos 12 setores tem de ver a mudança (vale o quarto mais fraco): na média, mancha de pena num lado só passava por olho.
  * `span` = distância entre os olhos. Sem círculo claro (corvo preto, olho miúdo do papagaio): `null`.

@@ -190,7 +190,7 @@ até a linha dela e reconhece como focinho a hiena lida como gente; a 0.7.69 fec
 inteiro e abre o bico comprido (tucano, corvo) por inteiro; a 0.7.70 dá à pálpebra do bicho o couro dele (textura que
 atravessa o Worker e chega ao OBS), mostra os dentes no sorriso do focinho de boca aberta e monta a tartaruga como focinho; tabaxi preto gerado de novo nasce com bigode em placa; o detector falhou
 1 vez em 4 no hobgoblin com duas detecções ao mesmo tempo; um olho do meio-orc fecha menos que o outro; olhos
-do hobgoblin saem escuros em vez de laranja. Nada disso foi visto ainda com a câmera real.
+do hobgoblin saem escuros em vez de laranja. A 0.7.102 prende a bochecha redonda à cara (dragão de desenho), pinta a pálpebra de ave com a pele em volta, fecha os dois olhos do crocodilo e clareia o forro da boca do réptil ao abrir; o dragão de desenho ainda é reconhecido como Humano. Nada disso foi visto ainda com a câmera real.
 
 **Atraso medido em /obs (2026-12-26, PC do dono, RTX 5060 Ti, câmera simulada, sem câmera real nem OBS):**
 pedaços, em mediana: esperar o quadro 5 a 14 ms, ler o rosto 11 a 12 ms, quadro da tela 17 a 18 ms, iguais num
