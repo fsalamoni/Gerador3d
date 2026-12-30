@@ -284,6 +284,7 @@ const tinted = (parts: string[], irisSeen?: boolean) => {
 }
 ok('íris pintada guarda a cor dela; a escolhida à mão vale', tinted(['iris', 'painted'], true) === 0x112233 && tinted(['iris', 'painted']) === 0xff0000 && tinted(['iris', 'eyeball'], true) === 0xff0000)
 ok('a marca de cor lida sobrevive ao link', parseRecipe({ ...DEFAULT_RECIPE, irisColor: '#ff0000', irisSeen: true })?.irisSeen === true)
+ok('o tipo reconhecido fica guardado na receita', parseRecipe({ ...DEFAULT_RECIPE, seenAs: 'reptile' })?.seenAs === 'reptile' && parseRecipe({ ...DEFAULT_RECIPE, seenAs: 3 })?.seenAs === undefined)
 
 // ── Frente do rosto: a caixa do modelo não conta o alcance das expressões ──
 const boxed = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1))
