@@ -41,6 +41,8 @@ export default function SetupPage() {
   const [backend, setBackend] = useState<string>('')
   const [backends, setBackends] = useState<string[]>([])
   const logRef = useRef<HTMLPreElement>(null)
+  // Um clique só: depois da parte básica, a de cor e alta qualidade segue sozinha se a placa der conta.
+  const chain = useRef(false)
 
   const refreshDiag = () => { void localDiagnostics().then(setDiag).catch(() => {}) }
 
@@ -53,7 +55,15 @@ export default function SetupPage() {
     const timer = setInterval(() => {
       void localProvisionStatus().then((s) => {
         setProv(s)
-        if (lastActive && !s.active) refreshDiag() // acabou de terminar
+        if (lastActive && !s.active) {
+          refreshDiag() // acabou de terminar
+          if (chain.current && s.ok && s.target === 'generation') {
+            chain.current = false
+            void localDiagnostics().then((d) => {
+              if (!d.generation.hunyuan && (d.generation.vramGb ?? 0) >= 7.5) void install('hunyuan')
+            }).catch(() => {})
+          }
+        }
         lastActive = s.active
       }).catch(() => {})
     }, 1500)
@@ -66,6 +76,7 @@ export default function SetupPage() {
 
   async function install(target: 'generation' | 'hunyuan' | 'blender') {
     setError(null)
+    if (target !== 'hunyuan') chain.current = target === 'generation'
     try {
       await localProvision(target)
       setProv({ active: true, target, progress: 0, done: false, ok: false, error: null, log: [] })
@@ -175,7 +186,7 @@ export default function SetupPage() {
               <h2 className="font-semibold text-white">Criação em 3D</h2>
               <p className="mt-1 text-sm text-slate-400">
                 Cria o personagem 3D a partir de uma imagem ou de um texto, na placa de vídeo NVIDIA deste PC.
-                {!gen?.ready && ' Instale primeiro a parte básica e, se a placa tiver 12 GB ou mais, a de alta qualidade.'}
+                {!gen?.ready && ' Um clique instala tudo. Com placa NVIDIA de 8 GB ou mais, a parte de cor e alta qualidade entra junto. Sem placa NVIDIA não há criação em 3D neste PC, mas dá para inserir um 3D pronto na Biblioteca.'}
               </p>
               <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-300">
                 <span className="flex items-center gap-1.5"><Dot ok={!!gen?.torch} /> PyTorch</span>
@@ -249,12 +260,12 @@ export default function SetupPage() {
           }`}
         >
           <Download className="h-4 w-4" />
-          {gen?.ready ? 'Reinstalar / reparar (só se der erro)' : 'Instalar a criação em 3D'}
+          {gen?.ready ? 'Reinstalar / reparar (só se der erro)' : 'Instalar a criação de personagens'}
         </button>
         <p className="mt-2 text-xs text-slate-500">
           {gen?.ready
             ? 'Já instalado ✓ — fica salvo. O app repara o ambiente sozinho ao abrir; só reinstale se a geração falhar.'
-            : 'Baixa ~2,5 GB (PyTorch) + o modelo. Pode levar vários minutos. Você só faz isso uma vez.'}
+            : 'Baixa de 3 a 13 GB conforme a placa e precisa de uns 25 GB livres em disco. Com internet lenta pode passar de uma hora. Você só faz isso uma vez.'}
         </p>
 
         {/* Upgrade de qualidade: Hunyuan3D-2mini (geometria PBR) */}
@@ -264,11 +275,11 @@ export default function SetupPage() {
               <div>
                 <p className="flex items-center gap-2 text-sm font-semibold text-fuchsia-100">
                   <Sparkles className="h-4 w-4" /> Alta qualidade (Hunyuan3D-2mini)
-                  {vram >= 12 && <span className="rounded bg-brand-500/20 px-1.5 py-0.5 text-[10px] text-brand-200">recomendado p/ sua GPU</span>}
+                  {vram >= 7.5 && <span className="rounded bg-brand-500/20 px-1.5 py-0.5 text-[10px] text-brand-200">recomendado p/ sua GPU</span>}
                 </p>
                 <p className="mt-1 text-xs text-slate-400">
-                  Geometria de altíssima fidelidade (muito acima do TripoSR). Precisa de ~12 GB de VRAM.
-                  {vram > 0 && vram < 12 && ' Sua GPU pode não ter VRAM suficiente.'}
+                  Forma muito mais fiel e com cor; é ela que reconhece criaturas. Precisa de placa NVIDIA de 8 GB. Baixa uns 10 GB.
+                  {vram > 0 && vram < 7.5 && ' Sua placa pode não ter memória suficiente.'}
                 </p>
               </div>
               <Dot ok={!!gen?.hunyuan} />
@@ -279,7 +290,7 @@ export default function SetupPage() {
               className={`mt-3 inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm transition disabled:opacity-50 ${gen?.hunyuan ? 'border-white/15 text-slate-300 hover:bg-white/5' : 'border-fuchsia-500/40 bg-fuchsia-600/15 font-semibold text-fuchsia-100 hover:bg-fuchsia-600/25'}`}
             >
               <Download className="h-4 w-4" />
-              {gen?.hunyuan ? 'Reinstalar (só se der erro)' : 'Instalar a alta qualidade (opcional)'}
+              {gen?.hunyuan ? 'Reinstalar (só se der erro)' : 'Instalar a cor e a alta qualidade'}
             </button>
           </div>
         )}

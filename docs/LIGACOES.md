@@ -49,7 +49,7 @@ fábrica você liga quando quiser (e só uma vez).
   local e de graça** (sem mensalidade).
 - **O que precisa:** uma placa de vídeo NVIDIA. Quanto maior a VRAM, melhor o modelo:
   - **TripoSR** — 6 GB, rápido, leve (ótimo para começar). *Padrão.*
-  - **Hunyuan3D-2mini** — 12 GB, geometria de alta qualidade.
+  - **Hunyuan3D-2mini** — 8 GB, forma de alta qualidade e cor.
   - **TRELLIS / Hunyuan3D-2.1** — 16–24 GB, qualidade alta com textura.
 - **Como ligar:** no app, tela de **Configuração → Instalar geração** (faz o download
   dos modelos no 1º uso). Licenças: TripoSR e TRELLIS são MIT (livres); Hunyuan tem

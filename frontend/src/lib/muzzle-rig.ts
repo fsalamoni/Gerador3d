@@ -154,7 +154,10 @@ export function buildMuzzleRig(
   const REACH = 0.95
   // Boca que o modelo já traz aberta: não se corta nem se põe interior novo; a de baixo gira e a
   // garganta estica. Cortar pelo plano dos cantos rasgava a lateral do bico (visto numa águia).
-  const gap = opts.mouth ? findMouthGap(P, edit.tri, { left: [-0.5, 0, 0], right: [0.5, 0, 0], upper: toFace(...m.lips[0]), lower: toFace(...m.lips[1]) }, m.mirrored) : null
+  const hollow = opts.mouth ? findMouthGap(P, edit.tri, { left: [-0.5, 0, 0], right: [0.5, 0, 0], upper: toFace(...m.lips[0]), lower: toFace(...m.lips[1]) }, m.mirrored) : null
+  // Sulco raso entre o focinho e o queixo não é boca aberta: fechá-lo jogava o queixo do tigre por cima do beiço (0,11 de fundura;
+  // as bocas abertas de verdade, águia e lobisomem, têm 0,21 e 0,53).
+  const gap = hollow && [-0.15, 0, 0.15].reduce((sum, x) => sum + hollow.front(x) - hollow.back(x), 0) / 3 > 0.16 ? hollow : null
   const inMouth = (x: number, z: number) => z > 0 && z < Lz * 1.4 && Math.abs(x) < REACH
   // A linha da boca de verdade não é reta: o vinco entre os beiços sobe e desce ao longo do
   // focinho. Procura-se o vinco em volta do focinho (ângulo visto de cima), perto do plano.
@@ -465,7 +468,7 @@ export function buildMuzzleRig(
   }
 
   // ── Olhos: o globo já está esculpido; acha-se a esfera dele e a abertura das pálpebras ──
-  interface Eye { name: 'Left' | 'Right'; score: number; c: V3; R: number; n: V3; a: V3; b: V3; top: number; bottom: number; az: [number, number]; paint?: Paint }
+  interface Eye { name: 'Left' | 'Right'; score: number; c: V3; R: number; n: V3; a: V3; b: V3; top: number; bottom: number; az: [number, number]; paint?: Paint; oval?: boolean }
   /** Olho pintado que sai da esfera: contorno da pintura e altura da pele, em ângulos vistos do centro do globo. `gilt`: a "pele" da beira ainda é íris. */
   interface Paint { c: V3; R: number; n: V3; a: V3; b: V3; color: THREE.Color; gilt: boolean; socket?: boolean; fold?: (az: number, el: number) => THREE.Color; az: [number, number]; edge: (az: number) => [number, number]; skin: (az: number, el: number) => number }
   const eyes: Eye[] = []
@@ -736,6 +739,30 @@ export function buildMuzzleRig(
       const whole = new Set([...region].flatMap(round))
       return { whole, far, tone, hue, slope, dirs, round, eyeTone, dark }
     }
+    /** Sem globo nem cor de íris que sirva: perto do oval dado (meio e metades, em ângulo), o que mais se destaca do pelo em volta (siamês). */
+    const standout = (tone: (V3 | null)[], first: number[]) => {
+      const gap = ([x, y, w, h]: number[]) => {
+        const sums = [[0, 0, 0, 0], [0, 0, 0, 0]]
+        tone.forEach((q, k) => {
+          const d = Math.hypot((((k % SIDE) - HALF) * STEP - x) / w, ((Math.floor(k / SIDE) - HALF) * STEP - y) / h)
+          if (!q || d > 1.5 || (d > 0.9 && d < 1.1)) return
+          const sum = sums[d < 1 ? 0 : 1]
+          for (let c = 0; c < 3; c++) sum[c] += q[c]
+          sum[3]++
+        })
+        const [a, b] = sums
+        return a[3] && b[3] ? Math.hypot(...[0, 1, 2].map((c) => a[c] / a[3] - b[c] / b[3])) : 0
+      }
+      const most = (HALF - 4) * STEP
+      let [best, top] = [first, 1.3 * gap(first)] // só sai do lugar se ganhar bastante
+      for (const dx of [-0.3, -0.15, 0, 0.15, 0.3]) for (const dy of [-0.3, -0.15, 0, 0.15]) for (const s of [0.8, 1, 1.25]) for (const h of [0.6, 0.8, 1]) {
+        const one = [first[0] + dx, first[1] + dy, s * first[2], h * s * first[2]]
+        if (Math.abs(one[0]) + one[2] > most || Math.abs(one[1]) + one[3] > most) continue
+        const q = gap(one)
+        if (q > top) [best, top] = [one, q]
+      }
+      return best
+    }
     // O globo estimado pode ser pequeno ou estar de lado: olha-se de novo, já de frente para a pintura.
     let eye: Pick<Eye, 'c' | 'R' | 'n' | 'a' | 'b'> = ball
     let view = socket ? looked(ball, 0, true) : looked(eye, 0.5 * Math.min(ball.top - ball.bottom, ball.az[1] - ball.az[0]))
@@ -777,7 +804,7 @@ export function buildMuzzleRig(
     }
     // A mancha é a íris, e a pupila em fenda ainda a parte ao meio. Globo esculpido maior que ela: a abertura é a dele, o olho inteiro (draconato).
     if (socket || (vivid && texel && ball.score > 0.6)) {
-      const real = centred(ball)
+      const real = !ball.oval ? centred(ball) : ball // sem globo não há esfera onde recentrar
       const mid = [(real.az[1] + real.az[0]) / 2, (real.top + real.bottom) / 2]
       const half = [(real.az[1] - real.az[0]) / 2 + 0.16, (real.top - real.bottom) / 2 + 0.12]
         .map((q, i) => Math.min(q, (HALF - 4) * STEP - Math.abs(mid[i]))) // cabe na grade
@@ -785,6 +812,7 @@ export function buildMuzzleRig(
       if (again) {
         eye = real
         ;({ far, tone, hue, dirs } = again)
+        if (ball.oval) [mid[0], mid[1], half[0], half[1]] = standout(tone, [mid[0], mid[1], half[0], half[1]])
         whole = new Set([...far.keys()].filter((k) => far[k] && Math.hypot((((k % SIDE) - HALF) * STEP - mid[0]) / half[0], ((Math.floor(k / SIDE) - HALF) * STEP - mid[1]) / half[1]) < 1))
       }
     }
@@ -878,7 +906,7 @@ export function buildMuzzleRig(
         const [x, y] = [az, el].map((q) => Math.max(0, Math.min(SIDE - 1.001, q / STEP + HALF)))
         const k = Math.floor(y) * SIDE + Math.floor(x)
         const [f, g] = [x % 1, y % 1]
-        const at = (i: number) => Math.min(skinFar[i] || eye.R, 1.2 * eye.R)
+        const at = (i: number) => Math.min(skinFar[i] || eye.R, (ball.oval ? 1.7 : 1.2) * eye.R)
         return (at(k) * (1 - f) + at(k + 1) * f) * (1 - g) + (at(k + SIDE) * (1 - f) + at(k + SIDE + 1) * f) * g
       },
     }
@@ -923,6 +951,21 @@ export function buildMuzzleRig(
   if (opts.eyes && eyes.length === 2 && (material as THREE.MeshStandardMaterial).map && eyes.every((eye) => !eye.paint && eye.score > 0.6)) {
     const both = eyes.map((eye) => paintOf(eye, true, true))
     if (both.every((q) => q)) eyes.forEach((eye, i) => { eye.paint = both[i] })
+  }
+  // Íris apagada, da cor do pelo (leão, siamês, leopardo): a cor não diz onde o olho acaba, e a pálpebra ficava enterrada na pele.
+  // Ou os dois globos assentados fora do olho (tigre); com um deles certo (lagarto de lado), fica como está. Vale um oval em volta do ponto do olho, do tamanho do olho de bicho: 0,2 da distância entre eles.
+  if (opts.eyes && eyes.length === 2 && (material as THREE.MeshStandardMaterial).map
+    && (eyes.every((eye) => !eye.paint && !eye.score) || (eyes.every((eye) => astray(eye)) && eyes.some((eye) => astray(eye, 1.1))))) {
+    const ovals = ([[0, 'Left'], [1, 'Right']] as const).map(([e, name]) => {
+      const at = toFace(...eyePoints[e])
+      const flat = findEye(e, name, undefined, { c: at, R: 0, n: [e ? 0.7 : -0.7, 0, 0.7], score: 0 } as Eye)
+      if (!flat) return undefined
+      const R = 0.25 * eyeSpan
+      const ball: Eye = { ...flat, R, c: at.map((q, k) => q - R * flat.n[k]) as V3, az: [-0.36, 0.36], top: 0.26, bottom: -0.26, oval: true }
+      const paint = paintOf(ball, true, true)
+      return paint && { ...ball, paint }
+    })
+    if (ovals.every((q) => q)) eyes.splice(0, 2, ...(ovals as Eye[]))
   }
   // Sobrancelha: a pele acima do olho sobe ou desce (deformação, complemento das pálpebras).
   const brow = (eye: Eye, amount: number, where: -1 | 0 | 1): Delta => (x, y, z) => {
@@ -1236,7 +1279,10 @@ export function buildMuzzleRig(
       const brink = rim.flatMap((q, x) => (q ? AROUND_EYE.flatMap((d) => [q[0] - d, q[1] + d]).map((el) => read(x, el, 0) * 0.3 + read(x, el, 1) * 0.59 + read(x, el, 2) * 0.11) : [])).sort((a, b) => a - b)
       // Cor comum da pele rente ao olho: mediana de cada canal nas mesmas linhas do `brink`.
       const near = rim.flatMap((q, x) => (q ? AROUND_EYE.flatMap((d) => [q[0] - d, q[1] + d]).map((el) => [0, 1, 2].map((c) => read(x, el, c))) : []))
-      const common = [0, 1, 2].map((c) => near.map((q) => q[c]).sort((a, b) => a - b)[near.length >> 1] ?? 128)
+      const typical = [0, 1, 2].map((c) => near.map((q) => q[c]).sort((a, b) => a - b)[near.length >> 1] ?? 128)
+      // Pelo listrado (tigre): canal por canal, a mediana de laranja, branco e preto dá um verde que o bicho não tem. No oval vale um ponto de verdade.
+      const gap = (q: number[]) => Math.hypot(...q.map((c, k) => c - typical[k]))
+      const common = !eye.oval || !near.length ? typical : near.reduce((x, y) => (gap(y) < gap(x) ? y : x))
       const commonLight = Math.max(1, common[0] * 0.3 + common[1] * 0.59 + common[2] * 0.11)
       calms.push(brink[brink.length >> 1] ?? 255)
       // Pele escura só em volta de um dos olhos (lagarto, 28 contra 88) não vale para o outro: nos demais o menor é 0,64 do maior.

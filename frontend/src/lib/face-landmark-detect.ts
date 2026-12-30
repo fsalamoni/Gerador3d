@@ -326,9 +326,9 @@ export async function detectFaceLandmarks(
     if (first && !lost && firm && !snouted(first, given) && !(cartoon && ((wavers && sure) || missesMouth(first, cartoon)))) return first
     // Criatura: só o motor do app reconhece (réptil, felino, ave…). Demora, então só roda se alguém perguntar.
     const guess: { likeness?: number; yaw?: number; face?: FaceLandmarks; beak?: boolean } = {}
-    let enough = Infinity
+    let [enough, certain] = [Infinity, Infinity]
     let asked: Promise<FaceLandmarks | null> | null = null
-    const animal = () => (asked ??= IS_LOCAL ? import('./creature-face').then((m) => { enough = m.LEAST; return m.creatureFace(source, mesh.material, given, guess) }).then((face) => { if (guess.beak) seen.beak = true; return face }).catch((e) => {
+    const animal = () => (asked ??= IS_LOCAL ? import('./creature-face').then((m) => { [enough, certain] = [m.LEAST, m.SURE]; return m.creatureFace(source, mesh.material, given, guess) }).then((face) => { if (guess.beak) seen.beak = true; return face }).catch((e) => {
       console.warn('Reconhecimento de criatura indisponível.', e)
       return null
     }) : Promise.resolve(null))
@@ -345,6 +345,8 @@ export async function detectFaceLandmarks(
       // que o outro, a coruja ganhava olho de gente e o papagaio não abria o bico.
       const level = Math.abs(cartoon.mouthLeft[1] - cartoon.mouthRight[1]) < 0.15 * Math.hypot(...[0, 1, 2].map((k) => cartoon.mouthLeft[k] - cartoon.mouthRight[k]))
       if (creature && guess.beak && !(level && muzzleFrame(cartoon))) return creature
+      // Bicho sem dúvida nenhuma: a pintura lia nariz e boca do cachorro como uma boca só, aberta em cima do nariz.
+      if (creature && !guess.beak && guess.likeness! >= certain) return creature
       if (!guess.face || !(guess.likeness! >= enough) || !onBrows(cartoon, guess.face, given)) return cartoon
       return drawn(true, given, [guess.face.eyeLeft as V3, guess.face.eyeRight as V3]) ?? cartoon
     }

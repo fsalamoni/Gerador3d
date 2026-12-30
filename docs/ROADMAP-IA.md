@@ -15,7 +15,7 @@
 ## 0. Onde estamos hoje (mapa do código)
 
 **Geração 3D** — `worker-3dgen/` roda **localmente na GPU**:
-- TripoSR (MIT, default, 6 GB), Hunyuan3D-2mini / 2mv (12 GB), TRELLIS (MIT, 16 GB+),
+- TripoSR (MIT, default, 6 GB), Hunyuan3D-2mini / 2mv (8 GB), TRELLIS (MIT, 16 GB+),
   Hunyuan3D-2.1 com PBR (24 GB). Texto→3D via texto→imagem→3D.
 - Provedores cloud por BYOK (Meshy, Tripo) via Firebase Functions.
 

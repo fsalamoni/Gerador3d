@@ -2,6 +2,28 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.99 — 2026-12-30 (o app reconhece a espécie sozinho; instalação num clique)
+
+- `face_points.py` + `face_heads.npz` (40 KB, médias de 19 cabeças de estudo) + `creature-face.ts`: a mesma rede de
+  visão que acha os pontos do rosto diz se a figura é felino, réptil, canino, ave ou herbívoro e se usa óculos.
+  `AvatarCanvas.tsx`, `FaceRigPanel.tsx` e `MesaPlayerPage.tsx` aplicam a espécie e a aparência quando o usuário
+  ainda não escolheu. Herbívoro ganha dente chato.
+- `muzzle-rig.ts`: sulco raso não vira boca aberta; olho oval pintado é tratado como olho.
+- `backends.py`: cor em placa de 8 GB (`minVramGb` 12 para 8, fatiamento e folga de memória), recorte que não apaga
+  ombros e corpo, e 7,5 GB de cópias a menos no download dos modelos de cor.
+- `local_server.py`: `jobs.json` gravado com nova tentativa quando outro programa o segura; instalação recusa
+  começar sem espaço em disco (507, com os GB que faltam); limite por etapa de 30 min para 2 h e mensagem de erro
+  que diz o que fazer.
+- `SetupPage.tsx`: um clique instala a parte básica e, com placa de 8 GB ou mais, segue sozinho para a de cor e alta
+  qualidade; textos de 12 GB corrigidos para 8; some o "opcional". `GeneratePage.tsx`: números medidos.
+- Medido no PC do dono: montagem sozinha 68 de 68, 24 de 24 e 5 de 5 recém-gerados; espécie sem falso positivo em
+  73 modelos não vistos; óculos com cerca de 6 erros em 84; cor com a memória limitada a 7 GB 2 de 2 (era 0 de 2).
+- Conferido: `tests/rosto.ts`, `tests/ombros.ts`, painel do rig, mesa, reajuste, transmitir, painel, `tsc`, builds,
+  `desktop/tests/test_engine.py` 57 de 57, `test_cabecas`, `test_disco`, `test_recorte`. `test_paint` só no PC (39).
+- Limites: placa de 8 GB real não testada (só limite por software numa maior); instalação em PC limpo não testada;
+  o download dos modelos não retoma se cair; óculos escuros não são reconhecidos; presas do orc, pálpebras do troll
+  e bico de aves ainda com defeito. Sem placa NVIDIA não há criação em 3D local.
+
 ## 0.7.98 — 2026-12-29 (barba comprida faz parte da cabeça)
 
 - `beard.ts` (`findBeard`): acha a barba comprida sozinho, pela pintura e pelo relevo vistos de frente, e separa da

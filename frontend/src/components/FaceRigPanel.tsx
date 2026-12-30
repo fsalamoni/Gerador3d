@@ -340,10 +340,12 @@ export default function FaceRigPanel({
       scleraSeen.current = g.sclera
       const iris = irisChosen() || !g.iris ? {} : { irisColor: g.iris, irisSeen: true }
       if (iris.irisColor) setIrisColor(iris.irisColor)
-      // Ave reconhecida nasce com bico; quem já escolheu outro tipo fica com o seu.
-      const pid = g.beak && presetId === 'human' ? 'bird' : presetId
+      // Bicho reconhecido nasce com a boca, os olhos e a pele dele; quem já escolheu fica com o seu.
+      const pid = presetId === 'human' ? (g.beak ? 'bird' : g.presetId ?? presetId) : presetId
+      const seenLook = { ...g.look, ...look }
       if (pid !== presetId) setPresetId(pid)
-      await applyAndSave({ landmarks: g.landmarks, gain, mouth: true, eyes: true, hair, presetId: pid, ...iris, scleraColor: g.sclera })
+      await applyAndSave({ landmarks: g.landmarks, gain, mouth: true, eyes: true, hair, presetId: pid, ...iris, scleraColor: g.sclera, look: seenLook })
+      setLook(seenLook)
       setInterior(true)
       setEyes(true)
       setBuilt(true)
@@ -355,7 +357,7 @@ export default function FaceRigPanel({
     } finally {
       setBusy('')
     }
-  }, [avatar, gain, hair, presetId, applyAndSave, irisChosen, onBuilt, showLandmarks])
+  }, [avatar, gain, hair, look, presetId, applyAndSave, irisChosen, onBuilt, showLandmarks])
 
   // Vindo de "Preparar rig" ou do fim da geração: monta sozinho, uma vez, quando o modelo e a receita
   // chegaram e ainda não há rosto montado. Rosto não reconhecido para nos pontos, como no botão.

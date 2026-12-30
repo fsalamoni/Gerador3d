@@ -296,6 +296,62 @@ def test_um_modelo_por_vez():
               nada and uma_carga and luz == ["luz"] * 2 and saiu == ("erro" if falha else "vistas") and max(juntos) == 1 and not vivos)
 
 
+def test_uma_vista_por_vez():
+    """As vistas saem da última rede uma por vez: juntas, uma placa de 8 GB ficava sem memória e sem cor."""
+    feito = []
+    vae = types.SimpleNamespace(enable_slicing=lambda: feito.append("fatias"))
+
+    class Pintor:
+        def __init__(self, config):
+            self.pipeline = types.SimpleNamespace(vae=vae)
+        def __call__(self, *a):
+            feito.append("pintou")
+    modulo = types.SimpleNamespace(Light_Shadow_Remover=None, Multiview_Diffusion_Net=Pintor,
+                                   Hunyuan3DPaintPipeline=type("P", (), {}))
+    backends._um_modelo_por_vez(modulo)
+    pintura = modulo.Hunyuan3DPaintPipeline()
+    pintura.config, pintura.models = None, {}
+    with mock.patch.object(backends, "_soltar", lambda p: None):
+        pintura.load_models()
+        pintura.models["multiview_model"]("foto", [], [])
+    check("as vistas saem uma por vez", feito == ["fatias", "pintou"])
+
+
+def test_folga_na_placa_pequena():
+    """Enquanto a forma vira malha, as redes que já acabaram ficam na RAM; depois voltam, mesmo se falhar."""
+    class Rede:
+        onde = "cuda"
+        def to(self, onde):
+            self.onde = onde
+    torch = types.SimpleNamespace(nn=types.SimpleNamespace(Module=Rede), cuda=types.SimpleNamespace(empty_cache=lambda: None))
+    visto = {}
+    for gb in (6, 16):
+        for falha in (False, True):
+            pipe = types.SimpleNamespace(model=Rede(), conditioner=Rede())
+
+            def malha(falha=falha, pipe=pipe, gb=gb):
+                visto[gb] = (pipe.model.onde, pipe.conditioner.onde)
+                if falha:
+                    raise RuntimeError("sem placa")
+                return "malha"
+            pipe.vae = types.SimpleNamespace(latents2mesh=malha)
+            with mock.patch.object(backends, "get_torch", lambda: torch), mock.patch.object(backends, "cuda_available", lambda: True), \
+                 mock.patch.object(backends, "gpu_info", lambda gb=gb: {"vramGb": gb}):
+                backends._folgar(pipe)
+                try:
+                    saiu = pipe.vae.latents2mesh()
+                except RuntimeError:
+                    saiu = "erro"
+            check(f"folga na placa de {gb} GB" + (" (com falha)" if falha else ""), saiu == ("erro" if falha else "malha")
+                  and visto[gb] == (("cpu",) * 2 if gb < 10 else ("cuda",) * 2) and pipe.model.onde == pipe.conditioner.onde == "cuda")
+
+
+def test_placa_de_8():
+    r = backends.recommend_backend
+    check("placa de 8 GB recebe a alta qualidade", r(7.99) == r(16) == "hunyuan-mini" and r(6) == "triposr"
+          and backends.BACKEND_CATALOG["hunyuan-mini"]["minVramGb"] == 8)
+
+
 def test_memoria_livre():
     livre = backends._memoria_livre_gb()
     check("memória livre: número positivo", livre > 0)
@@ -303,6 +359,9 @@ def test_memoria_livre():
 
 
 test_um_modelo_por_vez()
+test_uma_vista_por_vez()
+test_folga_na_placa_pequena()
+test_placa_de_8()
 test_memoria_livre()
 
 

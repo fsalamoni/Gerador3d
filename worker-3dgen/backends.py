@@ -84,6 +84,10 @@ def get_torch():
     return _TORCH
 
 
+# Os mesmos pesos em outro formato, que nada aqui abre: 7,5 dos 25,5 GB que a primeira geração com cor baixava.
+REPETIDOS = ["hunyuan3d-dit-v2-mini*/*.ckpt", "hunyuan3d-dit-v2-mv*/*.ckpt", "hunyuan3d-vae-v2-*/*.ckpt", "hunyuan3d-paint-v2-0*/unet/*.safetensors"]
+
+
 def _modelo_do_disco():
     """Sem rede (ou com antivírus que troca o certificado do huggingface.co), abre o modelo já baixado.
 
@@ -92,8 +96,9 @@ def _modelo_do_disco():
         import huggingface_hub as hub
     except ImportError:
         return
-    def com_disco(baixar):
+    def com_disco(baixar, fora):
         def tentar(*args, **kwargs):
+            kwargs = {**fora, **kwargs}
             try:
                 return baixar(*args, **kwargs)
             except Exception as erro:  # noqa: BLE001
@@ -110,7 +115,8 @@ def _modelo_do_disco():
         return tentar
     for nome in ("snapshot_download", "hf_hub_download"):
         if not hasattr(getattr(hub, nome), "com_disco"):
-            setattr(hub, nome, com_disco(getattr(hub, nome)))
+            fora = {"ignore_patterns": REPETIDOS} if nome == "snapshot_download" else {}
+            setattr(hub, nome, com_disco(getattr(hub, nome), fora))
 
 
 def _ensure_local_repo_on_path(*names):
@@ -173,7 +179,7 @@ BACKEND_CATALOG = {
     },
     "hunyuan-mini": {
         "label": "Hunyuan3D-2mini",
-        "minVramGb": 12,
+        "minVramGb": 8,  # medido com a memória cortada em 7 e em 5,3 GB: forma e cor passam
         "texture": False,
         "installable": True,
         "note": "Geometria de altíssima fidelidade. Textura PBR opcional (avançada).",
@@ -212,7 +218,7 @@ def recommend_backend(vram_gb: float) -> str:
     avançadas (setup manual), mas não são auto-recomendados para não levar o
     usuário a um caminho que não instala com um clique no Windows.
     """
-    if vram_gb >= 12:
+    if vram_gb >= 7.5:  # placa de 8 GB se anuncia com um pouco menos
         return "hunyuan-mini"
     return "triposr"
 
@@ -497,14 +503,24 @@ def _parece_figura(olho, rgb, alfa, vistas=2, camada=23):
         limite = (topo + pe) / 2 if pe >= n - 3 else n
         longe = F.max_pool2d((a > .05).float()[None, None], 5, 1, 2)[0, 0] < .5
         longe &= torch.arange(n, device=p.device)[:, None] < limite
+        # Fundo liso (no alto e nos lados até 60% da foto): o que não tem a cor dele não ensina o que é fundo. Um orc
+        # sem a mandíbula e o corpo no primeiro recorte ficava sem eles: o corpo apagado virava exemplo de fundo.
+        cor = np.asarray(rgb.resize((n, n), 4)).astype(float)
+        f, y = max(1, n // 25), round(.6 * n)
+        dista = np.abs(cor - np.median(cor[:f].reshape(-1, 3), 0)).max(2)
+        liso = min((q < 45).mean() for q in (dista[:f], dista[:y, :f], dista[:y, -f:])) > .9
+        if liso:
+            longe &= torch.from_numpy(dista < 45).to(p.device)
         v, figura = t.reshape(n * n, -1), a.flatten() > .95
         if int(figura.sum()) < 50 or int(longe.sum()) < 50:
             return None
         nota = [(v @ v[q].T).topk(8, 1).values.mean(1) for q in (figura, longe.flatten())]
-        return torch.sigmoid((nota[0] - nota[1]) / .04).view(n, n).cpu().numpy()
+        nota = torch.sigmoid((nota[0] - nota[1]) / .04).view(n, n).cpu().numpy()
+        # E o que está muito longe da cor dele é figura, mesmo sem parecer com ela (capa lisa sob um rosto peludo).
+        return np.where(dista > 110, np.maximum(nota, .8), nota) if liso else nota
 
 
-def _conferir_corte(corte, foto, olho):
+def _conferir_corte(corte, foto, olho, outra=True):
     """O recorte apagava ombro, peito e cabelo escuro e deixava pedaço de fundo (bloco ao lado do ombro, placa no pé).
     Onde a rede de visão discorda dele com folga, o contorno é refeito pela cor; no resto o recorte fica como veio."""
     import cv2
@@ -579,10 +595,12 @@ def _conferir_corte(corte, foto, olho):
     novo = np.where(troca > 0, 1 - sobra.astype("float32"), alfa)
     beira = cv2.dilate(troca, disco(3)) > 0
     novo = np.where(beira, cv2.GaussianBlur(novo, (3, 3), 0), novo)
-    print(f"[backends] recorte: {100 * float(np.abs(novo - alfa).sum()) / float(velho.sum()):.1f}% refeito.", flush=True)
+    refeito = float(np.abs(novo - alfa).sum()) / float(velho.sum())
+    print(f"[backends] recorte: {100 * refeito:.1f}% refeito.", flush=True)
     saida = foto.copy()
     saida.putalpha(Image.fromarray((novo * 255).round().astype("uint8")).resize(corte.size, Image.BILINEAR))
-    return saida
+    # Faltava muito: os exemplos eram fracos. Com os de agora, uma segunda leitura acha o resto (os ombros do orc).
+    return _conferir_corte(saida, foto, olho, False) if outra and refeito > .2 else saida
 
 
 def _firmar(rgb, puro):
@@ -662,7 +680,7 @@ def _recortar(imagem):
                   np.ones((3, 3), "uint8"), iterations=max(1, round(min(h, w) / 350)))[k:-k, k:-k]
     if (a[alfa > 240] > 0).mean() < .9:
         return puro  # perdeu parte do que o rembg tinha certeza
-    a[_fundo_liso(x, a > 0)] = 0
+    a[_fundo_liso(x, a > 0) & (alfa <= 240)] = 0  # testa cinza em fundo cinza saía furada
     rgb.putalpha(Image.fromarray(cv2.GaussianBlur(a * 255, (3, 3), 0)).resize(rgb.size, Image.BILINEAR))
     return rgb
 
@@ -778,6 +796,28 @@ def _macico(pipe):
     extrator.run = run
 
 
+def _folgar(pipe):
+    """Em placa pequena, guarda na RAM as redes que já acabaram enquanto a forma vira malha: com 5,3 GB livres,
+    2 de 4 formas não cabiam e saíam do TripoSR. A malha é a mesma."""
+    torch = get_torch()
+    if not cuda_available() or gpu_info().get("vramGb", 0) >= 10 or not hasattr(getattr(pipe, "vae", None), "latents2mesh"):
+        return
+    original = pipe.vae.latents2mesh
+
+    def latents2mesh(*args, **kwargs):
+        partes = [p for p in (getattr(pipe, "model", None), getattr(pipe, "conditioner", None)) if isinstance(p, torch.nn.Module)]
+        for p in partes:
+            p.to("cpu")
+        torch.cuda.empty_cache()
+        try:
+            return original(*args, **kwargs)
+        finally:
+            torch.cuda.empty_cache()
+            for p in partes:
+                p.to("cuda")
+    pipe.vae.latents2mesh = latents2mesh
+
+
 def _load_hunyuan_pipeline(model_id, subfolder):
     """Carrega o pipeline de FORMA (shape) do Hunyuan3D.
 
@@ -808,6 +848,7 @@ def _load_hunyuan_pipeline(model_id, subfolder):
         except Exception:
             pass
     _macico(pipe)
+    _folgar(pipe)
     return pipe
 
 
@@ -1072,6 +1113,9 @@ def _um_modelo_por_vez(modulo):
                 pintor = modulo.Multiview_Diffusion_Net(pintura.config)
             finally:
                 torch.set_default_dtype(cheia)
+            # As seis vistas passam pela última rede uma por vez: juntas, faltava memória numa placa de 8 GB e o modelo saía sem cor.
+            if hasattr(getattr(pintor.pipeline, "vae", None), "enable_slicing"):
+                pintor.pipeline.vae.enable_slicing()
             try:
                 return pintor(*args, **kwargs)
             finally:

@@ -118,7 +118,8 @@ export default function MesaPlayerPage() {
       const recipe = {
         ...(character.recipe ?? DEFAULT_RECIPE), landmarks: g.landmarks, meshIndex: a.getFaceMeshIndex(), savedAt: Date.now(),
         ...(g.iris && { irisColor: g.iris, irisSeen: true }), scleraColor: g.sclera,
-        ...(g.beak && (character.recipe ?? DEFAULT_RECIPE).presetId === 'human' && { presetId: 'bird' }),
+        ...((character.recipe ?? DEFAULT_RECIPE).presetId === 'human' && (g.beak || g.presetId) && { presetId: g.beak ? 'bird' : g.presetId }),
+        look: { ...g.look, ...character.recipe?.look },
       }
       setSaved((s) => (s.character === character ? { ...s, character: { ...character, recipe } } : s))
     } catch (e) {

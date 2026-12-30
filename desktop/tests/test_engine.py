@@ -1,5 +1,5 @@
 """Testes do motor local (sem Blender/modelo real). Rode: python tests/test_engine.py"""
-import json, sys, tempfile, importlib.util
+import json, sys, tempfile, threading, importlib.util
 from pathlib import Path
 from unittest import mock
 
@@ -71,6 +71,17 @@ check("registro sem id na lixeira não apaga a biblioteca", (torn / "assets" / "
 client = TestClient(ls.create_app(data), base_url="http://127.0.0.1:8765")
 store = ls.Store(data)
 
+# Outro programa lendo o jobs.json no instante da gravação não derruba a geração (só o Windows recusa a troca).
+store.put({"id": "local_presa", "status": "pending"})
+held = open(data / "jobs.json", "rb")
+threading.Timer(.3, held.close).start()
+try:
+    store.update("local_presa", status="in_progress")
+    saved = ls.Store(data).jobs["local_presa"]["status"] == "in_progress"
+except PermissionError:
+    saved = False
+check("grava com o jobs.json aberto por outro programa", saved)
+
 # generate (mock backend)
 def gen_ok(backend_name, task, prompt, image_path, out_path, progress=None, params=None):
     if progress: progress(60)
@@ -117,6 +128,10 @@ check("recomendação é um backend conhecido", g["recommendedBackend"] in ls.ge
 import threading as _th
 def fake_prov(data_dir):
     ls._pset(progress=100, ok=True); ls._plog("mock done"); ls._pset(active=False, done=True)
+ls._free_gb = lambda p: 1
+check("provision sem espaço em disco -> 507",
+      client.post("/api/local/provision", json={"target": "generation"}).status_code == 507)
+ls._free_gb = lambda p: 999
 orig = ls.provision_generation
 ls.provision_generation = fake_prov
 try:
@@ -279,7 +294,7 @@ if np is not None:
     way = np.frombuffer(base64.b64decode("".join(fpm.BIRD)), "int8").astype("float32")
     way /= np.linalg.norm(way)
     inside = fpm._figure(shot).reshape(fpm.GRID, fpm.GRID, 1)
-    seen = fpm._bird(np.stack([np.where(inside, way, -way), np.where(inside, -way, way)]), [shot, shot])
+    seen = [look["bird"] for look in fpm._looks(np.stack([np.where(inside, way, -way), np.where(inside, -way, way)]), [shot, shot])]
     check("face-points: ave pela figura, e não pelo fundo", way.size == 1536 and seen[0] > 0.6 > seen[1])
 
 print("\nRESULT:", "ALL PASS" if all(OK) else "SOME FAILED", f"({sum(OK)}/{len(OK)})")
