@@ -2,6 +2,22 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.106 — 2026-12-30 (barba vira com a cabeça, boca do kobold, felinos)
+
+- Barba (`beard.ts`): a barba comprida vira inteira com a cabeça. Mechas separadas do queixo por um vão escuro, a ponta
+  de tranças longas e a borda da silhueta não ficam mais presas ao corpo; a roupa atrás fica parada. Medido antes: em
+  6 de 10 personagens com barba do dono alguma parte ficava com o corpo ao virar a cabeça 30 graus.
+- Répteis (`muzzle-rig.ts` `mouthEnds`, `face-rig.ts`): em réptil de cara chata os cantos da boca vão até o fim da linha
+  pintada (o kobold abria só uma fresta) e o beiço de baixo dobra para dentro com a cor da pele antes de virar gengiva.
+- Felinos (`face-rig.ts`): dentes da frente miúdos, iguais e em fileira, com vão antes da presa; o olho fechado não
+  deixa mancha amarela ou escura na pálpebra.
+- Conferido: `tests/rosto.ts` 408, ombros 27, painel do rig 14, mesa 22, reajuste 10, transmitir 17, painel 11. No PC
+  do dono só mudam os personagens de barba, os 7 répteis e 2 tabaxis; a estátua de barba cacheada fica idêntica.
+- O teste "painel reaberto restaura" falhou uma vez: lia a primeira cor da tela 2,2 s depois de abrir, e com o modelo
+  ainda carregando essa era a cor dos dentes. Agora espera o editor de material aparecer.
+- Sobra: recorte pequeno na borda lateral da barba do Papai Noel; kobold leva cerca de 390 ms a mais para montar;
+  presas do tabaxi cortadas pelo lábio no sorriso. Sem câmera real nem OBS de verdade.
+
 ## 0.7.105 — 2026-12-30 (data e hora nos personagens da Biblioteca)
 
 - Biblioteca: cada personagem mostra "Criado em" com data e hora e, quando o rosto já foi salvo, "Última revisão em"
