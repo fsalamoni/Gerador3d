@@ -31,7 +31,10 @@ function Stamp({ created, url }: { created?: string; url?: string }) {
   const [saved, setSaved] = useState(0)
   useEffect(() => {
     let on = true
-    if (url) void loadRecipe(url).then((r) => { if (on) setSaved(r?.savedAt ?? 0) })
+    if (url) void loadRecipe(url).then((r) => { const t = r?.savedAt ?? 0
+      // Quem entrou na biblioteca já com receita tem revisão anterior à criação: só a criação aparece.
+      if (on) setSaved(t > new Date(created ?? 0).getTime() ? t : 0)
+    })
     return () => { on = false }
   }, [url])
   const made = created ? when(created) : ''

@@ -2,6 +2,20 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.107 — 2026-12-31 (fios da barba com a expressão, dentes de trás, data da revisão)
+
+- Barba comprida (`face-rig.ts` `BEARD_STIR`, `beardLock`): os fios se mexem com a expressão. Abrem no riso, se juntam
+  no bico e se soltam um pouco quando a boca abre. Vai tudo nos morphs, na montagem do rig; nada a mais por quadro.
+- Barba grossa (`beard.ts`): a lateral vira com a cabeça sem esticar a pintura (Papai Noel).
+- Répteis (`muzzle-rig.ts`): o olho fechado cobre também o brilho pintado no alto do olho (dragão dourado).
+- Boca comum dos humanos (`face-rig.ts`): os molares de baixo, que com a boca bem aberta pareciam papel amassado, ficam
+  lisos e com a largura de antes; o forro da boca escurece perto dos cantos, onde aparecia uma ponta vermelha por cima
+  do bigode. Muda o interior da boca de 42 dos 58 personagens do dono; pele e olhos iguais.
+- Biblioteca: "Última revisão" só aparece quando é posterior à criação (18 personagens mostravam revisão anterior).
+- Sobra: pedacinho cinza na base da barba do Papai Noel com a cabeça bem virada; ponta do canto da boca do anão careca
+  escureceu, mas não sumiu; pálpebra de réptil parece adesivo com ampliação de 3 vezes; retalhos no lenço dos tabaxis
+  vêm da pintura do modelo. Sem câmera real nem OBS de verdade.
+
 ## 0.7.106 — 2026-12-30 (barba vira com a cabeça, boca do kobold, felinos)
 
 - Barba (`beard.ts`): a barba comprida vira inteira com a cabeça. Mechas separadas do queixo por um vão escuro, a ponta

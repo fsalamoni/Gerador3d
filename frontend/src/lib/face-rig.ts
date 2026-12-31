@@ -33,6 +33,22 @@ export const EYE_ANATOMY_NAME = 'GR3D_EyeAnatomy'
 export const MAX_RIG_VERTICES = 200_000
 /** Malha mais densa que isto é reduzida a este tamanho antes do rig (`reduceGeometry`). */
 export const RIG_TARGET_VERTICES = 100_000
+/** O que cada expressão faz com os fios da barba comprida: quanto ela abre para os lados, quanto o lado sobe e quanto as mechas se soltam (cm). */
+const BEARD_STIR: Record<string, [number, number, number]> = {
+  jawOpen: [0.05, 0, 0.3], mouthSmile: [0.05, 0.35, 0.25], mouthFrown: [-0.02, -0.15, 0.12], mouthPucker: [-0.07, 0, 0.2], mouthFunnel: [-0.05, 0, 0.2],
+  mouthStretch: [0.04, 0, 0.15], cheekPuff: [0.05, 0.15, 0.15],
+}
+/**
+ * A mecha a que o ponto pertence (de -1 a 1) e para onde o fio corre. Os fios saem da boca em leque: `y` é quanto o ponto está abaixo
+ * dela. Mechas de pé em barba de fio inclinado deixavam os lados ondulados quando a boca abria (anão de barba preta).
+ */
+const beardLock = (x: number, y: number) => {
+  const [r, turn] = [Math.hypot(x, y + 3), Math.atan2(x, y + 3)]
+  return { lock: 0.65 * Math.sin(19 * turn) + 0.35 * Math.sin(11 * turn + 0.25 * r + 1), along: [x / r, -(y + 3) / r] }
+}
+
+/** Meio do primeiro dente depois do canino na referência (cm do meio da boca): dali para trás as coroas têm várias pontas. */
+const MOLAR_X = 1.7
 /** Acima disto, os morphs vão sem normais (o relevo não muda de sombra, mas cabe na GPU). */
 const MAX_NORMAL_VERTICES = 40_000
 
@@ -927,6 +943,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         d[v * 3 + 2] += full[i + 2] * b
       }
     }
+    // O lado do rosto que a expressão mexe: o canto da boca que mais anda.
+    const near = /(Left|Right)$/.test(name) ? Math.sign([54, 48].map((i) => Math.hypot(...full.slice(L68[i] * 3, L68[i] * 3 + 3))).reduce((a, b) => a - b)) : 0
     if (strands && name !== 'tongueOut') for (let v = 0; v < n0; v++) {
       const [x, y] = [Math.abs(P[v * 3]), chin - P[v * 3 + 1]]
       if (!strands[v] || y < 0) continue
@@ -939,6 +957,16 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       d[v * 3] += full[c] * b
       d[v * 3 + 1] += full[c + 1] * b
       d[v * 3 + 2] += full[c + 2] * b * (1 - clamp01((y - 3) / 4))
+      // Os fios: a expressão abre ou junta a barba, e cada mecha desliza um tanto. Ao longo do fio, para a pintura não esticar.
+      const stir = BEARD_STIR[name.replace(/(Left|Right)$/, '')]
+      if (!stir) continue
+      const [fan, lift, loose] = stir
+      const half = near ? smooth((near * P[v * 3] + 2) / 4) : 1
+      const w = strands[v] * smooth((y - 1) / 4) * half * g
+      const { lock, along: strand } = beardLock(P[v * 3], y)
+      d[v * 3] += (P[v * 3] * fan - loose * lock * strand[0]) * w
+      d[v * 3 + 1] += (lift * smooth(x / 5) - loose * lock * strand[1]) * w
+      d[v * 3 + 2] += 0.5 * loose * (1 + lock) * w
     }
     moves.set(name, d)
   }
@@ -1049,7 +1077,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   if (strands) {
     // Para o giro da cabeça e o balanço (`neck-bend`): quanto é barba e quanto o fio pende solto.
     const hang = new Float32Array(n * 2)
-    for (let v = 0; v < n0; v++) hang.set([strands[v], strands[v] * clamp01((chin - 2 - P[v * 3 + 1]) / 12) ** 1.5], v * 2)
+    for (let v = 0; v < n0; v++) hang.set([strands[v], strands[v] * clamp01((chin - 2 - P[v * 3 + 1]) / 12) ** 1.5 * (1 + 0.35 * beardLock(P[v * 3], chin - P[v * 3 + 1]).lock)], v * 2)
     for (const { v, like } of flaps) hang.copyWithin(v * 2, like * 2, like * 2 + 2)
     built.setAttribute('beard', new THREE.BufferAttribute(hang, 2))
   }
@@ -2905,6 +2933,25 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const sink = crowns.map(([x, y, far]): V3 => [x, Math.max(0, y - level) + 0.12 * Math.max(0, far - near), 0])
       for (const i of new Set([...verts.get('teeth')!, ...verts.get('gums')!])) if (below.has(i)) { const p = spots.get(i)!; p[1] -= along(sink, p[0])[1] }
     }
+    // Os molares de baixo, vistos por cima com a boca aberta, pareciam papel amassado: pontas afiadas demais. Elas ficam redondas.
+    const pearl = wish.kind === 'serrated' ? [] : islands(verts.get('teeth')!.length ? tpl.parts.teeth : [])
+      .filter((c) => below.has(c[0]) && Math.abs(c.reduce((sum, i) => sum + tpl.positions[i * 3], 0) / c.length) > MOLAR_X)
+    if (pearl.length) {
+      const beside = new Map(pearl.flat().map((i) => [i, new Set<number>()]))
+      const T = tpl.parts.teeth
+      for (let t = 0; t < T.length; t++) { const u = t - (t % 3); for (const k of [0, 1, 2]) if (T[u + k] !== T[t]) beside.get(T[t])?.add(T[u + k]) }
+      for (const c of pearl) {
+        const span = () => [0, 1, 2].map((x) => { const v = c.map((i) => spots.get(i)![x]); return [Math.min(...v), Math.max(...v)] })
+        const full = span()
+        for (let pass = 0; pass < 5; pass++) {
+          const next = c.map((i) => mid(...[...beside.get(i)!].map((j) => spots.get(j)!)))
+          c.forEach((i, k) => { const p = spots.get(i)!; for (const x of [0, 1, 2]) p[x] += 0.6 * (next[k][x] - p[x]) })
+        }
+        // Alisar encolhe: cada dente volta à largura que tinha, senão a fileira abria vãos.
+        const less = span()
+        for (const i of c) { const p = spots.get(i)!; for (const x of [0, 1, 2]) p[x] = full[x][0] + ((p[x] - less[x][0]) / (less[x][1] - less[x][0] || 1)) * (full[x][1] - full[x][0]) }
+      }
+    }
     // Acima da boca a raiz dos dentes recua para trás da pele, também com o lábio erguido. Dente e gengiva recuam
     // juntos, pelo maior recuo em volta: cada vértice por si achatava os dentes na gengiva, e um atravessava o outro.
     const uppers = [...new Set([...verts.get('gums')!, ...verts.get('teeth')!])].filter((i) => !below.has(i))
@@ -3087,6 +3134,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
           const u = Math.abs(pos[k * 3] - (xL + xR) / 2) / wide
           return tone * (1 - 0.35 * Math.exp(-((u / 0.1) ** 2))) * (1 - 0.6 * smooth((u - 0.55) / 0.45))
         }
+        // O canto da boca aberta fica na sombra: aceso, o forro atrás do corte virava uma ponta vermelha por cima do bigode.
+        if (part === 'inner') return tone * (1 - 0.8 * smooth((Math.abs(pos[k * 3] - (xL + xR) / 2) / (Math.abs(xR - xL) / 2) - 0.6) / 0.35))
         return part === 'teeth' && wish.shade !== undefined ? tone ** (2 * clamp01(wish.shade)) : tone
       }
       let tri = made?.tri ?? Array.from(tpl.parts[part], (i) => slot.get(i)!)
