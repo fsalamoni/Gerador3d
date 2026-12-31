@@ -47,6 +47,8 @@ const beardLock = (x: number, y: number) => {
   return { lock: 0.65 * Math.sin(19 * turn) + 0.35 * Math.sin(11 * turn + 0.25 * r + 1), along: [x / r, -(y + 3) / r] }
 }
 
+/** Meio do primeiro dente depois do canino na referência (cm do meio da boca): dali para trás as coroas têm várias pontas. */
+const MOLAR_X = 1.7
 /** Acima disto, os morphs vão sem normais (o relevo não muda de sombra, mas cabe na GPU). */
 const MAX_NORMAL_VERTICES = 40_000
 
@@ -2931,6 +2933,25 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       const sink = crowns.map(([x, y, far]): V3 => [x, Math.max(0, y - level) + 0.12 * Math.max(0, far - near), 0])
       for (const i of new Set([...verts.get('teeth')!, ...verts.get('gums')!])) if (below.has(i)) { const p = spots.get(i)!; p[1] -= along(sink, p[0])[1] }
     }
+    // Os molares de baixo, vistos por cima com a boca aberta, pareciam papel amassado: pontas afiadas demais. Elas ficam redondas.
+    const pearl = wish.kind === 'serrated' ? [] : islands(verts.get('teeth')!.length ? tpl.parts.teeth : [])
+      .filter((c) => below.has(c[0]) && Math.abs(c.reduce((sum, i) => sum + tpl.positions[i * 3], 0) / c.length) > MOLAR_X)
+    if (pearl.length) {
+      const beside = new Map(pearl.flat().map((i) => [i, new Set<number>()]))
+      const T = tpl.parts.teeth
+      for (let t = 0; t < T.length; t++) { const u = t - (t % 3); for (const k of [0, 1, 2]) if (T[u + k] !== T[t]) beside.get(T[t])?.add(T[u + k]) }
+      for (const c of pearl) {
+        const span = () => [0, 1, 2].map((x) => { const v = c.map((i) => spots.get(i)![x]); return [Math.min(...v), Math.max(...v)] })
+        const full = span()
+        for (let pass = 0; pass < 5; pass++) {
+          const next = c.map((i) => mid(...[...beside.get(i)!].map((j) => spots.get(j)!)))
+          c.forEach((i, k) => { const p = spots.get(i)!; for (const x of [0, 1, 2]) p[x] += 0.6 * (next[k][x] - p[x]) })
+        }
+        // Alisar encolhe: cada dente volta à largura que tinha, senão a fileira abria vãos.
+        const less = span()
+        for (const i of c) { const p = spots.get(i)!; for (const x of [0, 1, 2]) p[x] = full[x][0] + ((p[x] - less[x][0]) / (less[x][1] - less[x][0] || 1)) * (full[x][1] - full[x][0]) }
+      }
+    }
     // Acima da boca a raiz dos dentes recua para trás da pele, também com o lábio erguido. Dente e gengiva recuam
     // juntos, pelo maior recuo em volta: cada vértice por si achatava os dentes na gengiva, e um atravessava o outro.
     const uppers = [...new Set([...verts.get('gums')!, ...verts.get('teeth')!])].filter((i) => !below.has(i))
@@ -3113,6 +3134,8 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
           const u = Math.abs(pos[k * 3] - (xL + xR) / 2) / wide
           return tone * (1 - 0.35 * Math.exp(-((u / 0.1) ** 2))) * (1 - 0.6 * smooth((u - 0.55) / 0.45))
         }
+        // O canto da boca aberta fica na sombra: aceso, o forro atrás do corte virava uma ponta vermelha por cima do bigode.
+        if (part === 'inner') return tone * (1 - 0.8 * smooth((Math.abs(pos[k * 3] - (xL + xR) / 2) / (Math.abs(xR - xL) / 2) - 0.6) / 0.35))
         return part === 'teeth' && wish.shade !== undefined ? tone ** (2 * clamp01(wish.shade)) : tone
       }
       let tri = made?.tri ?? Array.from(tpl.parts[part], (i) => slot.get(i)!)

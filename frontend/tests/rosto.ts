@@ -2336,6 +2336,35 @@ for (const [what, deep, tall] of [['sulco raso', 1, 0.7], ['boca funda', 3, 1]] 
   ok('presa de orc anda com a mandíbula até o último vértice', (() => { const g = kinds[2].geometry; const a = g.morphAttributes.position.find((q) => q.name === 'jawOpen')!; return a.count === g.getAttribute('position').count && Math.abs(a.getY(a.count - 1)) > 0.1 })())
   const sizes = (['short', 'medium', 'long'] as const).map((size) => build({ teeth: { size } }).get('teeth')!)
   ok('curto, médio e longo são diferentes', !same(sizes[0], sizes[1]) && !same(sizes[1], sizes[2]), sizes.map(spread))
+  // Os molares de baixo pareciam papel amassado: facetas afiadas.
+  const back = (() => {
+    const g = plainRig.get('teeth')!.geometry
+    const [p, index, jaw] = [g.getAttribute('position'), [...g.index!.array], g.morphAttributes.position.find((q) => q.name === 'jawOpen')!]
+    const box = new THREE.Box3().setFromBufferAttribute(p as THREE.BufferAttribute)
+    const mx = (box.min.x + box.max.x) / 2
+    const far = (i: number) => Math.abs(jaw.getY(i)) > 0.1 && Math.abs(p.getX(i) - mx) > 0.33 * (box.max.x - box.min.x)
+    const at = (i: number) => new THREE.Vector3().fromBufferAttribute(p, i)
+    const sides = new Map<string, THREE.Vector3[]>()
+    for (let t = 0; t < index.length; t += 3) {
+      const tri = index.slice(t, t + 3)
+      if (!tri.every(far)) continue
+      const n = new THREE.Triangle(...(tri.map(at) as [THREE.Vector3, THREE.Vector3, THREE.Vector3])).getNormal(new THREE.Vector3())
+      for (const k of [0, 1, 2]) { const key = [tri[k], tri[(k + 1) % 3]].sort((a, b) => a - b).join(); sides.set(key, [...(sides.get(key) ?? []), n]) }
+    }
+    const bends = [...sides.values()].filter((v) => v.length === 2).map(([a, b]) => (a.angleTo(b) * 180) / Math.PI).sort((a, b) => a - b)
+    return { sharp: bends[Math.floor(0.95 * bends.length)], n: bends.length }
+  })()
+  ok('dentes de trás de baixo: sem facetas afiadas', back.n > 200 && back.sharp < 68, back)
+  // O canto do corte, com o forro aceso atrás, virava uma ponta vermelha por cima do bigode.
+  const corner = (() => {
+    const g = plainRig.get('inner')!.geometry
+    const [p, tone] = [g.getAttribute('position'), g.getAttribute('color')]
+    const [ids, box] = [[...Array(p.count).keys()], new THREE.Box3().setFromBufferAttribute(p as THREE.BufferAttribute)]
+    const [mx, half] = [(box.min.x + box.max.x) / 2, (box.max.x - box.min.x) / 2]
+    const top = (test: (u: number) => boolean) => Math.max(...ids.filter((i) => test(Math.abs(p.getX(i) - mx) / half)).map((i) => tone.getX(i)))
+    return [top((u) => u > 0.95), top((u) => u < 0.4)]
+  })()
+  ok('boca aberta: o forro escurece no canto', corner[0] < 0.03 * corner[1], corner)
   ok('sem dentes e sem língua: as peças somem, o resto fica', (() => { const p = build({ teeth: { kind: 'none' }, tongue: false }); return !p.has('teeth') && !p.has('tongue') && p.has('gums') && p.has('inner') })())
   ok('sem íris: só o globo', (() => { const p = build({ iris: false }, true); return p.has('globe') && !p.has('iris') && !p.has('pupil') && !p.has('painted') })())
   ok('língua fosca: a luz de trás não deixa clarão azulado', (plainRig.get('tongue')!.material as THREE.MeshStandardMaterial).roughness === 1)
