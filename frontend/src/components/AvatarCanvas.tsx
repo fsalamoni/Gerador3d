@@ -36,6 +36,7 @@ import {
   DEFAULT_LIVE,
   type AvatarLive,
   loadRecipe,
+  saveWhole,
   DEFAULT_VIEW,
   VIEW_REACH,
   modelMeshes,
@@ -51,8 +52,10 @@ import { detectFaceLandmarks } from '../lib/face-landmark-detect'
 import { undoDefaultMetal } from '../lib/gltf-metal'
 import { bakeSkinnedMeshes } from '../lib/bake-skinned'
 import { addMissingNormals } from '../lib/smooth-normals'
-import { sourceGeometry, uncut } from '../lib/face-rig'
+import { install, sourceGeometry, uncut } from '../lib/face-rig'
 import { applyRecipeOffthread } from '../lib/rig-offthread'
+import { readTexels } from '../lib/muzzle-rig'
+import { wearWhole, wholeFace, wholeOf } from '../lib/whole-head'
 import { thinFur } from '../lib/fur'
 import { bendNeck, neckAtRest, turnAtNeck, type NeckBend } from '../lib/neck-bend'
 import type { Bounds3 } from '../lib/copilot-client'
@@ -85,6 +88,8 @@ export interface AvatarCanvasHandle {
   /** Build the whole recipe (morphs + mouth/eyes/hair + colours) on the face
    * mesh. Same path the /obs view uses on load. Throws if no mesh. */
   buildFaceRig: (recipe: AvatarRecipe) => Promise<string[]>
+  /** Em que cabeça estão os pontos marcados agora (vai na receita, junto deles). */
+  headWhole: () => FaceLandmarks['whole']
   /** Apply only the recipe's colours (cheap, for live editing). */
   tintFaceRig: (recipe: AvatarRecipe) => void
   /** Enquadramento (aproximar e deslocar), na hora; quem chama guarda na receita. */
@@ -125,6 +130,8 @@ interface Props {
    * de desenho, e então aparece de uma vez, com a cabeça inteira no quadro. `false`: não abriu.
    * Usado pela mesa, onde ninguém ajusta a câmera e o quadro de cada jogador muda de formato. */
   onReady?: (ok: boolean) => void
+  /** O personagem ganhou a cabeça inteira ao abrir (um lado veio liso) e a receita dele mudou. Sem isto, vale só nesta tela. */
+  onWhole?: () => void
   className?: string
 }
 
@@ -171,7 +178,7 @@ function meshHasArkitMorphs(root: THREE.Object3D): boolean {
 }
 
 const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas(
-  { modelUrl, modelKind, transparent = false, interactive = false, recipe, onReady, className = '' },
+  { modelUrl, modelKind, transparent = false, interactive = false, recipe, onReady, onWhole, className = '' },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -188,6 +195,8 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
   /** Depois de montar o rosto: ombros parados e quadro no lugar. */
   const settleRef = useRef<((mesh: THREE.Mesh, lm: FaceLandmarks) => void) | null>(null)
   onReadyRef.current = onReady
+  const onWholeRef = useRef(onWhole)
+  onWholeRef.current = onWhole
 
   // Shared three state (assigned in the effect, read by the handle methods).
   const sceneRef = useRef<THREE.Scene | null>(null)
@@ -264,6 +273,22 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         const creature = known.presetId && face.points ? await c.creatureFace(sourceGeometry(m), m.material, upright(m)) : null
         return { ...known, ...(creature && { landmarks: creature }) }
       }).catch(() => ({})) : {})
+      const face = async (m: THREE.Mesh, found: FaceLandmarks, others?: boolean) => {
+        const got = { landmarks: found, detected: true, ...seen, ...await traits(m, found) }
+        const kept = wholeOf(m)
+        if (kept) return { ...got, landmarks: { ...got.landmarks, whole: kept } }
+        // Um lado da cabeça sem pintura: ela fica inteira na tela, e o rosto é procurado de novo, agora de frente e com os dois lados.
+        // Quem a desfez e manda achar o rosto outra vez a tem de volta.
+        const geo = sourceGeometry(m)
+        const made = !Array.isArray(m.material) && wholeFace(geo, got.landmarks, readTexels(m.material as THREE.MeshStandardMaterial, 1024))
+        if (!made) return got
+        const whole = wearWhole(m, geo, made.whole)
+        install(m, whole, whole) // o rosto montado na outra cabeça sai
+        const again = await detectFaceLandmarks(m, whole, upright(m), seen, others)
+        if (!again) return { ...got, landmarks: made }
+        const next = { landmarks: again, detected: true, ...seen, ...await traits(m, again) }
+        return { ...next, landmarks: { ...next.landmarks, whole: made.whole } }
+      }
       // Personagem em várias peças: o rosto pode não estar na maior (que costuma ser a roupa).
       // Primeiro cada peça como o arquivo a traz, da maior para a menor; só depois as outras posições.
       const count = (m: THREE.Mesh) => sourceGeometry(m).getAttribute('position')?.count ?? 0
@@ -272,10 +297,10 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         const found = await detectFaceLandmarks(piece, sourceGeometry(piece), upright(piece), seen, false)
         if (!found) continue
         faceMeshRef.current = piece
-        return { landmarks: found, detected: true, ...seen, ...await traits(piece, found) }
+        return face(piece, found, false)
       }
       const found = await detectFaceLandmarks(mesh, sourceGeometry(mesh), upright(mesh), seen)
-      if (found) return { landmarks: found, detected: true, ...seen, ...await traits(mesh, found) }
+      if (found) return face(mesh, found)
       const guess = (landmarks: FaceLandmarks) => ({ landmarks, detected: false })
       // Geometry-based estimate: snaps to the real surface + mirrors L/R, so it
       // works on stylized/drawn humanoids too. Falls back to a bbox guess.
@@ -319,6 +344,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       }
       return names
     },
+    headWhole: () => (faceMeshRef.current ? wholeOf(faceMeshRef.current) : undefined),
     tintFaceRig: (r) => {
       if (faceMeshRef.current) tintRecipe(faceMeshRef.current, r)
     },
@@ -585,8 +611,12 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
         const mesh = modelMeshes(root)[saved.meshIndex ?? -1] ?? faceMeshRef.current
         if (!mesh) return
         try {
-          await applyRecipeOffthread(mesh, saved)
+          const whole = await applyRecipeOffthread(mesh, saved, true)
           if (disposed) return
+          if (whole) {
+            saved = given || !onWholeRef.current ? { ...saved, landmarks: whole } : saveWhole(modelUrl ?? '', saved, whole)
+            onWholeRef.current?.()
+          }
           faceMeshRef.current = mesh
           turnToCamera(root, mesh, saved.landmarks, baseTurnRef.current)
           if (saved.landmarks) face = [mesh, saved.landmarks]

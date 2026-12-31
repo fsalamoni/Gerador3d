@@ -18,6 +18,7 @@ import { FUR_NAME } from './fur'
 import { presetById } from './creature-presets'
 import { IS_LOCAL } from './runtime'
 import { localGetRecipe, localPutRecipe } from './local-api'
+import { parseWhole } from './whole-head'
 
 export interface MaterialPatch {
   color?: string
@@ -245,6 +246,8 @@ export function parseRecipe(raw: unknown): AvatarRecipe | null {
       landmarks.points = lm.points as FaceLandmarks['points']
     }
     landmarks = healLips(landmarks)
+    const whole = parseWhole(lm.whole)
+    if (whole !== undefined) landmarks.whole = whole
   }
   const mat = (o.material ?? {}) as Record<string, unknown>
   return {
@@ -347,6 +350,14 @@ export async function saveView(url: string, view: AvatarView, fresh = DEFAULT_RE
   if (!url) return
   kept.set(rigKey(url), { ...kept.get(rigKey(url)), view, ...(live && { live }) })
   saveRecipe(url, { ...((await loadRecipe(url)) ?? fresh), savedAt: Date.now() })
+}
+
+/** O personagem ganhou a cabeça inteira ao abrir: grava, e um "Desfazer" devolve a do arquivo, que então fica. */
+export function saveWhole(url: string, before: AvatarRecipe, landmarks: FaceLandmarks): AvatarRecipe {
+  const next = { ...before, landmarks, savedAt: Date.now() }
+  if (before.landmarks) saveRecipe(url, { ...before, landmarks: { ...before.landmarks, whole: false } }, undefined, false)
+  saveRecipe(url, next)
+  return next
 }
 
 // ── Desfazer ──────────────────────────────────────────────────────────────────

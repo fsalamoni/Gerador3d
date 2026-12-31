@@ -151,7 +151,7 @@ export default function FaceRigPanel({
     return off > 0.2 * wide || ratio > 1.5 || ratio < 0.6
   })()
 
-  const showLandmarks = useCallback(({ points: detail, ...nine }: FaceLandmarks) => {
+  const showLandmarks = useCallback(({ points: detail, whole: _, ...nine }: FaceLandmarks) => {
     setMarks(nine)
     setPoints(detail)
     setActiveKey(null)
@@ -208,6 +208,8 @@ export default function FaceRigPanel({
         while (pending.current) {
           const next = { ...recipeRef.current, ...pending.current, meshIndex: a.getFaceMeshIndex(), savedAt: Date.now() }
           pending.current = null
+          // Os pontos são da cabeça que está na tela: a do arquivo ou a refeita a partir do lado bom.
+          if (next.landmarks) next.landmarks = { ...next.landmarks, whole: a.headWhole() }
           // Já vale como a receita atual: um ajuste feito durante a montagem parte dela. Se falhar, volta a anterior.
           const before = recipeRef.current
           recipeRef.current = next

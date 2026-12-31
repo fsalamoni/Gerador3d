@@ -189,6 +189,8 @@ export default function StudioPage() {
   const modelUrl = source.kind === 'none' ? '' : source.url
   // Versões salvas com nome: voltar a uma delas troca a receita e recarrega o personagem.
   const [reload, setReload] = useState(0)
+  // Personagem que ganhou a cabeça inteira ao abrir: o painel aberto relê os pontos.
+  const [wholes, setWholes] = useState(0)
   const [versions, setVersions] = useState<NamedRecipe[]>([])
   const [versionName, setVersionName] = useState('')
   const [versionNote, setVersionNote] = useState('')
@@ -356,6 +358,7 @@ export default function StudioPage() {
               modelUrl={source.kind === 'none' ? undefined : source.url}
               modelKind={source.kind === 'none' ? undefined : source.kind}
               interactive={rigMode}
+              onWhole={() => { setEdits((n) => n + 1); setWholes((n) => n + 1) }}
             />
 
             {rigMode && (
@@ -585,6 +588,7 @@ export default function StudioPage() {
         <div className="flex flex-col gap-4">
           {rigMode ? (
             <FaceRigPanel
+              key={wholes}
               avatar={avatarRef}
               modelUrl={source.kind === 'none' ? '' : source.url}
               auto={searchParams.get('rig') === '1'}
