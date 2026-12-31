@@ -459,7 +459,7 @@ export default function StudioPage() {
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
               <div className="mb-2 flex items-center justify-between">
                 <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Olhos e boca</p>
-                <button type="button" onClick={() => tune(DEFAULT_LIVE, true)} className="text-xs text-slate-400 hover:text-white">
+                <button type="button" onClick={() => tune({ ...DEFAULT_LIVE, bg: live.bg }, true)} className="text-xs text-slate-400 hover:text-white">
                   Padrão
                 </button>
               </div>
