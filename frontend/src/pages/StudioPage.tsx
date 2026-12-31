@@ -22,7 +22,7 @@ import LookFields from '../components/LookFields'
 import { useFaceTracking } from '../hooks/useFaceTracking'
 import BroadcastCard from '../components/BroadcastCard'
 import { jobName, subscribeJobs, fold } from '../lib/jobs-store'
-import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, VIEW_BODY, VIEW_REACH, VIEW_TURN, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, putVersion, redoCount, redoRecipe, restoreVersion, saveRecipe, saveView, undoCount, undoRecipe, type AvatarLive, type AvatarLook, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
+import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, VIEW_BODY, VIEW_REACH, VIEW_TURN, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, putVersion, redoCount, redoRecipe, restoreVersion, saveRecipe, saveView, stepRecipe, undoCount, undoRecipe, type AvatarLive, type AvatarLook, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
 import { upload3DModel } from '../lib/upload-service'
 import { IS_LOCAL } from '../lib/runtime'
 import type { FaceFrame } from '../lib/face-tracking'
@@ -375,7 +375,13 @@ export default function StudioPage() {
                   ['Refazer', redos, redoRecipe, Redo2, 'Traz de volta a mudança que você acabou de desfazer.']] as const).map(([label, count, run, Icon, title]) => count > 0 && (
                   <button
                     key={label} type="button" title={title}
-                    onClick={() => { if (run(modelUrl)) { setReload((n) => n + 1); setEdits((n) => n + 1) } }}
+                    onClick={() => {
+                      const step = stepRecipe(modelUrl, run)
+                      if (!step) return
+                      if (step.view) frame(step.view)
+                      else setReload((n) => n + 1)
+                      setEdits((n) => n + 1)
+                    }}
                     className="inline-flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1 text-xs font-medium text-slate-100 hover:bg-black/80"
                   >
                     <Icon className="h-3.5 w-3.5" /> {label}
@@ -436,7 +442,7 @@ export default function StudioPage() {
               </div>
               {([['zoom', 'Aproximar', 0.4, 2.5], ['x', 'Esquerda / direita', -VIEW_REACH, VIEW_REACH], ['y', 'Baixo / cima', -VIEW_REACH, VIEW_REACH], ['turn', 'Girar o personagem inteiro', -VIEW_TURN, VIEW_TURN], ['body', 'Girar só o corpo', -VIEW_BODY, VIEW_BODY]] as const).map(([key, label, min, max]) => (
                 <label key={key} className="mt-1 block text-xs text-slate-300">
-                  {label}
+                  {label} <span className="text-slate-500">{key === 'turn' || key === 'body' ? `${Math.round(view[key] ?? 0)}°` : `${Math.round((key === 'zoom' ? view.zoom : view[key] / VIEW_REACH) * 100)}%`}</span>
                   <input
                     type="range" min={min} max={max} step={key === 'turn' || key === 'body' ? 1 : 0.01} value={view[key] ?? 0} className="w-full"
                     onChange={(e) => frame({ ...view, [key]: Number(e.target.value) })}
@@ -452,7 +458,7 @@ export default function StudioPage() {
           {modelUrl && (
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
               <div className="mb-2 flex items-center justify-between">
-                <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Olhos, boca e fundo</p>
+                <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Olhos e boca</p>
                 <button type="button" onClick={() => tune(DEFAULT_LIVE, true)} className="text-xs text-slate-400 hover:text-white">
                   Padrão
                 </button>
@@ -490,8 +496,15 @@ export default function StudioPage() {
                   </button>
                 )}
               </label>
+              <p className="mt-1 text-[11px] text-slate-500">Vale na hora e fica guardado com o personagem. O OBS mostra igual.</p>
+            </div>
+          )}
+
+          {modelUrl && (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+              <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Fundo</p>
               <label className="mt-2 block text-xs text-slate-300">
-                Fundo
+                O que aparece atrás do personagem
                 <select
                   value={live.bg ? (live.bg in BACKGROUNDS ? live.bg : 'imagem') : ''}
                   onChange={(e) => (e.target.value === 'imagem' || e.target.value === 'trocar' ? bgInput.current?.click() : tune({ ...live, bg: e.target.value || undefined }, true))}
@@ -512,7 +525,7 @@ export default function StudioPage() {
                 }}
               />
               {bgError && <p role="alert" className="mt-1 text-[11px] text-red-300">Não consegui abrir essa imagem. Tente em JPG ou PNG.</p>}
-              <p className="mt-1 text-[11px] text-slate-500">Vale na hora e fica guardado com o personagem. O OBS mostra igual.</p>
+              <p className="mt-1 text-[11px] text-slate-500">Sem fundo, o OBS mostra só o personagem sobre a sua cena. Fica guardado com o personagem.</p>
             </div>
           )}
 

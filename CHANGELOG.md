@@ -2,6 +2,17 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.110 — 2026-12-31 (desfazer o enquadramento na hora, ordem da Biblioteca, fundo em cartão próprio)
+
+- Estúdio: Desfazer e Refazer que só mudam o enquadramento (aproximar, mover, girar) aplicam na hora, sem recarregar o
+  personagem (`stepRecipe`). Antes o personagem aparecia uns segundos sem o rosto montado. Medido no PC do dono com o
+  Tabaxi preto: 4,1 s antes, 0,1 s depois. Qualquer outra mudança desfeita ainda recarrega.
+- Biblioteca: ordem da lista ao lado da busca (mais recentes, mais antigos, por nome); a escolha fica guardada no
+  navegador do app. Não muda o personagem nem vai ao OBS.
+- Estúdio, Enquadramento: cada controle mostra o valor (aproximação e posição em %, giros em graus).
+- Estúdio: o "Fundo" saiu do cartão "Olhos e boca" e ganhou cartão próprio.
+- Não testado: câmera real e OBS de verdade.
+
 ## 0.7.109 — 2026-12-31 (Configuração com um botão, todo personagem de frente, girar só o corpo)
 
 - Configuração com um botão só ("Iniciar configuração"): o app examina o PC (placa, driver, disco, o que já existe),
