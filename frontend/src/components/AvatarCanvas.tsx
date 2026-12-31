@@ -468,12 +468,15 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
     pmrem.dispose()
     const hemi = new THREE.HemisphereLight(0xffffff, 0x444455, 0.15)
     scene.add(hemi)
+    /** As luzes giram com a câmera: girar o personagem não muda de que lado ele é iluminado. */
+    const lamps = new THREE.Group()
+    scene.add(lamps)
     const key = new THREE.DirectionalLight(0xfff4e8, 1.35)
     key.position.set(1.2, 1.6, 2)
-    scene.add(key)
+    lamps.add(key)
     const rim = new THREE.DirectionalLight(0xdfe8ff, 0.4)
     rim.position.set(-1.5, 1, -2)
-    scene.add(rim)
+    lamps.add(rim)
 
     const markers = new THREE.Group()
     scene.add(markers)
@@ -496,8 +499,11 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       ? 'none'
       : (modelKind ?? (modelUrl.toLowerCase().endsWith('.vrm') ? 'vrm' : 'glb'))
 
-    function setHeadCam(y: number, dist: number) {
-      camera.position.set(0, y, dist)
+    function setHeadCam(y: number, dist: number, turn = 0) {
+      // Girar o personagem = dar a volta nele com a câmera e as luzes: a pose da cabeça e o pescoço seguem intocados.
+      const a = THREE.MathUtils.degToRad(-turn)
+      lamps.rotation.y = scene.environmentRotation.y = a
+      camera.position.set(Math.sin(a) * dist, y, Math.cos(a) * dist)
       camera.lookAt(0, y, 0)
       if (controls) {
         controls.target.set(0, y, 0)
@@ -524,7 +530,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
       const v = interactive ? DEFAULT_VIEW : viewRef.current // ao marcar pontos, o rosto fica sempre no meio
       const half = Math.max(fit.halfH, fit.halfW / camera.aspect) / v.zoom // meia altura do que aparece
-      setHeadCam(fit.y, half / tan)
+      setHeadCam(fit.y, half / tan, v.turn)
       // Desloca a imagem, não a câmera: com a câmera andando, o personagem no canto era visto de lado e de cima, como se estivesse torto.
       const [w, h] = [container!.clientWidth || 1, container!.clientHeight || 1]
       // ponytail: limite fixo; o centro do rosto nunca passa de 0,6 de meia tela. Trocar por um que dependa do zoom se alguém precisar do canto.

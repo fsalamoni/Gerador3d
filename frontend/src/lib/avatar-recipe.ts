@@ -56,8 +56,13 @@ export interface AvatarRecipe {
   savedAt: number
 }
 
-/** `zoom` 1 = cabeça inteira com folga; `x`/`y` deslocam o personagem em meias-telas (direita e cima positivos). */
-export interface AvatarView { zoom: number; x: number; y: number }
+/**
+ * `zoom` 1 = cabeça inteira com folga; `x`/`y` deslocam o personagem em meias-telas (direita e cima positivos).
+ * `turn` gira o personagem inteiro em graus, para acertar à mão quem veio um tanto de lado.
+ */
+export interface AvatarView { zoom: number; x: number; y: number; turn?: number }
+/** Até onde o "Girar" vai, em graus para cada lado. */
+export const VIEW_TURN = 90
 export const DEFAULT_VIEW: AvatarView = { zoom: 1, x: 0, y: 0 }
 /** Até onde o enquadramento desloca o personagem, em meias-telas: além disso o rosto saía do quadro. */
 export const VIEW_REACH = 0.6
@@ -267,7 +272,7 @@ export function parseRecipe(raw: unknown): AvatarRecipe | null {
 function parseView(raw: unknown): AvatarView | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const v = raw as Record<string, unknown>
-  return { zoom: num(v.zoom, 0.3, 3) ?? 1, x: num(v.x, -1.5, 1.5) ?? 0, y: num(v.y, -1.5, 1.5) ?? 0 }
+  return { zoom: num(v.zoom, 0.3, 3) ?? 1, x: num(v.x, -1.5, 1.5) ?? 0, y: num(v.y, -1.5, 1.5) ?? 0, turn: num(v.turn, -VIEW_TURN, VIEW_TURN) ?? 0 }
 }
 
 function parseLive(raw: unknown): AvatarLive | undefined {

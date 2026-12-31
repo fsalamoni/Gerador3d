@@ -284,6 +284,7 @@ const tinted = (parts: string[], irisSeen?: boolean) => {
   return ((eyes.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHex()
 }
 ok('íris pintada guarda a cor dela; a escolhida à mão vale', tinted(['iris', 'painted'], true) === 0x112233 && tinted(['iris', 'painted']) === 0xff0000 && tinted(['iris', 'eyeball'], true) === 0xff0000)
+ok('o giro do personagem fica na receita, dentro do limite', parseRecipe({ ...DEFAULT_RECIPE, view: { zoom: 1, x: 0, y: 0, turn: 35 } })?.view?.turn === 35 && parseRecipe({ ...DEFAULT_RECIPE, view: { zoom: 1, x: 0, y: 0, turn: 400 } })?.view?.turn === 90 && parseRecipe({ ...DEFAULT_RECIPE, view: { zoom: 1, x: 0, y: 0 } })?.view?.turn === 0)
 ok('a marca de cor lida sobrevive ao link', parseRecipe({ ...DEFAULT_RECIPE, irisColor: '#ff0000', irisSeen: true })?.irisSeen === true)
 ok('o tipo reconhecido fica guardado na receita', parseRecipe({ ...DEFAULT_RECIPE, seenAs: 'reptile' })?.seenAs === 'reptile' && parseRecipe({ ...DEFAULT_RECIPE, seenAs: 3 })?.seenAs === undefined)
 
