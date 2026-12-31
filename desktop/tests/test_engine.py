@@ -184,6 +184,56 @@ try:
 finally:
     ls.provision_hunyuan = orig_h
 
+# configuração com um botão: o plano sai do que o PC tem, antes de baixar qualquer coisa
+RTX = {"name": "NVIDIA GeForce RTX 4060", "vramGb": 8.0, "driver": "560.94", "cap": 8.9}
+def plan(gpu, free=200, cards=("Intel(R) UHD Graphics",), ready=(), weights=False):
+    d = {"rigging": {"ready": "blender" in ready}, "generation": {"ready": "generation" in ready, "hunyuan": "hunyuan" in ready}}
+    with mock.patch.object(ls, "_nvidia", return_value=gpu), mock.patch.object(ls, "_display_cards", return_value=list(cards)), \
+         mock.patch.object(ls, "_free_gb", return_value=free), mock.patch.object(ls, "diagnostics", return_value=d), \
+         mock.patch.object(ls, "_weights_ok", side_effect=lambda t: weights or t == "blender"):
+        return {i["id"]: i for i in client.get("/api/local/setup").json()["items"]}
+states = lambda p: [p[k]["state"] for k in ("blender", "generation", "hunyuan")]
+p = plan(RTX, ready=("blender",))
+check("plano: placa de 8 GB instala tudo", states(p) == ["installed", "install", "install"])
+p = plan({**RTX, "vramGb": 6.0}, ready=("blender",))
+check("plano: placa de 6 GB fica sem a alta qualidade, com o motivo", states(p) == ["installed", "install", "blocked"] and "6 GB" in p["hunyuan"]["reason"] and not p["hunyuan"]["yours"])
+p = plan(None, ready=("blender",))
+check("plano: sem NVIDIA não baixa nada e diz a placa que achou", states(p) == ["installed", "blocked", "blocked"] and "Intel" in p["generation"]["reason"] and "text" not in p)
+p = plan(None, cards=("NVIDIA GeForce RTX 3060",), ready=("blender",))
+check("plano: NVIDIA sem driver manda instalar o driver", p["generation"]["driver"] and p["generation"]["yours"] and p["generation"]["state"] == "blocked")
+check("plano: driver antigo", plan({**RTX, "driver": "471.11"})["generation"]["driver"])
+check("plano: placa antiga demais", states(plan({**RTX, "name": "GTX 1080", "cap": 6.1}, ready=("blender",)))[1] == "blocked")
+p = plan(RTX, free=15, ready=("blender",))
+check("plano: disco para uma parte só", states(p) == ["installed", "install", "blocked"] and p["hunyuan"]["yours"] and "depois do resto" in p["hunyuan"]["reason"])
+check("plano: disco cheio", states(plan(RTX, free=3, ready=("blender",))) == ["installed", "blocked", "blocked"])
+check("plano: programa sem os modelos ainda falta", states(plan(RTX, ready=("blender", "generation", "hunyuan"))) == ["installed", "install", "install"])
+check("plano: tudo pronto", states(plan(RTX, ready=("blender", "generation", "hunyuan"), weights=True)) == ["installed"] * 3)
+
+# a cadeia: um pedido só, a tela nunca vê "terminou" no meio, e a falha sobrevive a reabrir
+def chain(broken=None):
+    ran, seen_done = [], []
+    def fake(step):
+        def run(data_dir):
+            ran.append(step)
+            ls._pset(ok=step != broken, error="caiu a internet" if step == broken else None)
+            ls._pset(active=False, done=True)
+            seen_done.append(client.get("/api/local/provision/status").json()["done"])
+        return run
+    ls.PROVISION.update(active=True, done=False)
+    with mock.patch.multiple(ls, provision_blender=fake("blender"), provision_generation=fake("generation"), provision_hunyuan=fake("hunyuan")):
+        ls.run_setup(data, ["blender", "generation", "hunyuan"])
+    return ran, seen_done, client.get("/api/local/provision/status").json()
+ran, mid, st = chain()
+check("cadeia: instala as três partes e só termina no fim", ran == ["blender", "generation", "hunyuan"] and not any(mid) and st["done"] and st["ok"] and not st["active"])
+ran, mid, st = chain("generation")
+p = plan(RTX, ready=("blender", "generation"), weights=True)
+check("cadeia: falha para ali, e a metade instalada não passa por pronta", ran == ["blender", "generation"] and not st["ok"]
+      and p["generation"]["error"] == "caiu a internet" and states(p) == ["installed", "install", "install"])
+chain()
+check("cadeia: tentar de novo limpa a falha", states(plan(RTX, ready=("blender", "generation", "hunyuan"), weights=True)) == ["installed"] * 3)
+with mock.patch.object(ls, "setup_info", return_value={"items": []}):
+    check("configurar sem nada a fazer -> 409", client.post("/api/local/provision", json={"target": "setup"}).status_code == 409)
+
 # config get/set backend
 cfg = client.get("/api/local/config").json()
 check("config has backend + list", "backend" in cfg and isinstance(cfg.get("backends"), list))

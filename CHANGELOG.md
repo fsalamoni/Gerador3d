@@ -2,6 +2,23 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.109 — 2026-12-31 (Configuração com um botão, todo personagem de frente, girar só o corpo)
+
+- Configuração com um botão só ("Iniciar configuração"): o app examina o PC (placa, driver, disco, o que já existe),
+  mostra o que vai instalar com o tamanho, pede a permissão uma vez e instala tudo em sequência (`GET /api/local/setup`,
+  alvo `setup` no provision). Os modelos baixam já na instalação, e não mais na primeira criação. Depois a tela lista
+  "Instalado" e "Não instalado" com o motivo de cada parte (sem placa NVIDIA, placa de 6 GB, driver antigo, disco).
+  Falha no meio fica guardada em `setup.json` e vira "Tentar de novo". Escolhas manuais foram para o "Avançado".
+- Painel: o aviso "Falta instalar uma parte" só aparece quando há o que instalar ou algo que a pessoa resolve; em PC
+  sem placa NVIDIA ele não sumia nunca.
+- Todo personagem de frente também quando vem pouco virado (entre 3 e 25 graus): a direção sai da simetria da cabeça
+  (`headAcross`, em `whole-head.ts`). Custa de 0,2 a 0,4 s ao abrir. Quem foi acertado à mão com "Girar" nessa faixa
+  precisa zerar o giro.
+- Estúdio, Enquadramento: "Girar só o corpo" (`view.body`, até 60 graus), com a cabeça parada; o controle anterior
+  passou a se chamar "Girar o personagem inteiro". Vale no OBS e no Desfazer. Não age em VRM nem em modelo sem rosto
+  montado; "Centralizar" zera os dois giros; o GLB exportado não leva os giros.
+- Não testado: instalação de verdade em PC limpo, placas reais de 6 e 8 GB, internet lenta; câmera real e OBS de verdade.
+
 ## 0.7.108 — 2026-12-31 (cabeça inteira e de frente, girar o personagem)
 
 - Cabeça inteira (`whole-head.ts`, novo): de uma imagem quase de perfil o gerador inventa o lado que não vê, liso e sem

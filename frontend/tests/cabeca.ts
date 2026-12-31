@@ -13,7 +13,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { FaceLandmarks, V3 } from '../src/lib/face-frame'
 import { DEFAULT_RECIPE, loadRecipe, parseRecipe, saveRecipe, saveWhole, undoCount, undoRecipe } from '../src/lib/avatar-recipe'
-import { findWhole, wearWhole, wholeFace, wholeOf } from '../src/lib/whole-head'
+import { findWhole, headAcross, wearWhole, wholeFace, wholeOf } from '../src/lib/whole-head'
 
 let fail = 0
 const ok = (name: string, cond: boolean, extra?: unknown) => {
@@ -62,6 +62,18 @@ for (const kind of ['inteiro', 'cicatriz', 'cabelo', 'outra'] as const) {
   const b = bust(kind)
   // cicatriz: um pedaço sem pintura; cabelo: volume pintado de um lado só; outra: o lado liso não tem nada a ver com o bom.
   ok(`${kind}: fica como veio`, findWhole(b.geo, b.lm, b.texel) === null)
+}
+{
+  const b = bust('inteiro')
+  const [l, r] = [b.lm.eyeLeft, b.lm.eyeRight]
+  const n = headAcross(b.geo, b.lm)
+  // Os olhos marcados erram mais de 10°; a forma da cabeça, não.
+  ok('de frente: vale a forma da cabeça, e não os pontos', !!n && Math.abs(Math.atan2(-n[2], n[0]) - TURN) < 0.02 && Math.abs(Math.atan2(l[2] - r[2], r[0] - l[0]) - TURN) > 0.15, n)
+  const up = (p: V3, y: number): V3 => [p[0], p[1] + y, p[2]]
+  const level = headAcross(b.geo, { ...b.lm, eyeRight: up(r, 0.05), mouthRight: up(b.lm.mouthRight, 0.05) })
+  ok('de frente: só tomba quando os olhos e a boca concordam com a forma', !!level && level[1] === 0, level)
+  const o = bust('outra').lm
+  ok('de frente: arquivo de cabeça para baixo não se arrisca', headAcross(b.geo, { ...b.lm, eyeLeft: o.mouthLeft, eyeRight: o.mouthRight, mouthLeft: o.eyeLeft, mouthRight: o.eyeRight, lowerLip: o.eyeLeft }) === null)
 }
 if (whole) {
   const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial())

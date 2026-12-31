@@ -35,6 +35,13 @@ turnAtNeck(root, neck); scene.updateMatrixWorld(true)
 ;(scene.onBeforeRender as () => void)()
 const turned = root.localToWorld(shoulder.clone())
 ok('com a cabeça virada, o ombro volta ao lugar', turned.distanceTo(stood) > 0.1 && turned.applyMatrix4(neck.uNeckUndo.value).distanceTo(stood) < 1e-6)
+const still = neck.uNeckBody.value.equals(neck.uNeckUndo.value)
+neck.body = 0.5
+;(scene.onBeforeRender as () => void)()
+const aside = stood.clone().sub(neck.pivot).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.5).add(neck.pivot)
+ok('girar só o corpo: o ombro gira em volta do pescoço, com a cabeça em qualquer pose', still && aside.distanceTo(stood) > 0.1 && root.localToWorld(shoulder.clone()).applyMatrix4(neck.uNeckBody.value).distanceTo(aside) < 1e-6)
+ok('girar só o corpo: quem é cabeça se decide no lugar de antes do giro', bent.includes('uNeckMap, ((uNeckUndo *') && bent.includes('mix(uNeckBody * neckAt, neckAt, neckTurn())'))
+neck.body = 0
 ok('a cabeça gira em volta do pescoço', middle.length() > 0 && root.localToWorld(neck.pivot.clone().sub(neck.home).applyQuaternion(neck.rest.clone().invert()).divide(root.scale)).distanceTo(neck.pivot) < 1e-6)
 
 // Tabaxi: cabeça larga sem pescoço à vista, ombreira que sobe até os olhos e aljava solta encostada na bochecha.

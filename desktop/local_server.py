@@ -488,6 +488,8 @@ def _plog(line):
 
 def _pset(**kw):
     with _PLOCK:
+        if PROVISION.get("chain"):  # no meio da cadeia, o fim de um passo não é o fim da instalação
+            kw = {k: v for k, v in kw.items() if k not in ("active", "done")}
         PROVISION.update(kw)
 
 
@@ -516,8 +518,80 @@ def _run(cmd, cwd=None, env=None, timeout=7200):
                            f"para tentar outra vez. (código {proc.returncode}: {Path(str(cmd[0])).name})")
 
 
-# Espaço livre mínimo (GB) para começar cada instalação; medido no PC: ~25 GB no total.
-NEED_GB = {"generation": 8, "hunyuan": 15, "blender": 2}
+# Espaço livre mínimo (GB) para começar cada passo, com os modelos; medido no PC: ~7 e ~18 GB ficam.
+NEED_GB = {"generation": 10, "hunyuan": 20, "blender": 2}
+# Download de cada passo (GB), para o pedido de permissão.
+DOWNLOAD_GB = {"generation": 5, "hunyuan": 18, "blender": 0.4}
+WEIGHTS_GB = {"generation": 1.6, "hunyuan": 17.6}
+# Modelos de cada passo: repositório, o que baixar e os arquivos grandes que provam que chegou tudo.
+WEIGHTS = {
+    "generation": [("stabilityai/TripoSR", ["config.yaml", "model.ckpt"], ["model.ckpt"]),
+                   ("facebook/dino-vitb16", ["config.json"], [])],
+    "hunyuan": [("tencent/Hunyuan3D-2mini", ["hunyuan3d-dit-v2-mini/*", "hunyuan3d-vae-v2-mini-turbo/*"],
+                 ["hunyuan3d-dit-v2-mini/model.fp16.safetensors",
+                  "hunyuan3d-vae-v2-mini-turbo/model.fp16.safetensors"]),
+                ("tencent/Hunyuan3D-2", ["hunyuan3d-delight-v2-0/*", "hunyuan3d-paint-v2-0-turbo/*"],
+                 ["hunyuan3d-delight-v2-0/unet/diffusion_pytorch_model.safetensors",
+                  "hunyuan3d-paint-v2-0-turbo/unet/diffusion_pytorch_model.bin"])],
+}
+
+
+def _hf_repo(repo: str) -> Path:
+    env = os.environ
+    hub = env.get("HUGGINGFACE_HUB_CACHE") or os.path.join(
+        env.get("HF_HOME") or os.path.join(env.get("XDG_CACHE_HOME") or Path.home() / ".cache", "huggingface"), "hub")
+    return Path(hub).expanduser() / ("models--" + repo.replace("/", "--"))
+
+
+def _weights_ok(target: str) -> bool:
+    return all(any(_hf_repo(repo).glob(f"snapshots/*/{f}"))
+               for repo, _, files in WEIGHTS.get(target, []) for f in files)
+
+
+def _repo_gb(repo: str) -> float:
+    total = 0
+    for f in _hf_repo(repo).rglob("*"):
+        try:
+            if f.is_file() and not f.is_symlink():
+                total += f.stat().st_size
+        except OSError:
+            pass  # arquivo provisório que acabou de ganhar o nome final
+    return total / 2**30
+
+
+def _fetch_weights(py, target: str, start: int, end: int):
+    """Baixa já os modelos: antes ficavam para a primeira criação, que parecia travada por horas.
+    O progresso vai de `start` a `end` pelo que já chegou ao disco."""
+    if _weights_ok(target):
+        return
+    _plog("Baixando os modelos (a parte maior; se a internet cair, segue de onde parou)...")
+    code = (_SEE_PYLIBS + "import json; from huggingface_hub import snapshot_download\n"
+            "for repo, keep, skip in json.loads(sys.argv[1]):\n"
+            "    print('baixando', repo, flush=True)\n"
+            "    snapshot_download(repo, allow_patterns=keep, ignore_patterns=skip, resume_download=True)\n")
+    jobs = json.dumps([[repo, keep, genbackends.REPETIDOS] for repo, keep, _ in WEIGHTS[target]])
+    stop = threading.Event()
+
+    def watch():
+        while not stop.wait(3):
+            got = sum(_repo_gb(repo) for repo, _, _ in WEIGHTS[target])
+            _pset(progress=min(end, start + int((end - start) * got / WEIGHTS_GB[target])))
+
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        for wait in (5, 30, None):
+            try:
+                _run([py, "-c", code, jobs], env={**os.environ, "HF_HUB_DISABLE_PROGRESS_BARS": "1"}, timeout=6 * 3600)
+                break
+            except RuntimeError:
+                if wait is None:
+                    raise
+                _plog(f"o download parou; tentando de novo em {wait} s ...")
+                time.sleep(wait)
+    finally:
+        stop.set()
+    if not _weights_ok(target):
+        raise RuntimeError("Os modelos não chegaram inteiros. Confira a internet e tente de novo.")
 
 
 def _free_gb(path) -> float:
@@ -692,7 +766,7 @@ def ensure_generation_env(data_dir: Path, force=False):
             _DEPS_HEALED["done"] = _deps_chain_ok(py)
             _plog("Dependências de geração reparadas com sucesso."
                   if _DEPS_HEALED["done"] else
-                  "Reparo parcial — rode 'Instalar Geração 3D' na Configuração.")
+                  "Reparo parcial. Abra a Configuração e reinstale a criação em 3D no Avançado.")
         except Exception as e:  # noqa: BLE001
             _plog(f"Falha ao reparar dependências: {e}")
 
@@ -800,16 +874,17 @@ def provision_generation(data_dir: Path):
 
         _plog("Verificando a instalação (import de fumaça)...")
         _selftest_imports(py, extra_paths=[str(tdir)])
+        _pset(progress=94)
+        _fetch_weights(py, "generation", 94, 99)
 
         _CUDA_CACHE["checked"] = False  # re-checa CUDA/GPU depois de instalar o torch
         _CUDA_CACHE["gpu_checked"] = False
         _pset(progress=100, ok=True)
-        _plog("Geração 3D instalada e VERIFICADA! Você já pode gerar imagem → 3D.")
+        _plog("Geração 3D instalada e VERIFICADA! Você já pode criar em 3D a partir de uma imagem.")
     except Exception as e:  # noqa: BLE001
         _pset(ok=False, error=str(e)[:500])
         _plog(f"ERRO: {e}")
-        _plog("Dica: clique em 'Instalar Geração 3D' de novo — ele repara as "
-              "versões. Se persistir, me envie o log acima.")
+        _plog("Dica: abra a Configuração e clique em 'Tentar de novo'; ela repara as versões.")
     finally:
         _pset(active=False, done=True)
 
@@ -834,7 +909,7 @@ def provision_hunyuan(data_dir: Path):
 
     Não compila nada: a cor usa o rasterizador em PyTorch (worker-3dgen/torch_rasterizer.py)
     e bibliotecas próprias em pylibs-textura, num processo separado.
-    O modelo (~2-3 GB) é baixado na 1ª geração.
+    Baixa também os modelos de forma e de cor (~18 GB).
     """
     try:
         py = sys.executable
@@ -850,7 +925,7 @@ def provision_hunyuan(data_dir: Path):
         pronto = (hdir / "hy3dgen").exists() and _hy3dgen_ok(py, hdir)
         if not pronto:
             _ensure_torch(py, cons)
-        _pset(progress=40)
+        _pset(progress=8)
         if not (hdir / "hy3dgen").exists():
             _plog("Baixando o repositório Hunyuan3D-2 (código do pipeline)...")
             zpath = data_dir / "hunyuan3d2.zip"
@@ -867,7 +942,7 @@ def provision_hunyuan(data_dir: Path):
                 zpath.unlink()
             except Exception:
                 pass
-        _pset(progress=58)
+        _pset(progress=10)
 
         # Instala as deps do Hunyuan SEM torch/torchvision (já instalados com
         # CUDA), sem o app web (gradio/fastapi/uvicorn), e — CRÍTICO — sem
@@ -895,7 +970,7 @@ def provision_hunyuan(data_dir: Path):
             _plog("Instalando dependências do Hunyuan3D (travadas por constraints)...")
             _run([py, "-m", "pip", "install", "--no-warn-script-location",
                   "-c", str(cons), "-r", str(filtered)])
-        _pset(progress=85)
+        _pset(progress=14)
 
         # Reafirma o conjunto compatível com o TripoSR. Se um ambiente anterior
         # foi quebrado por uma instalação antiga do Hunyuan, isto o conserta —
@@ -903,7 +978,7 @@ def provision_hunyuan(data_dir: Path):
         _plog("Garantindo libs compatíveis com o TripoSR (reparo)...")
         _pin(py, "transformers==4.35.0", "huggingface_hub==0.17.3", "tokenizers==0.14.1",
              "numpy==1.26.4", _DIFFUSERS)
-        _pset(progress=92)
+        _pset(progress=16)
 
         # Só diz "instalado" se o pipeline de forma importa de verdade (faltava o diffusers e o
         # app caía para o TripoSR sem avisar).
@@ -921,14 +996,14 @@ def provision_hunyuan(data_dir: Path):
                   "tokenizers==0.20.3", "accelerate==1.1.1", "fast-simplification==0.1.9"])
         except Exception as e:  # noqa: BLE001
             _plog(f"Aviso: bibliotecas de cor não instaladas ({e}); a forma funciona sem elas.")
+        _pset(progress=18)
+        _fetch_weights(py, "hunyuan", 18, 96)
         _pset(progress=96)
 
         # O backend importa `hy3dgen` via sys.path (não precisa de pip install -e).
         set_backend(data_dir, "hunyuan-mini")
         _pset(progress=100, ok=True)
-        _plog("Hunyuan3D-2mini instalado! Selecionado como modelo de geração. "
-              "O modelo de forma é baixado na 1ª geração; os de cor (cerca de 17 GB), "
-              "na 1ª geração com cor.")
+        _plog("Hunyuan3D-2mini instalado! Selecionado como modelo de geração.")
     except Exception as e:  # noqa: BLE001
         _pset(ok=False, error=str(e)[:500])
         _plog(f"ERRO: {e}")
@@ -988,11 +1063,17 @@ def provision_blender(data_dir: Path):
                         "--", "--out", str(tmpl_out)], env=env, timeout=600)
 
         cfg = data_dir / "engine_config.json"
-        cfg_data = {"blender": str(blender_exe), "blender_user_scripts": str(scripts)}
+        try:
+            cfg_data = json.loads(cfg.read_text("utf-8"))  # guarda o modelo de criação já escolhido
+        except Exception:
+            cfg_data = {}
+        cfg_data.update({"blender": str(blender_exe), "blender_user_scripts": str(scripts)})
         if tmpl_out.exists() and tmpl_out.stat().st_size > 0:
             cfg_data["template"] = str(tmpl_out)
             os.environ["RIG_TEMPLATE_PATH"] = str(tmpl_out)
         cfg.write_text(json.dumps(cfg_data), "utf-8")
+        if not rigmod.find_template():
+            raise RuntimeError("O Blender foi baixado, mas não conseguiu montar o rosto. Tente de novo.")
         _pset(progress=100, ok=True)
         _plog("Blender provisionado com sucesso! Rigging pronto.")
     except Exception as e:  # noqa: BLE001
@@ -1111,6 +1192,154 @@ def diagnostics(data_dir: Path):
 
 
 # ──────────────────────────────────────────────────────────────────────────────
+# Configuração com um botão: olha o PC, monta o plano e instala em cadeia
+# ──────────────────────────────────────────────────────────────────────────────
+
+def _nvidia():
+    """Placa NVIDIA pelo driver (nvidia-smi), que responde antes de baixar qualquer coisa."""
+    exe = shutil.which("nvidia-smi") or r"C:\Windows\System32\nvidia-smi.exe"
+    for extra in (",compute_cap", ""):  # driver antigo não conhece compute_cap e recusa a pergunta toda
+        try:
+            r = subprocess.run([exe, "--query-gpu=name,memory.total,driver_version" + extra,
+                                "--format=csv,noheader,nounits"], capture_output=True, text=True, errors="replace",
+                               timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            found = []
+            for line in r.stdout.splitlines() if r.returncode == 0 else []:
+                name, mem, driver, *cap = [c.strip() for c in line.split(",")]
+                found.append({"name": name, "vramGb": round(float(mem) / 1024, 1), "driver": driver,
+                              "cap": float(cap[0]) if cap else 0.0})
+            if found:
+                return max(found, key=lambda g: g["vramGb"])
+        except Exception:
+            pass
+    return None
+
+
+def _display_cards():
+    """Nomes das placas de vídeo no Windows, de qualquer marca."""
+    names = []
+    try:
+        import winreg
+        base = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+        for i in range(16):
+            try:
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, f"{base}\\{i:04d}") as k:
+                    names.append(str(winreg.QueryValueEx(k, "DriverDesc")[0]))
+            except OSError:
+                pass
+    except ImportError:
+        pass
+    return list(dict.fromkeys(names))
+
+
+def _setup_state(data_dir: Path) -> dict:
+    try:
+        return dict(json.loads((data_dir / "setup.json").read_text("utf-8"))["failed"])
+    except Exception:
+        return {}
+
+
+def _setup_mark(data_dir: Path, step: str, error):
+    """Guarda a falha em disco: metade instalada parece pronta, e o aviso tem de sobreviver a fechar o app."""
+    failed = _setup_state(data_dir)
+    failed.pop(step, None)
+    if error:
+        failed[step] = error
+    (data_dir / "setup.json").write_text(json.dumps({"failed": failed}), "utf-8")
+
+
+def _gpu_problem(gpu, cards):
+    """Por que este PC não cria em 3D; None se cria. O segundo valor diz se o driver resolve."""
+    if not gpu:
+        nv = next((c for c in cards if "nvidia" in c.lower()), None)
+        if nv:
+            return f"A placa {nv} está no PC, mas o driver da NVIDIA não respondeu. Instale o driver atual e verifique de novo.", True
+        seen = f" Encontrei: {', '.join(cards)}." if cards else ""
+        return ("A criação em 3D precisa de uma placa de vídeo NVIDIA, e não encontrei nenhuma neste PC." + seen +
+                " Você ainda pode inserir um 3D pronto na Biblioteca e usar na câmera."), False
+    if gpu["cap"] and gpu["cap"] < 7.5:
+        return (f"A {gpu['name']} é de uma geração que a biblioteca de criação não atende mais. "
+                "Funciona da GTX 16 e da RTX 20 em diante."), False
+    if gpu["vramGb"] < 5.5:
+        return f"A {gpu['name']} tem {gpu['vramGb']:g} GB de memória, e a criação em 3D precisa de pelo menos 6 GB.", False
+    if int(gpu["driver"].split(".")[0] or 0) < 528:
+        return f"O driver da NVIDIA ({gpu['driver']}) é antigo demais. Instale o driver atual e verifique de novo.", True
+    return None, False
+
+
+def setup_info(data_dir: Path) -> dict:
+    """O que o PC tem e o destino de cada parte: installed, install, blocked ou later."""
+    d = diagnostics(data_dir)
+    gpu, cards, free, failed = _nvidia(), _display_cards(), _free_gb(data_dir), _setup_state(data_dir)
+    problem, driver = _gpu_problem(gpu, cards)
+    ready = {"blender": d["rigging"]["ready"], "generation": d["generation"]["ready"], "hunyuan": d["generation"]["hunyuan"]}
+    items, left = [], free
+    for step in ("blender", "generation", "hunyuan"):
+        it = {"id": step, "state": "install", "reason": "", "error": failed.get(step), "driver": False, "yours": False,
+              "downloadGb": DOWNLOAD_GB[step], "needGb": NEED_GB[step]}
+        items.append(it)
+        if ready[step] and not it["error"] and _weights_ok(step):
+            it["state"] = "installed"
+            continue
+        why = None
+        if step != "blender" and problem:
+            why, it["driver"], it["yours"] = problem, driver, driver
+        elif step == "hunyuan" and gpu["vramGb"] < 7.5:
+            why = (f"Sua placa tem {gpu['vramGb']:g} GB de memória, e esta parte precisa de 8 GB. "
+                   "A criação em 3D funciona sem ela, com forma e cor mais simples.")
+        elif step == "hunyuan" and items[1]["state"] == "blocked":
+            why = "Vem depois da criação em 3D, que ainda não pode ser instalada."
+        elif left < NEED_GB[step]:
+            it["yours"] = True
+            why = (f"Falta espaço em disco: esta parte precisa de {NEED_GB[step]} GB livres, e sobram {max(left, 0):.0f} GB"
+                   f"{' depois do resto' if left < free else ''}. Libere espaço e verifique de novo.")
+        if why:
+            it.update(state="blocked", reason=why)
+            continue
+        left -= NEED_GB[step]
+        if step == "hunyuan" and items[1]["error"]:
+            it["reason"] = "Vem depois da criação em 3D, que falhou."
+        elif ready[step] and not it["error"]:
+            it["reason"] = "O programa já está instalado; faltam os modelos que ele usa."
+    texto = any(_hf_repo("stabilityai/stable-diffusion-xl-base-1.0").glob("snapshots/*/unet/*.safetensors"))
+    if texto or items[1]["state"] != "blocked":
+        items.append({"id": "text", "state": "installed" if texto else "later", "error": None, "driver": False, "yours": False,
+                      "downloadGb": 14, "needGb": 14,
+                      "reason": "" if texto else "Baixa sozinho (uns 14 GB) na primeira vez que você criar a partir de "
+                                                 "um texto. Criar a partir de imagem não precisa disto."})
+    return {"gpu": gpu, "cards": cards, "freeGb": round(free, 1), "items": items}
+
+
+def run_setup(data_dir: Path, steps):
+    """Instala os passos em sequência. Espera um reparo em curso: dois `pip` juntos corrompem tudo."""
+    errors = []
+    try:
+        with _HEAL_LOCK:
+            for i, step in enumerate(steps):
+                _setup_mark(data_dir, step, "A instalação foi interrompida no meio: o app ou o PC foi desligado.")
+                with _PLOCK:
+                    PROVISION.update(chain=True, target=step, step=i + 1, steps=len(steps), progress=0, ok=False, error=None)
+                try:
+                    if _free_gb(data_dir) < NEED_GB[step]:
+                        raise RuntimeError(f"Falta espaço em disco: esta parte precisa de {NEED_GB[step]} GB livres.")
+                    {"blender": provision_blender, "generation": provision_generation,
+                     "hunyuan": provision_hunyuan}[step](data_dir)
+                except Exception as e:  # noqa: BLE001
+                    _pset(ok=False, error=str(e)[:500])
+                error = None if PROVISION["ok"] else PROVISION["error"] or "A instalação parou sem dizer o motivo."
+                _setup_mark(data_dir, step, error)
+                importlib.invalidate_caches()
+                if error:
+                    errors.append(error)
+                    if step != "blender":  # o rosto não trava a criação; a alta qualidade depende dela
+                        break
+    except Exception as e:  # noqa: BLE001 — disco cheio não pode deixar a tela presa em "instalando"
+        errors.append(str(e)[:500])
+    with _PLOCK:
+        PROVISION.update(chain=False, active=False, done=True, ok=not errors, error=errors[0] if errors else None)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
 # App
 # ──────────────────────────────────────────────────────────────────────────────
 
@@ -1129,7 +1358,7 @@ class GenBody(BaseModel):
 
 
 class ProvisionBody(BaseModel):
-    target: str  # 'generation' | 'blender'
+    target: str  # 'setup' (tudo o que o PC aguenta) | 'generation' | 'hunyuan' | 'blender'
 
 
 class ConfigBody(BaseModel):
@@ -1227,23 +1456,31 @@ def create_app(data_dir: Path) -> FastAPI:
     def diag():
         return diagnostics(data_dir)
 
+    @app.get("/api/local/setup")
+    def setup():
+        return setup_info(data_dir)
+
     @app.post("/api/local/provision")
     def provision(body: ProvisionBody):
         if PROVISION["active"]:
             raise HTTPException(409, "Já existe uma instalação em andamento.")
         target = body.target
-        fn = {"generation": provision_generation, "blender": provision_blender,
-              "hunyuan": provision_hunyuan}.get(target)
-        if not fn:
-            raise HTTPException(400, "target inválido (use 'generation', 'hunyuan' ou 'blender').")
+        if target != "setup" and target not in NEED_GB:
+            raise HTTPException(400, "target inválido (use 'setup', 'generation', 'hunyuan' ou 'blender').")
+        steps = ([i["id"] for i in setup_info(data_dir)["items"] if i["state"] == "install"]
+                 if target == "setup" else [target])
+        if not steps:
+            raise HTTPException(409, "Não há nada para instalar neste PC.")
         free = _free_gb(data_dir)
-        if free < NEED_GB[target]:
+        if target != "setup" and free < NEED_GB[target]:
             raise HTTPException(507, f"Falta espaço em disco: há {free:.0f} GB livres e esta instalação "
                                      f"precisa de uns {NEED_GB[target]} GB. Libere espaço e clique de novo.")
         with _PLOCK:
-            PROVISION.update({"active": True, "target": target, "progress": 0,
+            if PROVISION["active"]:
+                raise HTTPException(409, "Já existe uma instalação em andamento.")
+            PROVISION.update({"active": True, "target": steps[0], "progress": 0, "step": 1, "steps": len(steps),
                               "done": False, "ok": False, "error": None, "log": []})
-        spawn(fn, data_dir)
+        spawn(run_setup, data_dir, steps)
         return {"ok": True, "target": target}
 
     @app.get("/api/local/provision/status")

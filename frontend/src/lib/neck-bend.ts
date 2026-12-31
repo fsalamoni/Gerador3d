@@ -7,6 +7,8 @@ import * as THREE from 'three'
 export interface NeckBend {
   /** Leva um ponto do mundo de volta para onde estaria com a cabeça parada. */
   uNeckUndo: { value: THREE.Matrix4 }
+  /** O mesmo, com o corpo já girado por `body`. */
+  uNeckBody: { value: THREE.Matrix4 }
   /** Quanto cada lugar do modelo (com a cabeça parada) acompanha a cabeça: 0 é ombro, 1 é cabeça. */
   uNeckMap: { value: THREE.Data3DTexture }
   uNeckMin: { value: THREE.Vector3 }
@@ -17,6 +19,8 @@ export interface NeckBend {
   pivot: THREE.Vector3
   home: THREE.Vector3
   rest: THREE.Quaternion
+  /** Quanto só o corpo gira em volta do pescoço, em radianos; o rosto não sai do lugar. */
+  body: number
 }
 
 /** Onde está o rosto, no mundo, com a cabeça parada. */
@@ -37,8 +41,8 @@ export function bendNeck(scene: THREE.Scene, root: THREE.Object3D, rest: THREE.Q
   texture.minFilter = texture.magFilter = THREE.LinearFilter
   texture.needsUpdate = true
   const neck: NeckBend = had ?? {
-    uNeckUndo: { value: new THREE.Matrix4() }, uNeckMap: { value: texture }, uNeckMin: { value: map.min }, uNeckSize: { value: map.size }, uBeardLag: { value: new THREE.Vector3() },
-    pivot: map.pivot, home: new THREE.Vector3(), rest: new THREE.Quaternion(),
+    uNeckUndo: { value: new THREE.Matrix4() }, uNeckBody: { value: new THREE.Matrix4() }, uNeckMap: { value: texture }, uNeckMin: { value: map.min }, uNeckSize: { value: map.size }, uBeardLag: { value: new THREE.Vector3() },
+    pivot: map.pivot, home: new THREE.Vector3(), rest: new THREE.Quaternion(), body: 0,
   }
   if (had) had.uNeckMap.value.dispose()
   neck.uNeckMap.value = texture
@@ -47,22 +51,30 @@ export function bendNeck(scene: THREE.Scene, root: THREE.Object3D, rest: THREE.Q
   neck.pivot = map.pivot
   neck.home.copy(root.position)
   neck.rest.copy(rest)
-  const { uNeckUndo, uNeckMap, uNeckMin, uNeckSize, uBeardLag } = neck
+  const { uNeckUndo, uNeckBody, uNeckMap, uNeckMin, uNeckSize, uBeardLag } = neck
   root.traverse((o) => {
     const m = (o as THREE.Mesh).material
     for (const material of m ? [m].flat() : []) {
       if (bent.has(material) || material.name === HEAD_ONLY) continue
       bent.add(material)
       const own = material.onBeforeCompile // o pelo já tem o seu
-      material.onBeforeCompile = (shader, renderer) => { own.call(material, shader, renderer); Object.assign(shader.uniforms, { uNeckUndo, uNeckMap, uNeckMin, uNeckSize, uBeardLag }); shader.vertexShader = bentShader(shader.vertexShader) }
+      material.onBeforeCompile = (shader, renderer) => { own.call(material, shader, renderer); Object.assign(shader.uniforms, { uNeckUndo, uNeckBody, uNeckMap, uNeckMin, uNeckSize, uBeardLag }); shader.vertexShader = bentShader(shader.vertexShader) }
       material.needsUpdate = true
     }
   })
   const still = new THREE.Matrix4()
   const sway = beardSway(meshes, uBeardLag.value, 0.06 * map.size.length())
   // Logo antes de cada desenho, com a pose do quadro já na raiz.
-  scene.onBeforeRender = () => { uNeckUndo.value.copy(root.matrixWorld).invert().premultiply(still.compose(neck.home, neck.rest, root.scale)); sway?.(performance.now() / 1000) }
+  scene.onBeforeRender = () => { uNeckUndo.value.copy(root.matrixWorld).invert().premultiply(still.compose(neck.home, neck.rest, root.scale)); turnBody(neck); sway?.(performance.now() / 1000) }
   return neck
+}
+
+/** O corpo girado em volta do pescoço, a partir do lugar em que `uNeckUndo` o deixa. */
+export function turnBody({ uNeckUndo, uNeckBody, pivot, body }: Pick<NeckBend, 'uNeckUndo' | 'uNeckBody' | 'pivot' | 'body'>): void {
+  // Roda a cada quadro: nada de objeto novo aqui.
+  const c = Math.cos(body)
+  const s = Math.sin(body)
+  uNeckBody.value.set(c, 0, s, pivot.x - c * pivot.x - s * pivot.z, 0, 1, 0, 0, -s, 0, c, pivot.z + s * pivot.x - c * pivot.z, 0, 0, 0, 1).multiply(uNeckUndo.value)
 }
 
 /**
@@ -269,6 +281,7 @@ export function bentShader(vertex: string): string {
   return vertex
     .replace('#include <common>', `#include <common>
 uniform mat4 uNeckUndo;
+uniform mat4 uNeckBody;
 uniform mediump sampler3D uNeckMap;
 uniform vec3 uNeckMin;
 uniform vec3 uNeckSize;
@@ -276,8 +289,8 @@ attribute vec2 beard;
 uniform vec3 uBeardLag;
 float neckTurn() { return max(beard.x, texture(uNeckMap, ((uNeckUndo * modelMatrix * vec4(position, 1.0)).xyz - uNeckMin) / uNeckSize).r); }`)
     .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>
-transformedNormal = mix((viewMatrix * uNeckUndo * vec4(inverseTransformDirection(transformedNormal, viewMatrix), 0.0)).xyz, transformedNormal, neckTurn());`)
+transformedNormal = mix((viewMatrix * uNeckBody * vec4(inverseTransformDirection(transformedNormal, viewMatrix), 0.0)).xyz, transformedNormal, neckTurn());`)
     .replace('#include <project_vertex>', `vec4 neckAt = modelMatrix * vec4(transformed, 1.0);
-vec4 mvPosition = viewMatrix * (mix(uNeckUndo * neckAt, neckAt, neckTurn()) + vec4(uBeardLag * beard.y, 0.0));
+vec4 mvPosition = viewMatrix * (mix(uNeckBody * neckAt, neckAt, neckTurn()) + vec4(uBeardLag * beard.y, 0.0));
 gl_Position = projectionMatrix * mvPosition;`)
 }
