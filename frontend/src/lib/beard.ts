@@ -11,9 +11,9 @@ export interface Beard {
 }
 
 const C = 0.15
-const X0 = -12
+const X0 = -16.05
 const Y0 = -17
-const W = 161
+const W = 215
 const H = 174
 const N = W * H
 const row = (y: number) => Math.max(0, Math.min(H - 1, Math.round((y - Y0) / C)))
@@ -68,12 +68,19 @@ export function findBeard(depth: (x: number, y: number) => number, see: (x: numb
   // Desce pelo meio enquanto o volume e a cor continuam.
   const z0 = level(low - 1.6, low - 0.8)
   let end = low - 1
+  // Mais fundo que isto já não é barba, em cada altura.
+  const behind = new Float32Array(H).fill(z0 - 7)
   const zs: number[] = []
   const tones = [hair]
   for (let y = low - 1; y > Y0 + 0.6; y -= 0.4) {
     const z = level(y - 0.2, y + 0.2)
     zs.push(z)
-    if (!(z >= z0 - 6) || (zs.length > 4 && zs[zs.length - 5] - z > (y + 1.6 < low - 2 ? 1.4 : 2.2))) break
+    // Trança fina que acompanha a curva do peito: recua depressa, mas continua à frente da roupa dos dois lados.
+    if (!(z >= z0 - 6) || (zs.length > 4 && zs[zs.length - 5] - z > (y + 1.6 < low - 2 ? 1.4 : 2.2))) {
+      const beside = (x: number) => median(box(x - 0.6, x + 0.6, y - 0.2, y + 0.2).map((i) => dep[i]))
+      if (!(y < low - 8 && z > beside(-4) + 1 && z > beside(4) + 1 && zs.slice(-5).every((q, i, l) => !i || l[i - 1] - q < 0.7))) break
+      for (let j = row(y - 0.4); j <= row(y); j++) behind[j] = z - 2
+    }
     if (y < low - 2.4) {
       const c = colour(box(-1, 1, y - 0.4, y + 0.4))
       if (!(Math.min(...tones.map((t) => gap(c, 0, t, 0))) <= 14)) break
@@ -114,8 +121,8 @@ export function findBeard(depth: (x: number, y: number) => number, see: (x: numb
     if (i + W < top * W && ok[i + W]) { up[i] = bond(i, i + W); sum[i] += up[i]; sum[i + W] += up[i] }
     const p = (mine[i] > 14 ? 0.2 : 1) / (1 + Math.exp((mine[i] - other[i]) / 2.5))
     const held = strip[i] || (y > low - 1.2 && x < 5)
-    pull[i] = held ? 50 : dep[i] > z0 - 7 ? 0.03 * p : 0
-    sum[i] += pull[i] + 0.003 + 0.03 * (1 - p) + 0.02 * clamp((x - 8) / 3) + 0.03 * clamp((end - 0.8 - y) / 1.2)
+    pull[i] = held ? 50 : dep[i] > behind[Math.floor(i / W)] ? 0.03 * p : 0
+    sum[i] += pull[i] + 0.003 + 0.03 * (1 - p) + 0.02 * (1 - p) * clamp((x - 8) / 3) + 0.03 * clamp((end - 0.8 - y) / 1.2)
     u[i] = held ? 1 : 0
   }
   for (let round = 0; round < 400; round++) {
@@ -130,7 +137,8 @@ export function findBeard(depth: (x: number, y: number) => number, see: (x: numb
   // Só o que a superfície liga ao queixo sem degrau; vão entre mechas é barba também.
   const on = new Uint8Array(N)
   const queue: number[] = []
-  for (let i = 0; i < top * W; i++) if (strip[i] && u[i] > 0.5) { on[i] = 1; queue.push(i) }
+  // Começa no queixo e também na altura da boca: a mecha que desce da bochecha pode ter um vão escuro até o meio (anão ruivo antigo).
+  for (let i = 0; i < top * W; i++) if ((strip[i] || (i >= (top - 4) * W && dep[i] > z0 - 7)) && u[i] > 0.5) { on[i] = 1; queue.push(i) }
   for (const i of queue) for (const j of [i % W ? i - 1 : -1, (i + 1) % W ? i + 1 : -1, i - W, i + W]) {
     if (j < 0 || j >= top * W || on[j] || !ok[j] || !(u[j] > 0.5) || Math.abs(dep[i] - dep[j]) > 0.45) continue
     on[j] = 1
@@ -139,7 +147,23 @@ export function findBeard(depth: (x: number, y: number) => number, see: (x: numb
   for (let i = top * W; i < (top + 2) * W; i++) on[i] = ok[i]
   const whole = fill(on)
   const mask = new Float32Array(N)
-  for (let i = 0; i < N; i++) mask[i] = i < top * W ? Number(whole[i] && dep[i] > z0 - 7) : i < (top + 14) * W ? mask[(top - 1) * W + (i % W)] : 0
+  for (let i = 0; i < N; i++) mask[i] = i < top * W ? Number(whole[i] && dep[i] > behind[Math.floor(i / W)]) : 0
+  // Na silhueta a barba faz a volta, e ao lado dela já é o fundo ou a roupa bem mais atrás: a volta vai junto.
+  // `front` é a frente da barba também em volta dela: quem fica bem atrás é corpo, mesmo na borda macia.
+  const front = Float32Array.from(dep)
+  const rim: number[] = []
+  for (let i = 0; i < top * W; i++) {
+    let [best, from] = [mask[i] ? 0 : 82, -1]
+    for (let q = -9; q <= 9 && best; q++) for (let p = -9; p <= 9; p++) {
+      const [x, j, d] = [(i % W) + p, i + q * W + p, p * p + q * q]
+      if (d < best && x >= 0 && x < W && j >= 0 && j < top * W && mask[j]) [best, from] = [d, j]
+    }
+    if (from < 0) continue
+    if (best < 17 && !(ok[i] && dep[i] > dep[from] - 4)) rim.push(i)
+    front[i] = Math.max(dep[i], dep[from] + 1)
+  }
+  for (const i of rim) mask[i] = 1
+  for (let i = top * W; i < (top + 14) * W; i++) mask[i] = mask[(top - 1) * W + (i % W)]
   // ponytail: borda de 3 mm; mais estreita rasga onde a malha é grossa, mais larga arrasta a gola.
   const soft = blur(mask, null, 1, 2)
   return {
@@ -150,8 +174,8 @@ export function findBeard(depth: (x: number, y: number) => number, see: (x: numb
       const [i, j] = [Math.floor(fx), Math.floor(fy)]
       const [a, b, k] = [fx - i, fy - j, j * W + i]
       const m = (soft[k] * (1 - a) + soft[k + 1] * a) * (1 - b) + (soft[k + W] * (1 - a) + soft[k + W + 1] * a) * b
-      // Nuca e costas ficam atrás da barba, na mesma direção.
-      return smooth((m - 0.15) / 0.7) * (1 - smooth((depth(x, y) - z - 2) / 2))
+      // Nuca, costas e gola alta ficam atrás da barba, na mesma direção.
+      return smooth((m - 0.15) / 0.7) * (1 - smooth((Math.max(depth(x, y), front[Math.round(fy) * W + Math.round(fx)]) - z - 2) / 2))
     },
   }
 }
@@ -178,7 +202,7 @@ function blur(src: Float32Array, ok: Uint8Array | null, n: number, sigma: number
   return a.map((v, i) => v / Math.max(b[Math.floor(i / n)], 1e-3))
 }
 
-/** Fecha frestas de até 1,5 cm e buracos cercados. */
+/** Fecha frestas de até 2,4 cm e buracos cercados. */
 function fill(on: Uint8Array): Uint8Array {
   const [P, w, h] = [9, W + 18, H + 18]
   let m = new Uint8Array(w * h)
@@ -188,8 +212,8 @@ function fill(on: Uint8Array): Uint8Array {
     for (let i = w; i < m.length - w; i++) if (m[i] !== value && (m[i - 1] === value || m[i + 1] === value || m[i - w] === value || m[i + w] === value)) next[i] = value
     m = next
   }
-  for (let k = 0; k < 5; k++) grow(1)
-  for (let k = 0; k < 5; k++) grow(0)
+  for (let k = 0; k < 8; k++) grow(1)
+  for (let k = 0; k < 8; k++) grow(0)
   const out = new Uint8Array(m.length)
   const queue = [0]
   out[0] = 1

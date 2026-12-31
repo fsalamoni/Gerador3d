@@ -21,7 +21,7 @@ import { dist, fitWarp, rbfField, type Warp } from './face-warp'
 import type { FaceTemplate, TemplatePart, V3 } from './face-template'
 import { EditMesh } from './face-mesh-cut'
 import { reduceGeometry } from './mesh-reduce'
-import { BLIND_LENGTH, buildMuzzleRig, muzzleFrame, readTexels, skinColor, TOOTH_SIZE } from './muzzle-rig'
+import { BLIND_LENGTH, buildMuzzleRig, mouthEnds, muzzleFrame, readTexels, skinColor, TOOTH_SIZE } from './muzzle-rig'
 import { dentLift, findMouthGap, seenGap, shutMouth, throatDark, throatFilm, type MouthGap } from './mouth-gap'
 import { amberEdge, gapOf, hull, buttonEye, goggleEye, lab, ownIrises, paintedEye, paleSkin, type OwnIris, type PaintedEye } from './painted-eye'
 import { computeFaceFrame, faceForward, meshCentroid, type FaceLandmarks } from './face-frame'
@@ -391,8 +391,12 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   // Focinho comprido com olho esculpido: outra boca (mandíbula de dobradiça), outro rig. Sem olho
   // esculpido ele não fabrica o globo: focinho curto segue o caminho da cabeça de referência; o
   // comprido fica com os olhos parados, porque a cabeça de gente rasgava o rosto (visto num dragão e num dino).
-  const muzzle = muzzleFrame(lm, opts.eyeOptions?.lowerLid !== undefined)
+  const scaly = opts.eyeOptions?.lowerLid !== undefined
   const muzzleSkin = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
+  const ends = scaly && opts.mouth && !opts.mouthOptions?.beak ? mouthEnds(source, lm, readTexels(muzzleSkin as THREE.MeshStandardMaterial, 1024)) : null
+  const wide = ends && muzzleFrame({ ...lm, mouthLeft: ends[0], mouthRight: ends[1] }, scaly)
+  const muzzle = wide || muzzleFrame(lm, scaly)
+  if (wide) wide.calm = Math.min(1, new THREE.Vector3(...lm.mouthLeft).distanceTo(new THREE.Vector3(...lm.mouthRight)) / wide.width)
   const beast = muzzle && buildMuzzleRig(source, muzzle, opts, [lm.eyeLeft, lm.eyeRight], muzzleSkin, MOUTH_INTERIOR_NAME, `${EYE_ANATOMY_NAME}_lids`)
   const blind = !!beast && !beast.eyes && muzzle!.length > BLIND_LENGTH
   if (beast && !beast.eyes && !blind) beast.geometry.dispose()
@@ -1259,9 +1263,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
   /**
    * Olho de cor bem diferente da pele (vermelho num rosto azul) que passa do contorno encaixado: o contorno vai
    * até onde a cor acaba, e o globo leva a pintura. Sem isto sobrava olho pintado na pele, e a piscada não o
-   * cobria. No olho humano a cor já muda na borda e nada se mexe. `null` se não é assim.
+   * cobria. No olho humano a cor já muda na borda e nada se mexe. `null` se não é assim. `vivid`: já se sabe que o olho é de gato,
+   * e basta a cor se destacar do pelo; o preto em volta é pelo, e não moldura.
    */
-  function followPaint(fits: EyeFit[]): EyeFit[] | null {
+  function followPaint(fits: EyeFit[], vivid = false): EyeFit[] | null {
     if (!paintOn) return null
     const grown = fits.map((e): EyeFit | null => {
       const c = mid(...e.rim)
@@ -1279,7 +1284,7 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       if (inner.length < 8 || outer.length < 8) return null
       const color = middle(inner)
       const [eye, skin] = [lab(color), lab(middle(outer))]
-      if (off(eye, skin) < 40) return null
+      if (off(eye, skin) < (vivid ? 25 : 40)) return null
       // O preto que emoldura o olho também é olho: na pálpebra, ele descia com ela como um buraco. Sombra na pele guarda a cor.
       const tint = (q: number[]) => Math.hypot(q[1], q[2])
       const dark = (q: number[]) => q[0] < 0.4 * skin[0] && tint(q) < 0.45 * tint(skin)
@@ -1292,12 +1297,15 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       })
       // Moldura dá boa parte da volta; preto em poucos raios é a sombra da sobrancelha.
       const [plain, framed] = [walk(false), walk(true)]
-      const reach = framed.filter((r, i) => r[1] > plain[i][1] + 0.02).length > 16 ? framed : plain
-      if (reach.reduce((a, [start, far]) => a + far / start, 0) / 48 < 1.08) return null
+      const reach = !vivid && framed.filter((r, i) => r[1] > plain[i][1] + 0.02).length > 16 ? framed : plain
+      if (reach.reduce((a, [start, far]) => a + far / start, 0) / 48 < (vivid ? 1.02 : 1.08)) return null
       // Mediana da vizinhança tira um raio que escorreu por uma mancha; a média alisa.
       const calm = reach.map((_, i) => [-2, -1, 0, 1, 2].map((k) => reach[(i + k + 48) % 48][1]).sort((x, y) => x - y)[2])
+      const smoothed = rays.map((_, i) => Math.max(reach[i][0], (calm[(i + 47) % 48] + 2 * calm[i] + calm[(i + 1) % 48]) / 4) * wide)
+      // A pupila encostada na borda interrompe a cor, e o contorno entrava ali como uma mordida: o olho não tem reentrância.
+      const whole = vivid && hull(rays.map(([x, y], i): [number, number] => [x * smoothed[i], y * smoothed[i]]))
       const rim = rays.map(([x, y], i): V3 => {
-        const d = Math.max(reach[i][0], (calm[(i + 47) % 48] + 2 * calm[i] + calm[(i + 1) % 48]) / 4) * wide
+        const d = whole ? Math.max(smoothed[i], reachOutline(whole, [0, 0], x, y)) : smoothed[i]
         const [px, py] = [c[0] + x * d, c[1] + y * d]
         const z = map.at(px, py)
         return [px, py, Math.abs(z - c[2]) < 0.6 * wide ? z : c[2]]
@@ -1336,7 +1344,12 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     const wide = rims.map((r) => Math.max(...r.map((p) => p[0])) - Math.min(...r.map((p) => p[0])))
     const see = fits.map((e, k) => { const [x, y] = mid(...e.rim); return paintOn(new DepthMap(P, edit.tri, x - 0.9 * wide[k], y - 0.9 * wide[k], 217, 217, wide[k] / 120)) })
     const found = ownIrises(see, rims)
-    if (!found) return fits
+    if (!found) {
+      // Olho de gato com a pupila metida na sombra da pálpebra: a íris não se lê e o globo é o de fábrica, mas o contorno segue a
+      // cor viva até o fim. Sem isto sobrava amarelo no canto de dentro do olho fechado (tabaxi preto).
+      const cat = opts.mouthOptions?.cat && followPaint(fits, true)
+      return cat ? cat.map((e) => ({ ...e, own: undefined })) : fits
+    }
     const cheek = cheekTone(fits.map((e) => e.rim), see)
     const grown = fits.map((e, k) => { const near = toPaintedEdge(e, see[k], found[k]); return cheek ? growToPaint(near, see[k], found[k], cheek) : near })
     const flat = grown.map((e) => e.rim.map(([x, y]): [number, number] => [x, y]))
@@ -1416,27 +1429,30 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
     // Olho de gato: a íris toma o olho todo e passa pelo branco, e o que se leu como íris é a pupila. O preto dela não diz onde o olho acaba.
     const catEye = lab(iris.color)[0] < 25 && Math.hypot(lab(iris.white)[1], lab(iris.white)[2]) > 25
     const eye = catEye ? [lab(iris.white)] : [lab(iris.white), lab(iris.color)]
-    const most = catEye ? 0.19 : 0.11
+    const reach = (dir: number) => (!catEye ? 0.11 : dir > 0 ? 0.26 : 0.19)
     const N = 24
     const [low, high] = [lidLine(e.rim, false), lidLine(e.rim, true)]
     const [down, up] = ([[low, -1], [high, 1]] as const).map(([line, dir]) => {
       const at = Array.from({ length: N + 1 }, (_, i) => x0 + (wide * i) / N)
       const from = at.map((x) => along(line, x)[1])
-      const tones = at.flatMap((x, i) => [0.2, 0.24, 0.28].flatMap((d) => { const q = see(x, from[i] + dir * d * wide); return q ? [lab(q)] : [] }))
+      const tones = at.flatMap((x, i) => [0.2, 0.24, 0.28].flatMap((d) => { const q = see(x, from[i] + dir * d * wide); return q && Math.max(...q) > 0 ? [lab(q)] : [] }))
       if (tones.length < N) return at.map(() => 0)
       const skin = [0, 1, 2].map((c) => tones.map((q) => q[c]).sort((a, b) => a - b)[tones.length >> 1])
       // Pele sem cor própria (estátua, palhaço) ou íris do tom da pele (a sombra passaria por olho): não dá para separar.
       const tint = Math.hypot(skin[1], skin[2])
-      if (tint < 10 || hue(eye[0], skin) < 0.4 * tint || (!catEye && hue(eye[1], skin) < 0.5 * tint)) return at.map(() => 0)
+      // O olho de gato tem cor viva: destaca-se até do pelo preto.
+      if ((tint < 10 && !(catEye && hue(eye[0], skin) > 20)) || hue(eye[0], skin) < 0.4 * tint || (!catEye && hue(eye[1], skin) < 0.5 * tint)) return at.map(() => 0)
       // Traço escuro só é olho dentro da íris; fora dela é cílio, que fica na pele.
       const isEye = (x: number, y: number) => {
         const q = see(x, y) && lab(see(x, y)!)
+        // O delineado escuro do gato, colado ao olho: na pele clara ele descia com a pálpebra como uma mancha no canto de dentro.
+        if (q && catEye && dir > 0 && skin[0] > 40 && q[0] < 0.55 * skin[0]) return true
         if (!q || (q[0] < 25 && !(catEye && Math.hypot(q[1], q[2]) > 12) && Math.hypot(x - iris.look[0], y - iris.look[1]) > 1.1 * iris.radius)) return false
         return Math.min(...eye.map((o) => hue(q, o))) < hue(q, skin)
       }
       const far = at.map((x, i) => {
         let end = 0
-        for (let d = 0.005; d < most + 0.04 && d < end + 0.025; d += 0.005) {
+        for (let d = 0.005; d < reach(dir) + 0.04 && d < end + 0.025; d += 0.005) {
           if (isEye(x, from[i] + dir * d * wide)) end = d
         }
         return end && end + 0.01
@@ -1444,10 +1460,10 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
       // O canto de dentro do olho de gato é comprido, e o recorte humano o deixa na pele. No de fora, a sobra grande é sombra.
       if (catEye) for (const inner of [true, false]) {
         const half = far.map((_, i) => i).filter((i) => ((at[i] - (x0 + x1) / 2) * (x0 + x1) < 0) === inner)
-        if (half.some((i) => far[i] > (inner ? 0.19 : 0.11))) for (const i of half) far[i] = 0
+        if (half.some((i) => far[i] > (inner ? reach(dir) : 0.11))) for (const i of half) far[i] = 0
       }
       // Sobra de olho é uma faixa curta em boa parte da borda. Mancha solta ou claro que não acaba logo é outra coisa (olheira, barba).
-      if (far.some((d) => d > most) || far.filter(Boolean).length < N / 3) return at.map(() => 0)
+      if (far.some((d) => d > reach(dir)) || far.filter(Boolean).length < N / 3) return at.map(() => 0)
       // Mediana tira a mancha solta, o maior da vizinhança cobre o meio dela e a média alisa; os cantos não andam.
       const around = (l: number[], i: number) => [-1, 0, 1].map((k) => l[Math.max(0, Math.min(N, i + k))])
       let calm = far.map((_, i) => around(far, i).sort((a, b) => a - b)[1])
@@ -2774,6 +2790,24 @@ export function buildFaceRig(mesh: THREE.Mesh, lm: FaceLandmarks, tpl: FaceTempl
         p[0] += (cx - p[0]) * t * 0.92
         p[2] += (cz - p[2]) * t * 0.92
       }
+    }
+    // Gato: os da frente são miúdos, iguais e juntos, com um vão antes da presa. Os de gente, só encurtados, viravam dois blocos soltos no sorriso.
+    if (o.cat && !wish.kind) for (const low of [false, true]) {
+      const middle = (c: number[]) => mid(...c.map((i) => spots.get(i)!))[0]
+      const arch = islands(tpl.parts.teeth).filter((c) => below.has(c[0]) === low)
+      const [first, last] = [Math.min, Math.max].map((pick) => pick(...arch.filter((c) => tpl.canines.some((q) => q.includes(c[0]))).map(middle)))
+      const row = arch.filter((c) => middle(c) > first + 0.01 && middle(c) < last - 0.01).sort((c, d) => middle(c) - middle(d))
+      const wide = (0.62 * (last - first)) / row.length
+      // Pontas na mesma altura e quase na mesma frente: no arco de gente os dos lados sobem e recuam, e a gengiva passava por cima deles.
+      const edge = (c: number[], axis: number, way: number) => way * Math.max(...c.map((i) => way * spots.get(i)![axis]))
+      const [tip, face] = [edge(row.flat(), 1, low ? 1 : -1), edge(row.flat(), 2, 1)]
+      row.forEach((c, k) => {
+        const [rise, ahead] = [tip - edge(c, 1, low ? 1 : -1), face - 0.04 * Math.abs(k - (row.length - 1) / 2) - edge(c, 2, 1)]
+        const xs = c.map((i) => spots.get(i)![0])
+        const [lo, hi] = [Math.min(...xs), Math.max(...xs)]
+        const to = (first + last) / 2 + (k - (row.length - 1) / 2) * wide
+        for (const i of c) { const q = spots.get(i)!; q[0] = to + (q[0] - (lo + hi) / 2) * Math.min(1, wide / (hi - lo)); q[1] += rise; q[2] += ahead }
+      })
     }
     if (wish.kind === 'vampire' || (o.fangs && !wish.kind)) {
       // Presa de vampiro é mais longa que a de criatura, sobretudo a de cima.

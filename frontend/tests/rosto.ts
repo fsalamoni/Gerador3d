@@ -1,5 +1,6 @@
 // Confere o rig do rosto em casos que já falharam: olho de desenho maior que o humano e boca que já vem aberta.
 // Rodar em frontend/:  npx esbuild tests/rosto.ts --bundle --platform=node --define:import.meta.env={} --loader:.bin=file --outfile=node_modules/.cache/rosto.cjs && node node_modules/.cache/rosto.cjs
+import { findBeard } from '../src/lib/beard'
 import { grainOf, twinSkin } from '../src/lib/twin-skin'
 import { filmOf, sweep, wakeFilm } from '../src/lib/eye-film'
 import { FUR_NAME, furLength, growFur, shorn, thinFur } from '../src/lib/fur'
@@ -24,7 +25,7 @@ import { closedLash, readEyes, type EyeCorners } from '../src/lib/eye-color'
 import { blunted, crease, crooked, facing, missesMouth, onBrows, sameFace, samePlace, snouted, sunk, tooLow } from '../src/lib/face-landmark-detect'
 import { undoDefaultMetal } from '../src/lib/gltf-metal'
 import { beastFace, beastPoints, behindBeak, eyeRim, mouthEnd, onJaw, openBeak, paintedFace, seamMouth, underLip, underMoustache } from '../src/lib/painted-face'
-import { buildMuzzleRig, muzzleFrame, sideTusks } from '../src/lib/muzzle-rig'
+import { mouthEnds, buildMuzzleRig, muzzleFrame, sideTusks } from '../src/lib/muzzle-rig'
 import { CREATURE_PRESETS } from '../src/lib/creature-presets'
 import { presetById } from '../src/lib/creature-presets'
 import { aboveFold, beakTip, better, hookBeak, lipLine, longBeak, startsOf, traitsOf, type Start } from '../src/lib/creature-face'
@@ -598,6 +599,51 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
   const low = Math.min(...near1.map((q) => q[1]))
   const across = (a: number, b: number) => { const l = near1.filter((q) => q[1] >= low + a && q[1] <= low + b).map((q) => q[0]); return Math.max(...l) - Math.min(...l) }
   ok('felino: a presa acaba em ponta', across(0, 0.3) < 0.15 && across(0, 1.2) > 0.4, [across(0, 0.3), across(0, 1.2)])
+  // Os da frente, de cima: cada coluna, da mais do meio até a presa, tem uma ponta; juntos e iguais, com um vão antes da presa.
+  const upper = Array.from({ length: at.count }, (_, v): V3 => [at.getX(v), at.getY(v), at.getZ(v)]).filter((q) => q[1] < ref(62)[1] + 1 && q[1] > ref(62)[1] - 1.2)
+  const tips = Array.from({ length: 13 }, (_, i) => Math.min(...upper.filter((q) => Math.abs((q[0] - mx) / (x - mx) - (i - 6) / 12) < 0.05).map((q) => q[1])))
+  const space = Array.from({ length: 60 }, (_, i) => i / 60).filter((k) => !upper.some((q) => Math.abs((q[0] - mx) / (x - mx) - k) < 0.01))
+  ok('felino: os dentes da frente ficam em fileira, com as pontas na mesma altura, e há um vão antes da presa', Math.max(...tips) - Math.min(...tips) < 0.2 && space.length > 4 && space.every((k) => k > 0.55), [tips, space])
+}
+
+// Olho de gato: a cor viva passa do contorno humano, e o que ficava na pele descia com a pálpebra como uma mancha.
+{
+  const cat = presetById('feline')!
+  const skin = (paint: (x: number, y: number, side: number) => Rgb) => {
+    const { mesh } = rig(paint, true)
+    buildFaceRig(mesh, marks(true), tpl, { gain: 1, mouth: true, eyes: true, mouthOptions: cat.mouth, eyeOptions: cat.eye })
+    return mesh.geometry
+  }
+  const e = marks(true).eyeLeft
+  const inside = (x: number, y: number, w: number, h: number) => (x / (w / 2)) ** 2 + (y / (h / 2)) ** 2 < 1
+  // Pelo preto e a pupila perdida na sombra: a íris não se lê.
+  const black = skin((x, y) => (inside(x, y, 3.3, 1.7) ? [150, 146, 85] : [58, 56, 64]))
+  const [at, tone] = [black.getAttribute('position'), black.getAttribute('color')]
+  // Só a pele à vista: o miolo recortado e a dobra para dentro da borda não contam.
+  const yellow = [...new Set(black.index!.array)].filter((v) => {
+    const [x, y] = [at.getX(v), at.getY(v)]
+    if (Math.hypot(x - e[0], y - e[1]) > 3 || at.getZ(v) < RZ * Math.sqrt(Math.max(0, 1 - ((x - heart[0]) / RX) ** 2 - ((y - heart[1]) / RY) ** 2)) - 0.1) return false
+    const c = new THREE.Color(tone.getX(v), tone.getY(v), tone.getZ(v)).convertLinearToSRGB()
+    return c.r - c.b > 0.18
+  }).length
+  ok('felino preto: nenhum amarelo do olho sobra na pele', yellow < 12, yellow)
+  // Pelo claro, bochecha laranja e o delineado escuro mais alto no canto de dentro: ele fica no recorte do olho, e não na pele.
+  const pale = skin((x, y, side) => {
+    const [u, h] = [x * side, y + 0.2 * x * side]
+    if (inside(u, h, 2.5, 1.2)) return Math.hypot(u, h) < 0.5 ? [14, 14, 12] : [190, 180, 80]
+    return h > 0 && inside(u, h, 2.7, u > 0 ? 2.2 : 1.4) ? [45, 38, 24] : h < -0.95 ? [150, 105, 50] : [186, 174, 160]
+  })
+  const [q, idx] = [pale.getAttribute('position'), pale.index!.array]
+  const covered = [[0.3, 0.6], [0.5, 0.52], [0.6, 0.46], [0.7, 0.4]].filter(([x, y]) => {
+    for (let t = 0; t < idx.length; t += 3) {
+      const [a, b, c] = [idx[t], idx[t + 1], idx[t + 2]]
+      if (q.getZ(a) < 0) continue
+      const side = (i: number, j: number) => (q.getX(j) - q.getX(i)) * (e[1] + y - q.getY(i)) - (q.getY(j) - q.getY(i)) * (e[0] + x - q.getX(i))
+      if (side(a, b) > 0 && side(b, c) > 0 && side(c, a) > 0) return true
+    }
+    return false
+  })
+  ok('felino claro: o delineado do canto de dentro fica no olho, e não na pálpebra', !covered.length, covered)
 }
 
 // Focinho curto: a pele de baixo do queixo, parada, aparecia na boca aberta à frente do forro (tabaxi preto).
@@ -700,6 +746,24 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
   const seen = [long.drop(0, -5), long.drop(0, -9.5), long.drop(8, -7), long.mark(0, -9, 0), long.mark(8, -7, 0), long.mark(0, -10, 1), long.mark(0, -4, 1), bare.has]
   ok('barba comprida: desce com o queixo, menos na ponta, e a roupa do lado fica', seen[0] as number > 0.8 && seen[1] as number > 0.3 && seen[1] as number < (seen[0] as number) && Math.abs(seen[2] as number) < 0.01, seen)
   ok('barba comprida: vira com a cabeça e só a ponta balança; sem barba, nada muda', long.mark(0, -9, 0) > 0.95 && long.mark(8, -7, 0) < 0.01 && long.mark(0, -10, 1) > 0.3 && long.mark(0, -4, 1) < 0.1 && !bare.has, seen)
+}
+
+// Mecha que desce da bochecha separada do queixo por um vão escuro, e trança fina que recua com o peito (anão ruivo): tudo vira com a cabeça.
+{
+  const [red, dark, coat]: Rgb[] = [[120, 60, 20], [8, 6, 5], [70, 80, 95]]
+  const tip = (y: number) => y > -9 ? -0.3 + 0.3 * y : -3 + 1.05 * (y + 9)
+  const lock = (x: number, y: number) => x > 4.6 && x < 7.5 && y > -7
+  const gap = (x: number, y: number) => x > 2.8 && x <= 4.6 && y > -7 && y < 0.4
+  const middle = (x: number, y: number) => Math.abs(x) < (y > -9 ? 2.8 : 1.6) && y > -15.5
+  const depth = (x: number, y: number) => y > 0.4 ? (Math.abs(x) < 8 ? -0.02 * x * x : -Infinity) : middle(x, y) ? tip(y) : lock(x, y) || gap(x, y) ? -2.4 : tip(y) - 5
+  const see = (x: number, y: number): Rgb => y > 0.4 ? SKIN : gap(x, y) ? dark : middle(x, y) || lock(x, y) ? red : coat
+  const hair = findBeard(depth, see, 6, 0)
+  const at = (x: number, y: number) => hair ? hair.at(x, y, depth(x, y)) : -1
+  const seen = [at(6, -2), at(6, -5), at(3.7, -4), at(0, -5), at(0, -13), at(0, -14.4), at(-6, -4), at(6, -10), at(4, -13)]
+  // A última fileira de pontos da silhueta, já fazendo a volta para trás.
+  const edge = hair ? hair.at(7.45, -4, -3) : -1
+  ok('barba com vão entre as mechas e trança comprida: nenhuma parte fica presa ao corpo', seen.slice(0, 6).every((w) => w > 0.95) && edge > 0.7, [...seen, edge])
+  ok('barba com vão entre as mechas: a roupa dos lados fica parada', seen.slice(6).every((w) => Math.abs(w) < 0.01), seen)
 }
 
 // Escamas com relevo e boca molhada: só desenho, e trocar a espécie devolve a pele como veio.
@@ -1729,12 +1793,35 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
   ok('bochecha redonda não solta na altura da boca, e o queixo desce', round.side < 0.08 && round.chin > 0.15, round)
 }
 
+// ── Réptil de boca larga (kobold): a linha pintada segue pela lateral da cabeça, bem além dos cantos marcados de frente ──
+{
+  const at = (deg: number, y: number, r = 1): V3 => [r * Math.sin((deg * Math.PI) / 180), y, r * Math.cos((deg * Math.PI) / 180)]
+  const geo = new THREE.CylinderGeometry(1, 1, 3, 180, 90, true).toNonIndexed()
+  const q = geo.getAttribute('position')
+  // Cada ponto da textura diz o seu ângulo e a sua altura.
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => [Math.atan2(q.getX(i), q.getZ(i)), q.getY(i)]).flat(), 2))
+  const marked = (deg: number) => ({ eyeLeft: at(-45, 0.6), eyeRight: at(45, 0.6), mouthLeft: at(-deg, 0.03), mouthRight: at(deg, 0), upperLip: at(0, 0.03), lowerLip: at(0, -0.03) } as unknown as FaceLandmarks)
+  /** Linha escura que desce para os lados, com escamas e um vão curto entre elas logo abaixo do canto esquerdo. */
+  const skin = (left: number, right: number) => (a: number, y: number): V3 => {
+    const deg = (a * 180) / Math.PI
+    const lip = Math.abs(y + Math.abs(deg) * 0.002) < 0.012 && deg > -left && deg < right
+    const crack = Math.abs(y + 0.12) < 0.012 && deg < -28 && deg > -36
+    return lip ? [50, 40, 40] : crack ? [30, 25, 25] : [150, 120, 90]
+  }
+  const turn = (p: V3) => (Math.atan2(p[0], p[2]) * 180) / Math.PI
+  const long = mouthEnds(geo, marked(30), skin(80, 80))
+  ok('réptil: os cantos da boca vão até o fim da linha pintada, na mesma altura dos dois lados', !!long && turn(long[0]) < -50 && turn(long[1]) > 50 && long.every((p) => Math.abs(p[1] + Math.abs(turn(p)) * 0.002) < 0.03), long)
+  ok('réptil: linha que acaba no canto, ou que só segue de um lado, não mexe na boca', !mouthEnds(geo, marked(30), skin(34, 34)) && !mouthEnds(geo, marked(30), skin(34, 80)))
+  ok('réptil: focinho comprido já mostra a boca inteira, e os cantos ficam', !mouthEnds(geo, { ...marked(30), upperLip: at(0, 0.03, 1.8), lowerLip: at(0, -0.03, 1.8) } as FaceLandmarks, skin(80, 80)))
+  ok('réptil: cantos que já estão na lateral, e modelo sem textura, ficam como estão', !mouthEnds(geo, marked(75), skin(110, 110)) && !mouthEnds(geo, marked(30), null))
+}
+
 // ── Réptil: a boca larga mostra o forro até o canto; quase preto, parecia um rasgo na cara ──
 {
   const m = { eyeLeft: [-0.5, 0.6, 0.4], eyeRight: [0.5, 0.6, 0.4], mouthLeft: [-0.5, 0, 0], mouthRight: [0.5, 0, 0], upperLip: [0, 0.03, 0.62], lowerLip: [0, -0.03, 0.62] } as unknown as FaceLandmarks
-  const lining = (scaly: boolean) => {
+  const lining = (scaly: boolean, map: THREE.Texture | null = null) => {
     const geo = new THREE.SphereGeometry(1, 120, 90).scale(0.75, 1, 0.95).translate(0, 0, -0.32).toNonIndexed()
-    const { mouth } = buildMuzzleRig(geo, muzzleFrame(m, scaly)!, { gain: 1, mouth: true, eyes: false, ...(scaly && { eyeOptions: { lowerLid: 0.6 } }) }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial(), 'm', 'l')
+    const { mouth } = buildMuzzleRig(geo, muzzleFrame(m, scaly)!, { gain: 1, mouth: true, eyes: false, ...(scaly && { eyeOptions: { lowerLid: 0.6 } }) }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ map }), 'm', 'l')
     const found: THREE.BufferGeometry[] = []
     mouth!.traverse((o) => { if ((o as THREE.Mesh).geometry?.morphAttributes.position) found.push((o as THREE.Mesh).geometry) })
     return found
@@ -1744,6 +1831,19 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
   const lit = wet?.morphAttributes.color.map((a) => [a.name, most(a)] as const) ?? []
   ok('réptil: ao abrir a boca o forro clareia para carne, e em mais nenhum movimento', lit.some(([n, q]) => n === 'jawOpen' && q > 0.05) && lit.every(([n, q]) => n === 'jawOpen' || q === 0), lit)
   ok('réptil: cada movimento da boca tem a sua cor, na mesma ordem', !!wet && wet.morphAttributes.color.length === wet.morphAttributes.position.length && wet.morphAttributes.color.every((a, i) => a.name === wet.morphAttributes.position[i].name))
+  // Pele verde: a borda de baixo sai verde da pele, e um pouco para dentro já é gengiva.
+  const own = (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas
+  ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = class { getContext() { return { drawImage() {}, getImageData: (_x: number, _y: number, S: number) => ({ data: new Uint8ClampedArray(S * S * 4).map((_, i) => [60, 170, 60, 255][i % 4]) }) } } }
+  const green = lining(true, new THREE.Texture({ width: 1, height: 1 } as unknown as HTMLImageElement)).find((g) => g.morphAttributes.color)
+  ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = own
+  const open = green?.morphAttributes.color.find((a) => a.name === 'jawOpen')
+  const drop = green?.morphAttributes.position.find((a) => a.name === 'jawOpen')
+  const [tones, at] = [green?.getAttribute('color'), green?.getAttribute('position')]
+  const hue = (i: number) => [0, 1, 2].map((k) => tones!.getComponent(i, k) + open!.getComponent(i, k))
+  // Os da mandíbula, na frente: do mais de fora para dentro.
+  const front = at ? Array.from({ length: at.count }, (_, i) => i).filter((i) => Math.abs(at.getX(i)) < 0.1 && Math.abs(at.getY(i)) < 0.1 && Math.hypot(...[0, 1, 2].map((k) => drop!.getComponent(i, k))) > 0.1).sort((a, b) => at.getZ(b) - at.getZ(a)) : []
+  const [edge, inner] = [front[0], front.find((i) => at!.getZ(i) < at!.getZ(front[0]) - 0.05)]
+  ok('réptil: aberta a boca, o beiço de baixo é da cor da pele e só depois vem a gengiva', !!open && edge !== undefined && inner !== undefined && hue(edge)[1] > 2 * hue(edge)[0] && hue(inner)[0] > hue(inner)[1], open && [edge, inner].map((i) => i !== undefined && hue(i)))
   ok('quem não é réptil fica com o forro de sempre', lining(false).every((g) => !g.morphAttributes.color))
 }
 
