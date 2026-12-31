@@ -34,6 +34,8 @@ export interface Muzzle {
   mirrored: boolean
   /** Pontos marcados nos lábios de cima e de baixo. */
   lips: [V3, V3]
+  /** Boca alargada até o fim da linha pintada: quanto o sorriso sobe, para a bochecha não cobrir os olhos. */
+  calm?: number
 }
 
 const v = (a: V3) => new THREE.Vector3(a[0], a[1], a[2])
@@ -82,6 +84,100 @@ export function muzzleFrame(lm: FaceLandmarks, scaly = false): Muzzle | null {
   if (!(length * gauge > (mirrored ? SUNK : MIN_LENGTH))) return null
   if (mirrored) up.negate()
   return { origin, right, up, fwd, width, length, mirrored, lips: [lm.upperLip, lm.lowerLip] }
+}
+
+/** Graus que a linha da boca tem de passar dos dois cantos marcados para valer mais que eles. */
+const FARTHER = 15
+/** Até onde os cantos vão, em graus da frente: mais atrás não se vê de frente, e a bochecha cairia junto com o queixo. */
+const LIMIT = 66
+/** Cara chata: quanto a boca avança dos cantos à ponta, em distâncias entre os olhos (kobold 0,34; focinhos, de 0,55 para cima). No focinho
+ *  comprido a boca já aparece inteira, e os cantos mais atrás riscavam a bochecha com a gengiva (draconato). */
+const BLUNT = 0.45
+/**
+ * Réptil de boca larga: a linha pintada segue pela lateral da cabeça, e os cantos marcados de frente ficam no meio do caminho (kobold:
+ * a boca abria só numa lente no centro). Desenrola a pele em volta da cabeça, segue a linha escura de cada canto para trás e devolve
+ * os cantos no fim dela, na mesma distância dos dois lados. Sem linha clara dos dois lados, devolve `null`.
+ */
+export function mouthEnds(geo: THREE.BufferGeometry, lm: FaceLandmarks, texel: ((u: number, v: number) => V3) | null): [V3, V3] | null {
+  const [pos, uv, index] = [geo.getAttribute('position'), geo.getAttribute('uv'), geo.getIndex()]
+  if (!texel || !uv) return null
+  const [eL, eR, mL, mR] = [v(lm.eyeLeft), v(lm.eyeRight), v(lm.mouthLeft), v(lm.mouthRight)]
+  const right = eR.clone().sub(eL)
+  const E = right.length()
+  if (!(E > 1e-9)) return null
+  right.divideScalar(E)
+  const corners = mL.clone().lerp(mR, 0.5)
+  const fwd = v(lm.upperLip).lerp(v(lm.lowerLip), 0.5).sub(corners)
+  fwd.addScaledVector(right, -fwd.dot(right))
+  if (fwd.length() > BLUNT * E) return null
+  fwd.normalize()
+  const eyes = eL.clone().lerp(eR, 0.5)
+  const up = new THREE.Vector3().crossVectors(fwd, right)
+  if (up.dot(eyes.clone().sub(corners)) < 0) up.negate()
+  const axis = eyes.clone().addScaledVector(fwd, -0.35 * E)
+  // Mapa da pele por ângulo (0 = frente, meio grau por coluna) e altura.
+  const [W, H, TOP, ROW] = [440, 360, 0.5, 0.005]
+  const flat = (p: THREE.Vector3): V3 => { const d = p.clone().sub(axis).divideScalar(E); return [d.dot(right), d.dot(up), d.dot(fwd)] }
+  const col = (x: number, z: number) => (Math.atan2(x, z) * 360) / Math.PI + W / 2
+  const line = (y: number) => (TOP - y) / ROW
+  const turn = (q: number[]) => Math.abs(q[0] - W / 2) / 2
+  // Quem já tem os cantos na lateral da cabeça fica como está.
+  if ([mL, mR].some((c) => { const [x, , z] = flat(c); return turn([col(x, z)]) > LIMIT - FARTHER })) return null
+  const [far, glow] = [new Float32Array(W * H), new Float32Array(W * H)]
+  const p = new THREE.Vector3()
+  const count = index ? index.count : pos.count
+  for (let t = 0; t + 2 < count; t += 3) {
+    const ids = [0, 1, 2].map((k) => (index ? index.getX(t + k) : t + k))
+    const q = ids.map((i) => flat(p.fromBufferAttribute(pos, i)))
+    if (q.every((a) => a[1] > TOP) || q.every((a) => a[1] < TOP - H * ROW) || q.some((a) => Math.hypot(...a) > 3)) continue
+    const cuts = Math.min(80, Math.ceil(Math.max(...[0, 1, 2].map((k) => Math.hypot(...q[k].map((c, a) => c - q[(k + 1) % 3][a])))) / (0.8 * ROW)))
+    for (let j = 0; j <= cuts; j++) for (let k = 0; k <= cuts - j; k++) {
+      const w = [j / cuts, k / cuts, (cuts - j - k) / cuts]
+      const [x, y, z] = [0, 1, 2].map((a) => w[0] * q[0][a] + w[1] * q[1][a] + w[2] * q[2][a])
+      const [c, l, reach] = [Math.floor(col(x, z)), Math.floor(line(y)), Math.hypot(x, z)]
+      if (c < 0 || c >= W || l < 0 || l >= H || far[l * W + c] >= reach) continue
+      const [red, green, blue] = texel(w[0] * uv.getX(ids[0]) + w[1] * uv.getX(ids[1]) + w[2] * uv.getX(ids[2]), w[0] * uv.getY(ids[0]) + w[1] * uv.getY(ids[1]) + w[2] * uv.getY(ids[2]))
+      far[l * W + c] = reach
+      glow[l * W + c] = 0.3 * red + 0.59 * green + 0.11 * blue
+    }
+  }
+  /** Claridade média de 7 colunas por algumas linhas; `NaN` onde não há pele. */
+  const mean = (x: number, from: number, to: number) => {
+    let [sum, n] = [0, 0]
+    for (let l = Math.max(0, from); l <= Math.min(H - 1, to); l++) for (let c = Math.max(0, x - 3); c <= Math.min(W - 1, x + 3); c++) if (far[l * W + c]) { sum += glow[l * W + c]; n++ }
+    return n ? sum / n : NaN
+  }
+  const dark = (x: number, y: number) => 1 - mean(x, y - 1, y + 1) / Math.max(1, Math.min(mean(x, y - 9, y - 4), mean(x, y + 4, y + 9))) || 0
+  // O melhor caminho inteiro, do canto para trás: escolhida passo a passo, a linha se perdia no vão entre duas escamas.
+  const walk = (corner: THREE.Vector3, s: number) => {
+    const [cx, cy, cz] = flat(corner)
+    const [x0, y0] = [Math.round(col(cx, cz)), Math.round(line(cy))]
+    const steps = Math.floor((LIMIT * 2 - Math.abs(x0 - W / 2)) / 2)
+    const seen: number[][] = []
+    const from: number[][] = []
+    let score = Array.from({ length: H }, (_, l) => (Math.abs(l - y0) <= 10 ? 0 : -Infinity))
+    for (let n = 0; n <= steps; n++) {
+      seen.push(score.map((_, l) => (Math.abs(l - y0) <= 10 + 2 * n ? dark(x0 + 2 * s * n, l) : 0)))
+      from.push(score.map((_, l) => (n ? [l, l - 1, l + 1, l - 2, l + 2].reduce((a, b) => ((score[b] ?? -Infinity) - 0.01 * Math.abs(b - l) > score[a] - 0.01 * Math.abs(a - l) ? b : a)) : l)))
+      score = score.map((_, l) => score[from[n][l]] - 0.01 * Math.abs(from[n][l] - l) + seen[n][l])
+    }
+    const path: number[][] = []
+    for (let n = steps, l = score.indexOf(Math.max(...score)); n >= 0; l = from[n--][l]) path.unshift([x0 + 2 * s * n, l, seen[n][l]])
+    // Falha curta na linha (uma escama por cima) não é o fim dela.
+    const stop = path.findIndex((_, n) => n + 5 <= path.length && path.slice(n, n + 5).every((q) => q[2] < 0.06))
+    return stop < 0 ? path : path.slice(0, stop)
+  }
+  const sides = [walk(mL, -1), walk(mR, 1)]
+  if (sides.some((path) => !path.length || turn(path[path.length - 1]) - turn(path[0]) < FARTHER)) return null
+  const end = Math.min(...sides.map((path) => turn(path[path.length - 1])))
+  const ends = sides.map((path) => {
+    const [x, y] = path.reduce((a, b) => (Math.abs(turn(b) - end) < Math.abs(turn(a) - end) ? b : a))
+    let reach = 0
+    for (let l = y - 2; l <= y + 2; l++) for (let c = x - 2; c <= x + 2; c++) reach = Math.max(reach, far[l * W + c] || 0)
+    const a = ((x + 0.5 - W / 2) * Math.PI) / 360
+    return axis.clone().addScaledVector(right, Math.sin(a) * reach * E).addScaledVector(up, (TOP - (y + 0.5) * ROW) * E).addScaledVector(fwd, Math.cos(a) * reach * E).toArray() as V3
+  })
+  return [ends[0], ends[1]]
 }
 
 /** Quanto de pálpebra, em radianos, cada altura da faixa de pele cobre antes de voltar. */
@@ -361,6 +457,7 @@ export function buildMuzzleRig(
     return out
   }
   const g = opts.gain
+  const calm = g * Math.sqrt(m.calm ?? 1)
   // Bico não tem beiço: as formas de lábio ficam com o nome (o driver as procura) e sem movimento. A linha da boca curva
   // assim mesmo: parada, a ave não sorria nem fazia cara triste.
   const soft = opts.mouthOptions?.beak ? 0 : g
@@ -387,8 +484,8 @@ export function buildMuzzleRig(
         [`mouthLowerDown${name}`, lip(s, false, 0.025 * soft)],
         // Só a linha: o beiço de cima subindo 0,008 a mais abria uma fresta com os dentes aparecendo (kobold).
         // Focinho de herbívoro é quase um bloco: com a curva inteira, os lados dele viravam duas orelhas na risada (minotauro).
-        [`mouthSmile${name}`, flat ? line(s, 0.02 * g, 0.12 * g, 0.05 * g) : line(s, 0.09 * g, 0.22 * g, 0.05 * g)],
-        [`mouthFrown${name}`, line(s, 0, -0.17 * g, 0)],
+        [`mouthSmile${name}`, flat ? line(s, 0.02 * g, 0.12 * g, 0.05 * g) : line(s, 0.09 * calm, 0.22 * calm, 0.05 * g)],
+        [`mouthFrown${name}`, line(s, 0, -0.17 * calm, 0)],
         [`mouthStretch${name}`, line(s, 0.06 * g, 0, 0.035 * g)],
       ]
     }),
@@ -2134,11 +2231,18 @@ export function buildMuzzleRig(
     a.name = name
     return a
   })
+  const hide = texelFine && lipSkin(texelFine)
   // Réptil: a boca é larga e de frente mostra o forro até o canto; quase preto, ele parecia um rasgo na cara. Clareia para carne
   // conforme ela abre, e fechada continua escuro (claro, aparecia como um risco vermelho no sorriso).
   if (opts.eyeOptions?.lowerLid !== undefined) geo.morphAttributes.color = inner.map(([name]) => {
     const a = new THREE.BufferAttribute(new Float32Array(count3 * 3), 3)
-    if (name === 'jawOpen') for (let i = 0; i < bone; i++) for (let k = 0; k < 3; k++) a.setComponent(i, k, Math.max(0, FLESH * wetness[i] * gum.toArray()[k] - col[i * 3 + k]))
+    if (name === 'jawOpen') for (let i = 0; i < bone; i++) {
+      const lit = gum.clone().multiplyScalar(FLESH * wetness[i])
+      // O beiço de baixo dobra para dentro com a pele dele, e só depois vira gengiva: vinho até a borda, a boca parecia ter uma faixa pintada em volta.
+      const fold = low[i] ? [1, 0.88, 0.08][Math.floor(i / rim.length) - RINGS.length - 1] ?? 0 : 0
+      if (fold && hide) lit.lerp(hide[i % rim.length], fold)
+      for (let k = 0; k < 3; k++) a.setComponent(i, k, Math.max(0, lit.toArray()[k] - col[i * 3 + k]))
+    }
     a.name = name
     return a
   })
@@ -2148,6 +2252,27 @@ export function buildMuzzleRig(
   mouth.name = `${groupName}_muzzle`
   mouth.updateMorphTargets()
   return { geometry, mouth, lids, names, eyes: eyes.length }
+
+  /** Cor da pele do beiço de baixo em cada ponto da borda, um pouco à sombra: a média das escamas logo abaixo dela. */
+  function lipSkin(texel: (u: number, v: number) => V3): THREE.Color[] {
+    const uv = geometry.getAttribute('uv')
+    const near: number[] = []
+    for (let i = 0; i < edit.count; i++) {
+      const drop = -above(i)
+      if (P[i * 3 + 2] > -0.1 && Math.abs(P[i * 3]) < 1 && drop > 0.02 && drop < 0.12) near.push(i)
+    }
+    return rim.map((p) => {
+      const sum = [0, 0, 0, 0]
+      for (const i of near) {
+        const w = Math.exp(-(((P[i * 3] - p.x) ** 2 + (P[i * 3 + 2] - p.z) ** 2) / 0.09 ** 2))
+        if (w < 0.01) continue
+        const c = texel(uv.getX(i), uv.getY(i))
+        for (let k = 0; k < 3; k++) sum[k] += w * c[k]
+        sum[3] += w
+      }
+      return sum[3] ? new THREE.Color().setRGB(sum[0] / sum[3] / 255, sum[1] / sum[3] / 255, sum[2] / sum[3] / 255, THREE.SRGBColorSpace).multiplyScalar(0.55) : gum.clone().multiplyScalar(FLESH)
+    })
+  }
 
   /**
    * Pescoço logo abaixo do queixo: ele fica parado, e o assoalho da boca aberta desce através dele. A pele aparecia
