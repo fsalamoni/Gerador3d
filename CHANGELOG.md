@@ -2,6 +2,14 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.111 — 2026-12-31 (o "Padrão" de Olhos e boca não apaga mais o fundo)
+
+- Erro da 0.7.110: com o fundo em cartão próprio, o botão "Padrão" de "Olhos e boca" continuava a apagar o fundo
+  escolhido (o Desfazer trazia de volta). Agora ele guarda o fundo.
+- Biblioteca: a ordem diz que é pela criação ("Criados por último primeiro", "Criados primeiro"), já que o cartão mostra
+  também a última revisão; na ordem por nome, personagem sem nome vai para o fim.
+- Sabido e não mexido: em janela muito estreita (390 px) a barra lateral fixa espreme o conteúdo.
+
 ## 0.7.110 — 2026-12-31 (desfazer o enquadramento na hora, ordem da Biblioteca, fundo em cartão próprio)
 
 - Estúdio: Desfazer e Refazer que só mudam o enquadramento (aproximar, mover, girar) aplicam na hora, sem recarregar o

@@ -100,7 +100,7 @@ export default function LibraryPage() {
   const found = query.trim() ? kept.filter((j) => fold(jobName(j)).includes(fold(query))) : kept
   const age = (j: GenerationJob) => new Date(j.created_at ?? 0).getTime() || 0
   const shown = [...found].sort(order === 'name'
-    ? (a, b) => fold(jobName(a)).localeCompare(fold(jobName(b)), 'pt-BR', { numeric: true })
+    ? (a, b) => Number(!jobName(a)) - Number(!jobName(b)) || fold(jobName(a)).localeCompare(fold(jobName(b)), 'pt-BR', { numeric: true })
     : (a, b) => (order === 'old' ? age(a) - age(b) : age(b) - age(a)))
 
   // Advance any in-progress job (generation or rigging) until it completes.
@@ -260,8 +260,8 @@ export default function LibraryPage() {
             onChange={(e) => { setOrder(e.target.value); localStorage.setItem('library.order', e.target.value) }}
             className="shrink-0 rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-200"
           >
-            <option value="new">Mais recentes primeiro</option>
-            <option value="old">Mais antigos primeiro</option>
+            <option value="new">Criados por último primeiro</option>
+            <option value="old">Criados primeiro</option>
             <option value="name">Por nome, de A a Z</option>
           </select>
         </div>
