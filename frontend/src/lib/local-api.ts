@@ -177,6 +177,9 @@ export interface ProvisionStatus {
   active: boolean
   target: string | null
   progress: number
+  /** Passo atual da cadeia (1…steps). */
+  step?: number
+  steps?: number
   done: boolean
   ok: boolean
   error: string | null
@@ -187,7 +190,33 @@ export async function localDiagnostics(): Promise<LocalDiagnostics> {
   return asJson<LocalDiagnostics>(await fetch(`${LOCAL_API}/diagnostics`))
 }
 
-export async function localProvision(target: 'generation' | 'hunyuan' | 'blender'): Promise<void> {
+/** O destino de cada parte neste PC: pronta, a instalar, sem condição (com o motivo) ou para depois. */
+export interface SetupItem {
+  id: 'blender' | 'generation' | 'hunyuan' | 'text'
+  state: 'installed' | 'install' | 'blocked' | 'later'
+  reason: string
+  /** Falha da última tentativa. */
+  error: string | null
+  /** Instalar o driver da NVIDIA resolve. */
+  driver: boolean
+  /** Depende da pessoa (driver, espaço em disco): resolvido, dá para instalar. */
+  yours: boolean
+  downloadGb: number
+  needGb: number
+}
+
+export interface SetupInfo {
+  gpu: { name: string; vramGb: number; driver: string } | null
+  cards: string[]
+  freeGb: number
+  items: SetupItem[]
+}
+
+export async function localSetup(): Promise<SetupInfo> {
+  return asJson<SetupInfo>(await fetch(`${LOCAL_API}/setup`))
+}
+
+export async function localProvision(target: 'setup' | 'generation' | 'hunyuan' | 'blender'): Promise<void> {
   const res = await fetch(`${LOCAL_API}/provision`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

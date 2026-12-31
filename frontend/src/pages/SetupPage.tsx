@@ -1,21 +1,18 @@
 /**
- * SetupPage (app local) — central de configuração DENTRO do app.
+ * SetupPage (app local) — configuração com um botão só.
  *
- * Mostra o status do Rigging (Blender) e da Geração 3D (PyTorch/TripoSR) e
- * permite INSTALAR cada parte por dentro do app (chama o motor local, que roda
- * as instalações e devolve o progresso ao vivo). Também traz o passo a passo.
+ * O app olha o PC (placa, driver, disco, o que já existe), mostra o plano, pede
+ * permissão uma vez e instala tudo em sequência. Depois a tela diz o que ficou
+ * instalado e o que não ficou, com o motivo. Escolhas manuais ficam no Avançado.
  */
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import {
-  Wrench, Bone, Sparkles, CheckCircle2, XCircle, Loader2, Download,
-  ChevronDown, ChevronRight, ExternalLink,
-} from 'lucide-react'
+import { Wrench, CheckCircle2, XCircle, AlertTriangle, Loader2, Download, ExternalLink, Clock } from 'lucide-react'
 import { IS_LOCAL } from '../lib/runtime'
 import {
-  localDiagnostics, localProvision, localProvisionStatus,
+  localDiagnostics, localProvision, localProvisionStatus, localSetup,
   localGetConfig, localSetBackend,
-  type LocalDiagnostics, type ProvisionStatus,
+  type LocalDiagnostics, type ProvisionStatus, type SetupInfo, type SetupItem,
 } from '../lib/local-api'
 import ConnectionsCard from '../components/ConnectionsCard'
 import AiKeysCard from '../components/AiKeysCard'
@@ -27,43 +24,56 @@ const BACKEND_LABELS: Record<string, string> = {
   trellis: 'TRELLIS',
 }
 
-function Dot({ ok }: { ok: boolean }) {
-  return ok
-    ? <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-    : <XCircle className="h-4 w-4 text-slate-500" />
+const PARTS: Record<string, { name: string; about: string }> = {
+  blender: { name: 'Rosto e expressões', about: 'Monta boca, olhos e expressões, para o personagem seguir o seu rosto na câmera.' },
+  generation: { name: 'Criação em 3D', about: 'Cria o personagem 3D a partir de uma imagem, na placa de vídeo deste PC.' },
+  hunyuan: { name: 'Cor e alta qualidade', about: 'Forma muito mais fiel e com cor. É ela que reconhece criaturas.' },
+  text: { name: 'Criar a partir de texto', about: 'Transforma a sua descrição em imagem antes de criar o 3D.' },
+}
+
+const DRIVER_URL = 'https://www.nvidia.com/Download/index.aspx'
+
+/** Tempo de download, de 100 até 20 Mbps, em palavras. */
+function downloadTime(gb: number): string {
+  const text = (mbps: number) => {
+    const min = (gb * 8000) / mbps / 60
+    return min < 60 ? `${Math.max(5, Math.ceil(min / 5) * 5)} min` : `${Math.round(min / 60)} h`
+  }
+  return `cerca de ${text(100)} com internet de 100 Mbps, ou ${text(20)} com 20 Mbps`
 }
 
 export default function SetupPage() {
   const [diag, setDiag] = useState<LocalDiagnostics | null>(null)
+  const [info, setInfo] = useState<SetupInfo | null>(null)
   const [prov, setProv] = useState<ProvisionStatus | null>(null)
-  const [helpOpen, setHelpOpen] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [backend, setBackend] = useState<string>('')
   const [backends, setBackends] = useState<string[]>([])
   const logRef = useRef<HTMLPreElement>(null)
-  // Um clique só: depois da parte básica, a de cor e alta qualidade segue sozinha se a placa der conta.
-  const chain = useRef(false)
 
-  const refreshDiag = () => { void localDiagnostics().then(setDiag).catch(() => {}) }
+  async function check() {
+    setChecking(true)
+    try {
+      setInfo(await localSetup())
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Não consegui examinar este PC.')
+    }
+    setChecking(false)
+    void localDiagnostics().then(setDiag).catch(() => {})
+    void localGetConfig().then((c) => { setBackend(c.backend); setBackends(c.backends) }).catch(() => {})
+  }
 
   useEffect(() => {
     if (!IS_LOCAL) return
-    void localGetConfig().then((c) => { setBackend(c.backend); setBackends(c.backends) }).catch(() => {})
-    refreshDiag()
-    // Poll do status de instalação (e re-checa o diagnóstico quando termina).
+    void check()
     let lastActive = false
     const timer = setInterval(() => {
       void localProvisionStatus().then((s) => {
         setProv(s)
-        if (lastActive && !s.active) {
-          refreshDiag() // acabou de terminar
-          if (chain.current && s.ok && s.target === 'generation') {
-            chain.current = false
-            void localDiagnostics().then((d) => {
-              if (!d.generation.hunyuan && (d.generation.vramGb ?? 0) >= 7.5) void install('hunyuan')
-            }).catch(() => {})
-          }
-        }
+        if (lastActive && !s.active) void check() // acabou de terminar
         lastActive = s.active
       }).catch(() => {})
     }, 1500)
@@ -74,12 +84,12 @@ export default function SetupPage() {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
   }, [prov?.log])
 
-  async function install(target: 'generation' | 'hunyuan' | 'blender') {
+  async function install(target: 'setup' | 'generation' | 'hunyuan' | 'blender') {
     setError(null)
-    if (target !== 'hunyuan') chain.current = target === 'generation'
+    setAsking(false)
     try {
       await localProvision(target)
-      setProv({ active: true, target, progress: 0, done: false, ok: false, error: null, log: [] })
+      setProv({ active: true, target: null, progress: 0, done: false, ok: false, error: null, log: [] })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao iniciar a instalação.')
     }
@@ -98,14 +108,15 @@ export default function SetupPage() {
   }
 
   const busy = Boolean(prov?.active)
-  const rig = diag?.rigging
-  const gen = diag?.generation
-  const catalog = gen?.catalog
-  const recommended = gen?.recommendedBackend
-  const vram = gen?.vramGb ?? 0
-  const recommendedLabel = recommended
-    ? (catalog?.[recommended]?.label ?? BACKEND_LABELS[recommended] ?? recommended)
-    : ''
+  const todo = info?.items.filter((i) => i.state === 'install') ?? []
+  const installed = info?.items.filter((i) => i.state === 'installed') ?? []
+  const missing = info?.items.filter((i) => i.state !== 'installed') ?? []
+  const failed = todo.some((i) => i.error)
+  const yours = missing.some((i) => i.yours)
+  const download = todo.reduce((sum, i) => sum + i.downloadGb, 0)
+  const need = todo.reduce((sum, i) => sum + i.needGb, 0)
+  const catalog = diag?.generation.catalog
+  const vram = info?.gpu?.vramGb ?? diag?.generation.vramGb ?? 0
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -116,213 +127,199 @@ export default function SetupPage() {
         <div>
           <h1 className="text-2xl font-bold text-white">Configuração</h1>
           <p className="text-sm text-slate-400">
-            Tudo roda no seu PC. São duas partes: a que dá expressões ao rosto e a que cria personagens em 3D. O que estiver marcado como pronto não precisa de nada.
+            O app examina este PC, instala sozinho o que ele aguenta e mostra aqui o que ficou pronto. Tudo roda no seu PC.
           </p>
         </div>
       </header>
 
       {error && (
-        <div className="mb-4 rounded-lg bg-red-500/10 px-4 py-2 text-sm text-red-300">{error}</div>
+        <div role="alert" className="mb-4 rounded-lg bg-red-500/10 px-4 py-2 text-sm text-red-300">{error}</div>
       )}
 
-      {/* PROGRESSO AO VIVO */}
-      {prov && (prov.active || prov.done) && (
-        <section className="mb-4 rounded-2xl border border-white/10 bg-slate-900/60 p-5">
-          <div className="mb-2 flex items-center gap-2 text-sm">
-            {prov.active
-              ? <><Loader2 className="h-4 w-4 animate-spin text-brand-300" /> Instalando ({prov.target})… {prov.progress}%</>
-              : prov.ok
-                ? <><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Concluído!</>
-                : <><XCircle className="h-4 w-4 text-red-400" /> Falhou{prov.error ? `: ${prov.error}` : ''}</>}
+      {!info && !error && (
+        <p className="flex items-center gap-2 text-sm text-slate-300">
+          <Loader2 className="h-4 w-4 animate-spin text-brand-300" /> Examinando este PC…
+        </p>
+      )}
+
+      {/* INSTALANDO */}
+      {busy && prov && (
+        <section className="mb-4 rounded-2xl border border-brand-500/40 bg-brand-600/10 p-5">
+          <h2 className="flex items-center gap-2 font-semibold text-white">
+            <Loader2 className="h-4 w-4 animate-spin text-brand-300" />
+            Instalando{prov.target && PARTS[prov.target] ? `: ${PARTS[prov.target].name}` : ''}
+          </h2>
+          <p className="mt-1 text-sm text-slate-300">
+            {prov.steps ? `Parte ${prov.step} de ${prov.steps} · ` : ''}{prov.progress}%
+          </p>
+          <div
+            role="progressbar" aria-label="Progresso desta parte" aria-valuenow={prov.progress} aria-valuemin={0} aria-valuemax={100}
+            className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10"
+          >
+            <div className="h-full bg-brand-500 transition-all" style={{ width: `${prov.progress}%` }} />
           </div>
-          {prov.active && (
-            <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-              <div className="h-full bg-brand-500 transition-all" style={{ width: `${prov.progress}%` }} />
-            </div>
-          )}
-          {prov.log?.length > 0 && (
-            <pre ref={logRef} className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg bg-black/40 p-3 text-[11px] leading-relaxed text-slate-400">
+          <p className="mt-3 text-sm text-slate-400">
+            Deixe o app aberto e o PC ligado. Você pode usar as outras telas. O número pode ficar parado enquanto um arquivo grande baixa.
+          </p>
+          <details className="mt-3">
+            <summary className="cursor-pointer text-xs text-slate-400">Ver detalhes técnicos</summary>
+            <pre ref={logRef} className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg bg-black/40 p-3 text-[11px] leading-relaxed text-slate-400">
               {prov.log.join('\n')}
             </pre>
+          </details>
+        </section>
+      )}
+
+      {/* O BOTÃO E O PEDIDO DE PERMISSÃO */}
+      {info && !busy && todo.length > 0 && (
+        <section className="mb-4 rounded-2xl border border-brand-500/40 bg-brand-600/10 p-5">
+          {!asking ? (
+            <>
+              <h2 className="font-semibold text-white">{failed ? 'A instalação parou antes do fim' : 'Falta configurar este PC'}</h2>
+              <p className="mt-1 text-sm text-slate-300">
+                {failed
+                  ? 'O motivo está na lista abaixo. O que já foi baixado é aproveitado.'
+                  : 'Um botão só. Antes de baixar qualquer coisa, o app mostra o que vai instalar e pede a sua permissão.'}
+              </p>
+              <button
+                onClick={() => { setAsking(true); void check() }}
+                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-500"
+              >
+                <Download className="h-4 w-4" /> {failed ? 'Tentar de novo' : 'Iniciar configuração'}
+              </button>
+            </>
+          ) : (
+            <>
+              <h2 className="font-semibold text-white">Posso instalar isto?</h2>
+              <p className="mt-1 text-sm text-slate-300">
+                Este PC tem {info.gpu ? `a placa ${info.gpu.name}, com ${info.gpu.vramGb} GB de memória,` : 'placa sem suporte à criação em 3D'} e {Math.round(info.freeGb)} GB livres em disco.
+              </p>
+              <ul className="mt-3 space-y-2">
+                {todo.map((i) => (
+                  <li key={i.id} className="flex items-start justify-between gap-4 text-sm">
+                    <span><b className="text-white">{PARTS[i.id].name}</b> <span className="text-slate-400">{PARTS[i.id].about}</span></span>
+                    <span className="shrink-0 text-slate-300">{i.downloadGb < 1 ? 'menos de 1' : i.downloadGb} GB</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 text-sm text-slate-300">
+                Baixa até {Math.ceil(download)} GB: {downloadTime(download)}. Usa até {need} GB do disco durante a instalação.
+              </p>
+              <p className="mt-1 text-sm text-slate-400">
+                Os arquivos vêm da internet (PyTorch, PyPI, GitHub e Hugging Face) e nada seu é enviado.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  onClick={() => void install('setup')}
+                  disabled={checking}
+                  className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-500 disabled:opacity-50"
+                >
+                  <Download className="h-4 w-4" /> Sim, instalar tudo
+                </button>
+                <button
+                  onClick={() => setAsking(false)}
+                  className="rounded-lg border border-white/15 px-4 py-2.5 text-sm text-slate-300 transition hover:bg-white/5"
+                >
+                  Agora não
+                </button>
+              </div>
+            </>
           )}
         </section>
       )}
 
-      {/* RIGGING */}
-      <section className="mb-4 rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <Bone className="mt-0.5 h-5 w-5 text-brand-300" />
-            <div>
-              <h2 className="font-semibold text-white">Rosto e expressões</h2>
-              <p className="mt-1 text-sm text-slate-400">
-                Monta boca, olhos e as expressões do personagem para ele seguir o seu rosto na câmera. Já vem com o app.
-              </p>
-              <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-300">
-                <span className="flex items-center gap-1.5"><Dot ok={!!rig?.blender} /> Blender</span>
-                <span className="flex items-center gap-1.5"><Dot ok={!!rig?.template} /> Template facial</span>
-              </div>
-            </div>
-          </div>
-          <StatusBadge ready={!!rig?.ready} />
-        </div>
-        {!rig?.ready && (
-          <button
-            disabled={busy}
-            onClick={() => install('blender')}
-            className="mt-4 inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-500 disabled:opacity-50"
-          >
-            <Download className="h-4 w-4" /> Instalar
-          </button>
-        )}
-      </section>
+      {info && !busy && todo.length === 0 && (
+        <p className={`mb-4 flex items-start gap-2 rounded-2xl border p-4 text-sm ${yours ? 'border-amber-500/30 bg-amber-500/10 text-amber-200' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'}`}>
+          {yours ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />}
+          <span>
+            {yours ? 'Falta uma coisa que só você pode fazer: veja o motivo na lista abaixo. Depois clique em "Verificar de novo". ' : missing.some((i) => i.state === 'blocked')
+              ? 'Tudo o que este PC aguenta está instalado. '
+              : 'Configuração concluída. '}
+            {info.items.some((i) => i.id === 'generation' && i.state === 'installed')
+              ? <Link to="/app/generate" className="underline">Criar um personagem</Link>
+              : <Link to="/app/library" className="underline">Inserir um 3D pronto na Biblioteca</Link>}
+          </span>
+        </p>
+      )}
 
-      {/* GERAÇÃO 3D */}
-      <section className="mb-4 rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <Sparkles className="mt-0.5 h-5 w-5 text-brand-300" />
-            <div>
-              <h2 className="font-semibold text-white">Criação em 3D</h2>
-              <p className="mt-1 text-sm text-slate-400">
-                Cria o personagem 3D a partir de uma imagem ou de um texto, na placa de vídeo NVIDIA deste PC.
-                {!gen?.ready && ' Um clique instala tudo. Com placa NVIDIA de 8 GB ou mais, a parte de cor e alta qualidade entra junto. Sem placa NVIDIA não há criação em 3D neste PC, mas dá para inserir um 3D pronto na Biblioteca.'}
-              </p>
-              <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-300">
-                <span className="flex items-center gap-1.5"><Dot ok={!!gen?.torch} /> PyTorch</span>
-                <span className="flex items-center gap-1.5"><Dot ok={!!gen?.cuda} /> GPU/CUDA</span>
-                <span className="flex items-center gap-1.5"><Dot ok={!!gen?.triposr} /> TripoSR</span>
-              </div>
-              {gen?.cuda && gen?.gpu && (
-                <p className="mt-2 text-[11px] text-slate-400">
-                  GPU detectada: <span className="text-slate-200">{gen.gpu}</span>
-                  {gen.vramGb ? <> · <span className="text-slate-200">{gen.vramGb} GB</span> de VRAM</> : null}
-                  {recommendedLabel && (
-                    <> · recomendado: <span className="text-brand-200">{recommendedLabel}</span></>
-                  )}
-                </p>
-              )}
-            </div>
-          </div>
-          <StatusBadge ready={!!gen?.ready} />
-        </div>
-        {backends.length > 1 && (
-          <div className="mt-4">
-            <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-500">
-              Modelo de geração
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {backends.map((b) => {
-                const info = catalog?.[b]
-                const label = info?.label ?? BACKEND_LABELS[b] ?? b
-                const isRec = b === recommended
-                const tooHeavy = !!info && vram > 0 && info.minVramGb > vram
-                return (
-                  <button
-                    key={b}
-                    onClick={() => {
-                      if (b !== backend && info?.installable === false && !window.confirm(`O app não instala o ${label}. Ele só funciona se você mesmo o instalou neste PC. Trocar mesmo assim?`)) return
-                      void localSetBackend(b).then(() => setBackend(b))
-                    }}
-                    title={info ? `${info.note} (mín. ${info.minVramGb} GB${info.texture ? ' · textura PBR' : ''})` : undefined}
-                    className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                      backend === b
-                        ? 'border-brand-500/50 bg-brand-600/15 text-brand-100'
-                        : 'border-white/10 bg-slate-800/40 text-slate-300 hover:bg-slate-800/70'
-                    }`}
-                  >
-                    {label}
-                    {info?.texture && <span className="text-[9px] text-fuchsia-300">PBR</span>}
-                    {info && info.installable === false && <span className="rounded bg-slate-500/20 px-1 text-[9px] text-slate-300">manual</span>}
-                    {isRec && <span className="rounded bg-brand-500/20 px-1 text-[9px] text-brand-200">recomendado</span>}
-                    {tooHeavy && <span className="rounded bg-amber-500/20 px-1 text-[9px] text-amber-300">{info!.minVramGb}GB+</span>}
-                  </button>
-                )
-              })}
-            </div>
-            {catalog?.[backend] && (
-              <p className="mt-2 text-[11px] text-slate-500">
-                {catalog[backend].note} Requer ~{catalog[backend].minVramGb} GB de VRAM
-                {catalog[backend].texture ? ' e gera textura PBR.' : '.'}
-                {vram > 0 && catalog[backend].minVramGb > vram &&
-                  ' Sua GPU pode não ter VRAM suficiente — se falhar, o app cai para o TripoSR.'}
-              </p>
+      {/* O QUE FICOU INSTALADO E O QUE NÃO */}
+      {info && (
+        <>
+          <PartList title="Instalado" items={installed} empty="Nada instalado ainda." />
+          <PartList title="Não instalado" items={missing} empty="Nada ficou de fora." />
+          <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-400">
+            <span>
+              {info.gpu
+                ? `${info.gpu.name} · ${info.gpu.vramGb} GB · driver ${info.gpu.driver}`
+                : info.cards.length ? info.cards.join(', ') : 'Placa de vídeo não identificada'}
+              {` · ${Math.round(info.freeGb)} GB livres em disco`}
+            </span>
+            {!busy && (
+              <button onClick={() => void check()} disabled={checking} className="rounded-lg border border-white/15 px-3 py-1.5 text-slate-300 transition hover:bg-white/5 disabled:opacity-50">
+                {checking ? 'Verificando…' : 'Verificar de novo'}
+              </button>
             )}
           </div>
-        )}
-        <button
-          disabled={busy}
-          onClick={() => install('generation')}
-          className={`mt-4 inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition disabled:opacity-50 ${
-            gen?.ready
-              ? 'border border-white/15 text-slate-300 hover:bg-white/5'
-              : 'bg-brand-600 text-white hover:bg-brand-500'
-          }`}
-        >
-          <Download className="h-4 w-4" />
-          {gen?.ready ? 'Reinstalar / reparar (só se der erro)' : 'Instalar a criação de personagens'}
-        </button>
-        <p className="mt-2 text-xs text-slate-500">
-          {gen?.ready
-            ? 'Já instalado ✓ — fica salvo. O app repara o ambiente sozinho ao abrir; só reinstale se a geração falhar.'
-            : 'Baixa uns 20 GB ao todo com a placa de 8 GB (parte na primeira criação) e precisa de uns 25 GB livres em disco. Com internet lenta pode passar de uma hora. Você só faz isso uma vez.'}
-        </p>
-
-        {/* Upgrade de qualidade: Hunyuan3D-2mini (geometria PBR) */}
-        {gen?.torch && (
-          <div className="mt-4 rounded-xl border border-fuchsia-500/20 bg-fuchsia-500/[0.04] p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="flex items-center gap-2 text-sm font-semibold text-fuchsia-100">
-                  <Sparkles className="h-4 w-4" /> Alta qualidade (Hunyuan3D-2mini)
-                  {vram >= 7.5 && <span className="rounded bg-brand-500/20 px-1.5 py-0.5 text-[10px] text-brand-200">recomendado p/ sua GPU</span>}
-                </p>
-                <p className="mt-1 text-xs text-slate-400">
-                  Forma muito mais fiel e com cor; é ela que reconhece criaturas. Precisa de placa NVIDIA de 8 GB. Baixa uns 10 GB.
-                  {vram > 0 && vram < 7.5 && ' Sua placa pode não ter memória suficiente.'}
-                </p>
-              </div>
-              <Dot ok={!!gen?.hunyuan} />
-            </div>
-            <button
-              disabled={busy}
-              onClick={() => install('hunyuan')}
-              className={`mt-3 inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm transition disabled:opacity-50 ${gen?.hunyuan ? 'border-white/15 text-slate-300 hover:bg-white/5' : 'border-fuchsia-500/40 bg-fuchsia-600/15 font-semibold text-fuchsia-100 hover:bg-fuchsia-600/25'}`}
-            >
-              <Download className="h-4 w-4" />
-              {gen?.hunyuan ? 'Reinstalar (só se der erro)' : 'Instalar a cor e a alta qualidade'}
-            </button>
-          </div>
-        )}
-      </section>
-
-      {/* PASSO A PASSO */}
-      <section className="rounded-2xl border border-white/10 bg-white/[0.03]">
-        <button
-          onClick={() => setHelpOpen((v) => !v)}
-          className="flex w-full items-center justify-between px-5 py-4 text-left text-sm font-medium text-white"
-        >
-          <span>Passo a passo e programas necessários</span>
-          {helpOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-        </button>
-        {helpOpen && (
-          <div className="space-y-3 border-t border-white/10 px-5 py-4 text-sm text-slate-300">
-            <p><b className="text-white">Rigging</b> já vem pronto no instalador (Blender embutido). Se aparecer faltando, clique em <i>Instalar</i> em Rosto e expressões.</p>
-            <p><b className="text-white">Geração 3D</b> precisa de uma <b>GPU NVIDIA</b>. Para o melhor resultado, instale antes:</p>
-            <ul className="list-disc space-y-1 pl-5 text-slate-400">
-              <li>Driver NVIDIA atualizado — <Ext href="https://www.nvidia.com/Download/index.aspx">nvidia.com/Download</Ext></li>
-              <li>Microsoft C++ Build Tools (marque “Desktop development with C++”) — <Ext href="https://visualstudio.microsoft.com/visual-cpp-build-tools/">visualstudio.com/visual-cpp-build-tools</Ext></li>
-            </ul>
-            <p>Depois, clique em <i>Instalar a criação em 3D</i> acima — o app baixa e instala o PyTorch e o TripoSR sozinho, mostrando o progresso. Na 1ª geração, os pesos do modelo são baixados (uma vez).</p>
-            <p className="text-slate-400">Pronto isso, vá em <Link to="/app/generate" className="text-brand-300 underline">Gerar</Link> (texto/imagem → 3D) ou em <Link to="/app/library" className="text-brand-300 underline">Biblioteca</Link> (enviar um arquivo 3D e clicar em <i>Editar rosto</i>).</p>
-          </div>
-        )}
-      </section>
+        </>
+      )}
 
       <details className="mt-4 rounded-2xl border border-white/10 bg-white/[0.03] px-5 py-4">
-        <summary className="cursor-pointer text-sm font-medium text-white">Avançado: estado de cada parte e chaves de IA</summary>
+        <summary className="cursor-pointer text-sm font-medium text-white">Avançado: modelo de criação, reinstalar e chaves de IA</summary>
         <div className="mt-4">
-          <ConnectionsCard diag={diag} />
+          {backends.length > 1 && (
+            <div className="mb-5">
+              <p className="mb-1.5 text-sm font-medium text-slate-200">Modelo de criação</p>
+              <p className="mb-2 text-xs text-slate-400">O app já escolhe o melhor para a sua placa. Troque só se souber o que está fazendo.</p>
+              <div className="flex flex-wrap gap-2">
+                {backends.map((b) => {
+                  const model = catalog?.[b]
+                  const label = model?.label ?? BACKEND_LABELS[b] ?? b
+                  return (
+                    <button
+                      key={b}
+                      aria-pressed={backend === b}
+                      onClick={() => {
+                        if (b !== backend && model?.installable === false && !window.confirm(`O app não instala o ${label}. Ele só funciona se você mesmo o instalou neste PC. Trocar mesmo assim?`)) return
+                        void localSetBackend(b).then(() => setBackend(b))
+                      }}
+                      className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                        backend === b
+                          ? 'border-brand-500/50 bg-brand-600/15 text-brand-100'
+                          : 'border-white/10 bg-slate-800/40 text-slate-300 hover:bg-slate-800/70'
+                      }`}
+                    >
+                      {label}
+                      {model?.installable === false && <span className="rounded bg-slate-500/20 px-1 text-[10px] text-slate-300">manual</span>}
+                      {!!model && vram > 0 && model.minVramGb > Math.ceil(vram) && <span className="rounded bg-amber-500/20 px-1 text-[10px] text-amber-300">pede {model.minVramGb} GB</span>}
+                    </button>
+                  )
+                })}
+              </div>
+              {catalog?.[backend] && <p className="mt-2 text-xs text-slate-400">{catalog[backend].note}</p>}
+            </div>
+          )}
+          <div className="mb-5">
+            <p className="mb-1.5 text-sm font-medium text-slate-200">Reinstalar uma parte</p>
+            <p className="mb-2 text-xs text-slate-400">Só se der erro. O app já repara as bibliotecas sozinho ao abrir.</p>
+            <div className="flex flex-wrap gap-2">
+              {installed.filter((i) => i.id !== 'text').map((i) => (
+                <button
+                  key={i.id}
+                  disabled={busy}
+                  onClick={() => { if (window.confirm(`Reinstalar "${PARTS[i.id].name}"? O que já está no PC é aproveitado.`)) void install(i.id as 'generation') }}
+                  className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-slate-300 transition hover:bg-white/5 disabled:opacity-50"
+                >
+                  {PARTS[i.id].name}
+                </button>
+              ))}
+            </div>
+            {!busy && !!prov?.log.length && (
+              <details className="mt-3">
+                <summary className="cursor-pointer text-xs text-slate-400">Detalhes técnicos da última instalação</summary>
+                <pre className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg bg-black/40 p-3 text-[11px] leading-relaxed text-slate-400">{prov.log.join('\n')}</pre>
+              </details>
+            )}
+          </div>
           <AiKeysCard />
         </div>
       </details>
@@ -330,23 +327,37 @@ export default function SetupPage() {
   )
 }
 
-function StatusBadge({ ready }: { ready: boolean }) {
-  return ready ? (
-    <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-medium text-emerald-300">
-      <CheckCircle2 className="h-3.5 w-3.5" /> Pronto
-    </span>
-  ) : (
-    <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-amber-500/15 px-3 py-1 text-xs font-medium text-amber-300">
-      Pendente
-    </span>
-  )
-}
-
-function Ext({ href, children }: { href: string; children: React.ReactNode }) {
+function PartList({ title, items, empty }: { title: string; items: SetupItem[]; empty: string }) {
   return (
-    <a href={href} target="_blank" rel="noreferrer"
-       className="inline-flex items-center gap-1 text-brand-300 underline">
-      {children} <ExternalLink className="h-3 w-3" />
-    </a>
+    <section className="mb-4 rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+      <h2 className="font-semibold text-white">{title}</h2>
+      {items.length === 0 && <p className="mt-2 text-sm text-slate-400">{empty}</p>}
+      <ul className="mt-3 space-y-4">
+        {items.map((i) => (
+          <li key={i.id} className="flex items-start gap-3">
+            {i.state === 'installed'
+              ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+              : i.error || i.state === 'blocked'
+                ? <XCircle className={`mt-0.5 h-5 w-5 shrink-0 ${i.error ? 'text-red-400' : 'text-amber-400'}`} />
+                : <Clock className="mt-0.5 h-5 w-5 shrink-0 text-slate-400" />}
+            <div className="min-w-0 text-sm">
+              <p className="font-medium text-white">{PARTS[i.id].name}</p>
+              <p className="text-slate-400">{PARTS[i.id].about}</p>
+              {i.state !== 'installed' && (
+                <p className={`mt-1 break-words ${i.error ? 'text-red-300' : 'text-amber-200'}`}>
+                  {i.error ? `Não terminou: ${i.error} ` : ''}
+                  {i.reason || (i.error ? '' : 'Ainda não instalado. Entra com o botão acima.')}
+                </p>
+              )}
+              {i.driver && (
+                <a href={DRIVER_URL} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-brand-300 underline">
+                  Baixar o driver da NVIDIA <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

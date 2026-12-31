@@ -22,7 +22,7 @@ import LookFields from '../components/LookFields'
 import { useFaceTracking } from '../hooks/useFaceTracking'
 import BroadcastCard from '../components/BroadcastCard'
 import { jobName, subscribeJobs, fold } from '../lib/jobs-store'
-import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, VIEW_REACH, VIEW_TURN, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, putVersion, redoCount, redoRecipe, restoreVersion, saveRecipe, saveView, undoCount, undoRecipe, type AvatarLive, type AvatarLook, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
+import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, VIEW_BODY, VIEW_REACH, VIEW_TURN, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, putVersion, redoCount, redoRecipe, restoreVersion, saveRecipe, saveView, undoCount, undoRecipe, type AvatarLive, type AvatarLook, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
 import { upload3DModel } from '../lib/upload-service'
 import { IS_LOCAL } from '../lib/runtime'
 import type { FaceFrame } from '../lib/face-tracking'
@@ -434,18 +434,18 @@ export default function StudioPage() {
                   Centralizar
                 </button>
               </div>
-              {([['zoom', 'Aproximar', 0.4, 2.5], ['x', 'Esquerda / direita', -VIEW_REACH, VIEW_REACH], ['y', 'Baixo / cima', -VIEW_REACH, VIEW_REACH], ['turn', 'Girar o personagem', -VIEW_TURN, VIEW_TURN]] as const).map(([key, label, min, max]) => (
+              {([['zoom', 'Aproximar', 0.4, 2.5], ['x', 'Esquerda / direita', -VIEW_REACH, VIEW_REACH], ['y', 'Baixo / cima', -VIEW_REACH, VIEW_REACH], ['turn', 'Girar o personagem inteiro', -VIEW_TURN, VIEW_TURN], ['body', 'Girar só o corpo', -VIEW_BODY, VIEW_BODY]] as const).map(([key, label, min, max]) => (
                 <label key={key} className="mt-1 block text-xs text-slate-300">
                   {label}
                   <input
-                    type="range" min={min} max={max} step={key === 'turn' ? 1 : 0.01} value={view[key] ?? 0} className="w-full"
+                    type="range" min={min} max={max} step={key === 'turn' || key === 'body' ? 1 : 0.01} value={view[key] ?? 0} className="w-full"
                     onChange={(e) => frame({ ...view, [key]: Number(e.target.value) })}
                     onPointerUp={() => frame(view, true)}
                     onKeyUp={() => frame(view, true)}
                   />
                 </label>
               ))}
-              <p className="mt-1 text-[11px] text-slate-500">Também com o mouse sobre o personagem: a roda aproxima, arrastar move. "Girar" acerta quem veio um tanto de lado. O OBS mostra igual.</p>
+              <p className="mt-1 text-[11px] text-slate-500">Também com o mouse sobre o personagem: a roda aproxima, arrastar move. "Girar o personagem inteiro" vira a cabeça junto; "Girar só o corpo" acerta os ombros e deixa o rosto onde está. O OBS mostra igual.</p>
             </div>
           )}
 

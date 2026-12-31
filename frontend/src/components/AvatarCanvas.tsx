@@ -55,7 +55,7 @@ import { addMissingNormals } from '../lib/smooth-normals'
 import { install, sourceGeometry, uncut } from '../lib/face-rig'
 import { applyRecipeOffthread } from '../lib/rig-offthread'
 import { readTexels } from '../lib/muzzle-rig'
-import { wearWhole, wholeFace, wholeOf } from '../lib/whole-head'
+import { headAcross, wearWhole, wholeFace, wholeOf } from '../lib/whole-head'
 import { thinFur } from '../lib/fur'
 import { bendNeck, neckAtRest, turnAtNeck, type NeckBend } from '../lib/neck-bend'
 import type { Bounds3 } from '../lib/copilot-client'
@@ -557,6 +557,7 @@ const AvatarCanvas = forwardRef<AvatarCanvasHandle, Props>(function AvatarCanvas
       const v = interactive ? DEFAULT_VIEW : viewRef.current // ao marcar pontos, o rosto fica sempre no meio
       const half = Math.max(fit.halfH, fit.halfW / camera.aspect) / v.zoom // meia altura do que aparece
       setHeadCam(fit.y, half / tan, v.turn)
+      if (neckRef.current) neckRef.current.body = THREE.MathUtils.degToRad(v.body ?? 0)
       // Desloca a imagem, não a câmera: com a câmera andando, o personagem no canto era visto de lado e de cima, como se estivesse torto.
       const [w, h] = [container!.clientWidth || 1, container!.clientHeight || 1]
       // ponytail: limite fixo; o centro do rosto nunca passa de 0,6 de meia tela. Trocar por um que dependa do zoom se alguém precisar do canto.
@@ -934,10 +935,13 @@ function buildProceduralHead(): {
   return { head, jaw, eyeL, eyeR }
 }
 
+const ACROSS = new THREE.Vector3(1, 0, 0)
+
 /**
  * Modelo cujo rosto olha para o lado (medido: o kobold do dono aparecia de perfil e cortado em
  * `/obs`, onde não dá para girar): vira a raiz para o rosto encarar a câmera e guarda o giro em
- * `base`, que o laço compõe com a pose da cabeça. Rosto já de frente (menos de 25°) não muda.
+ * `base`, que o laço compõe com a pose da cabeça. Pouco virado (menos de 25°), vale a forma da cabeça, e não os pontos; abaixo de
+ * 3° não muda.
  */
 function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks | null | undefined, base: THREE.Quaternion): void {
   base.identity()
@@ -987,7 +991,22 @@ function turnToCamera(root: THREE.Object3D, mesh: THREE.Mesh, lm: FaceLandmarks 
   const turned = (d: THREE.Vector3) => d.applyQuaternion(stand)
   const chin = long ? [turned(new THREE.Vector3(...lm.lowerLip).sub(eyes).transformDirection(mesh.matrixWorld))] : []
   const yaw = faceYaw([fwd, ...chin], [turned(dir(lm.eyeLeft, lm.eyeRight)), turned(dir(lm.mouthLeft, lm.mouthRight))])
-  if (!Number.isFinite(yaw) || (!lying && Math.abs(yaw) < 0.44)) return
+  if (!Number.isFinite(yaw)) return
+  if (!lying && Math.abs(yaw) < 0.44) {
+    const across = headAcross(sourceGeometry(mesh), lm)
+    if (!across) return
+    const n = new THREE.Vector3(...across).transformDirection(mesh.matrixWorld)
+    const tilt = n.angleTo(ACROSS)
+    // Longe demais do que os pontos dizem: a forma enganou (capuz, cabelo de um lado só), fica como está.
+    if (tilt < 0.052 || Math.abs(Math.atan2(-n.z, n.x) - yaw) > 0.3) return
+    const at = mesh.localToWorld(eyes.clone())
+    base.setFromUnitVectors(n, ACROSS)
+    root.quaternion.copy(base)
+    root.updateWorldMatrix(true, true)
+    root.position.add(at.sub(mesh.localToWorld(eyes.clone())))
+    root.updateWorldMatrix(true, true)
+    return
+  }
   base.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yaw).multiply(stand)
   root.quaternion.copy(base)
   root.updateWorldMatrix(true, true)

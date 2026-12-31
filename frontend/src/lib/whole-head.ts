@@ -55,40 +55,28 @@ const ROUGH = 0.04
 /** Pontos espalhados na cabeça para medir. */
 const SPREAD = 12000
 
-/** Acha o lado liso e o plano do meio da cabeça; `null` quando os dois lados têm pintura, ou quando não são espelho um do outro. */
-export function findWhole(geo: THREE.BufferGeometry, lm: FaceLandmarks, texel: (u: number, v: number) => V3, log?: (x: unknown) => void): Whole | null {
-  const [pos, uv, index] = [geo.getAttribute('position'), geo.getAttribute('uv'), geo.getIndex()]
-  // Modelo com ossos ou expressões próprias não é busto gerado de imagem: fica como veio.
-  if (!uv || !index || geo.getAttribute('skinIndex') || geo.groups.length > 1 || Object.keys(geo.morphAttributes).length) return null
+/** Medidas do rosto em pé; `null` com o arquivo deitado ou de cabeça para baixo: não se arrisca. */
+function measures(lm: FaceLandmarks) {
   const mid = (a: V3, b: V3) => a.map((q, k) => (q + b[k]) / 2) as V3
   const [eyes, mouth] = [mid(lm.eyeLeft, lm.eyeRight), mid(lm.mouthLeft, lm.mouthRight)]
   // Em focinho o detector põe os cantos da boca ora altos, ora baixos: a altura que não muda é a do lábio de baixo.
   mouth[1] = Math.min(mouth[1], lm.lowerLip[1])
   const face = eyes[1] - mouth[1]
   const wide = Math.hypot(lm.eyeRight[0] - lm.eyeLeft[0], lm.eyeRight[2] - lm.eyeLeft[2])
-  // Arquivo deitado ou de cabeça para baixo: não se arrisca.
-  if (!(face > 0.15 * wide) || !(wide > 0)) return null
-  const tri = index.array
-  const vert = (i: number): V3 => [pos.getX(i), pos.getY(i), pos.getZ(i)]
-  /** Quanto a claridade muda dentro do triângulo `t`: escama e poro dão valor alto, borrão dá quase zero. */
-  const grain = (t: number) => {
-    const l = [[1, 0], [0, 1], [0, 0], [0.5, 0.5], [0.5, 0], [0, 0.5]].map(([x, y]) => {
-      const w = [1 - x - y, x, y].map((q) => 0.1 + 0.7 * q)
-      const [a, b] = [uv.getX.bind(uv), uv.getY.bind(uv)].map((f) => w.reduce((s, q, k) => s + q * f(tri[t + k]), 0))
-      const q = texel(a, b)
-      return q[0] * 0.3 + q[1] * 0.59 + q[2] * 0.11
-    })
-    const mean = l.reduce((s, q) => s + q, 0) / l.length
-    return l.reduce((s, q) => s + Math.abs(q - mean), 0) / l.length / (mean + 12)
-  }
-  // A cabeça, em pontos espalhados por igual na pele (o lado liso tem triângulos maiores: pelo meio deles o plano puxava para lá),
-  // com a direção da pele e o grão da pintura.
-  const [P, N, own]: [V3[], V3[], number[]] = [[], [], []]
+  return face > 0.15 * wide && wide > 0 ? { eyes, mouth, face, wide } : null
+}
+type Measures = NonNullable<ReturnType<typeof measures>>
+
+/** A cabeça em pontos espalhados por igual na pele: o lado liso tem triângulos maiores, e pelo meio deles o plano puxava para lá. */
+function scatter(geo: THREE.BufferGeometry, { eyes, mouth, face, wide }: Measures) {
+  const [pos, index] = [geo.getAttribute('position'), geo.getIndex()]
+  const vert = (i: number): V3 => { const k = index ? index.getX(i) : i; return [pos.getX(k), pos.getY(k), pos.getZ(k)] }
+  const [P, N, T]: [V3[], V3[], number[]] = [[], [], []]
   const reach = Math.max(2.2 * wide, 1.6 * face)
   const head: [number, V3, number][] = []
   let skin = 0
-  for (let t = 0; t < tri.length; t += 3) {
-    const [a, b, c] = [vert(tri[t]), vert(tri[t + 1]), vert(tri[t + 2])]
+  for (let t = 0; t + 2 < (index ?? pos).count; t += 3) {
+    const [a, b, c] = [vert(t), vert(t + 1), vert(t + 2)]
     const m: V3 = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3]
     if (m[1] < mouth[1] || Math.hypot(m[0] - eyes[0], m[1] - eyes[1], m[2] - eyes[2]) > reach) continue
     const [u, v] = [b.map((q, k) => q - a[k]), c.map((q, k) => q - a[k])]
@@ -106,23 +94,86 @@ export function findWhole(geo: THREE.BufferGeometry, lm: FaceLandmarks, texel: (
     let [u, v] = [(++turnOf * 0.7548776662) % 1, (turnOf * 0.5698402909) % 1]
     if (u + v > 1) [u, v] = [1 - u, 1 - v]
     const w = [1 - u - v, u, v]
-    const corner = [0, 1, 2].map((j) => vert(tri[t + j]))
+    const corner = [0, 1, 2].map((j) => vert(t + j))
     P.push([0, 1, 2].map((c) => w.reduce((q, k, j) => q + k * corner[j][c], 0)) as V3)
     N.push(n)
-    own.push(grain(t))
+    T.push(t)
   }
+  return { P, N, T, edge, near: nearest(P, Math.max(2 * edge, 0.07 * wide)) }
+}
+
+const planeAt = (eyes: V3, [yaw, roll, off]: number[]): Pick<Whole, 'n' | 'd'> => {
+  const n: V3 = [Math.cos(yaw) * Math.cos(roll), Math.sin(roll), -Math.sin(yaw) * Math.cos(roll)]
+  return { n, d: dot(n, eyes) + off }
+}
+const eyeYaw = (lm: FaceLandmarks) => Math.atan2(-(lm.eyeRight[2] - lm.eyeLeft[2]), lm.eyeRight[0] - lm.eyeLeft[0])
+
+/** O plano que melhor põe um lado da cabeça em cima do outro ([giro, tombo, distância]) e quanto sobrou. */
+function mirror({ P, near }: NonNullable<ReturnType<typeof scatter>>, { eyes, wide }: Measures, from: number): [number[], number] {
+  const some = P.filter((_, i) => i % Math.ceil(P.length / 1500) === 0)
+  const cap = 0.13 * wide
+  const cost = (x: number[]) => { const w = planeAt(eyes, x); return some.reduce((s, p) => s + Math.min(cap, near(flip(p, w))[1]), 0) / some.length }
+  let [best, least] = [[from, 0, 0], Infinity]
+  for (let a = -4; a <= 4; a++) for (let o = -1; o <= 1; o++) { const x = [from + a * 0.17, 0, o * 0.15 * wide]; const c = cost(x); if (c < least) { least = c; best = x } }
+  for (let step = [0.1, 0.06, 0.08 * wide]; step[0] > 0.004;) {
+    let moved = false
+    for (let k = 0; k < 3; k++) for (const s of [-1, 1]) { const x = best.map((q, i) => (i === k ? q + s * step[k] : q)); const c = cost(x); if (c < least) { least = c; best = x; moved = true } }
+    if (!moved) step = step.map((q) => q / 2)
+  }
+  return [best, least]
+}
+
+/**
+ * De que lado a que lado a cabeça vai, da esquerda para a direita da tela, medido na forma dela: os pontos marcados erram até 12° em
+ * quem está reto. `null` quando os dois lados não são espelho um do outro.
+ */
+export function headAcross(geo: THREE.BufferGeometry, lm: FaceLandmarks): V3 | null {
+  const size = measures(lm)
+  const skin = size && scatter(geo, size)
+  if (!skin) return null
+  const [best, least] = mirror(skin, size, eyeYaw(lm))
+  if (!(least < 0.08 * size.wide)) return null
+  // Um quepe torto tomba a forma: o tombo só vale até onde os olhos e a boca concordam.
+  const slope = (l: V3, r: V3) => Math.atan2(r[1] - l[1], Math.hypot(r[0] - l[0], r[2] - l[2]))
+  const rolls = [best[1], slope(lm.eyeLeft, lm.eyeRight), slope(lm.mouthLeft, lm.mouthRight)]
+  const side = Math.sign(best[1])
+  const roll = rolls.every((q) => Math.sign(q) === side) ? side * Math.min(...rolls.map(Math.abs)) : 0
+  return planeAt(size.eyes, [best[0], roll, 0]).n
+}
+
+/** Acha o lado liso e o plano do meio da cabeça; `null` quando os dois lados têm pintura, ou quando não são espelho um do outro. */
+export function findWhole(geo: THREE.BufferGeometry, lm: FaceLandmarks, texel: (u: number, v: number) => V3, log?: (x: unknown) => void): Whole | null {
+  const [pos, uv, index] = [geo.getAttribute('position'), geo.getAttribute('uv'), geo.getIndex()]
+  // Modelo com ossos ou expressões próprias não é busto gerado de imagem: fica como veio.
+  if (!uv || !index || geo.getAttribute('skinIndex') || geo.groups.length > 1 || Object.keys(geo.morphAttributes).length) return null
+  const size = measures(lm)
+  if (!size) return null
+  const { eyes, mouth, face, wide } = size
+  const tri = index.array
+  const vert = (i: number): V3 => [pos.getX(i), pos.getY(i), pos.getZ(i)]
+  /** Quanto a claridade muda dentro do triângulo `t`: escama e poro dão valor alto, borrão dá quase zero. */
+  const grain = (t: number) => {
+    const l = [[1, 0], [0, 1], [0, 0], [0.5, 0.5], [0.5, 0], [0, 0.5]].map(([x, y]) => {
+      const w = [1 - x - y, x, y].map((q) => 0.1 + 0.7 * q)
+      const [a, b] = [uv.getX.bind(uv), uv.getY.bind(uv)].map((f) => w.reduce((s, q, k) => s + q * f(tri[t + k]), 0))
+      const q = texel(a, b)
+      return q[0] * 0.3 + q[1] * 0.59 + q[2] * 0.11
+    })
+    const mean = l.reduce((s, q) => s + q, 0) / l.length
+    return l.reduce((s, q) => s + Math.abs(q - mean), 0) / l.length / (mean + 12)
+  }
+  const skin = scatter(geo, size)
+  if (!skin) return null
+  const { P, N, T, edge, near } = skin
+  const own = T.map(grain)
   // Um triângulo só diz pouco: vale a média dos pontos do mesmo pedacinho de pele.
   const patch = P.map((p) => p.map((q) => Math.floor(q / (3 * edge))).join())
   const mean = new Map<string, [number, number]>()
   patch.forEach((k, i) => { const m = mean.get(k) ?? [0, 0]; mean.set(k, [m[0] + own[i], m[1] + 1]) })
   const G = patch.map((k) => mean.get(k)![0] / mean.get(k)![1])
-  const from = Math.atan2(-(lm.eyeRight[2] - lm.eyeLeft[2]), lm.eyeRight[0] - lm.eyeLeft[0])
-  const plane = ([yaw, roll, off]: number[]): Pick<Whole, 'n' | 'd'> => {
-    const n: V3 = [Math.cos(yaw) * Math.cos(roll), Math.sin(roll), -Math.sin(yaw) * Math.cos(roll)]
-    return { n, d: dot(n, eyes) + off }
-  }
+  const from = eyeYaw(lm)
+  const plane = (x: number[]) => planeAt(eyes, x)
   /** Parte lisa de cada lado: [normal negativa, normal positiva]. */
-  const near = nearest(P, Math.max(2 * edge, 0.07 * wide))
   const blank = (w: Pick<Whole, 'n' | 'd'>): [number, number] => {
     const ahead = [-w.n[2], 0, w.n[0]] // horizontal, no plano do meio
     const sum = [[0, 0], [0, 0]]
@@ -141,16 +192,7 @@ export function findWhole(geo: THREE.BufferGeometry, lm: FaceLandmarks, texel: (
   const first = blank(plane([from, 0, 0]))
   log?.({ first })
   if (Math.max(...first) < 0.7 * BLANK) return null
-  const some = P.filter((_, i) => i % Math.ceil(P.length / 1500) === 0)
-  const cap = 0.13 * wide
-  const cost = (x: number[]) => { const w = plane(x); return some.reduce((s, p) => s + Math.min(cap, near(flip(p, w))[1]), 0) / some.length }
-  let [best, least] = [[from, 0, 0], Infinity]
-  for (let a = -4; a <= 4; a++) for (let o = -1; o <= 1; o++) { const x = [from + a * 0.17, 0, o * 0.15 * wide]; const c = cost(x); if (c < least) { least = c; best = x } }
-  for (let step = [0.1, 0.06, 0.08 * wide]; step[0] > 0.004;) {
-    let moved = false
-    for (let k = 0; k < 3; k++) for (const s of [-1, 1]) { const x = best.map((q, i) => (i === k ? q + s * step[k] : q)); const c = cost(x); if (c < least) { least = c; best = x; moved = true } }
-    if (!moved) step = step.map((q) => q / 2)
-  }
+  const [best, least] = mirror(skin, size, from)
   const base = plane(best)
   const share = blank(base)
   log?.({ yaw: (best[0] * 180) / Math.PI, roll: (best[1] * 180) / Math.PI, off: best[2], least: least / wide, share })

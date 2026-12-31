@@ -9,6 +9,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { IS_LOCAL } from '../lib/runtime'
 import { useLocalReadiness } from '../lib/use-local-readiness'
 import { subscribeJobs } from '../lib/jobs-store'
+import { localSetup } from '../lib/local-api'
 
 /** O caminho, na ordem em que se usa. */
 const STEPS = [
@@ -25,6 +26,13 @@ export default function DashboardPage() {
   const [count, setCount] = useState<number | null>(null)
   useEffect(() => subscribeJobs((jobs) => setCount(jobs.filter((j) => j.status === 'succeeded').length)), [])
 
+  // O aviso só vale quando há o que instalar ou algo que a pessoa resolve (driver, disco): em PC sem
+  // placa NVIDIA a criação nunca fica pronta, e o aviso não sumia. null = ainda não sei (mostra como antes).
+  const [todo, setTodo] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (IS_LOCAL) void localSetup().then((i) => setTodo(i.items.some((x) => x.state === 'install' || x.yours))).catch(() => {})
+  }, [])
+
   const rigReady = Boolean(diag?.rigging.ready)
   const genReady = Boolean(diag?.generation.ready)
   const allReady = rigReady && genReady
@@ -38,7 +46,7 @@ export default function DashboardPage() {
         {IS_LOCAL ? 'Apareça na transmissão como o seu personagem. Tudo roda no seu PC, e a sua imagem real não sai dele.' : `${t('dashboard.welcome')}, ${user?.displayName ?? user?.email}.`}
       </p>
 
-      {IS_LOCAL && diag && !allReady && (
+      {IS_LOCAL && diag && !allReady && todo !== false && (
         <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="font-semibold text-amber-100">Falta instalar uma parte</h2>
