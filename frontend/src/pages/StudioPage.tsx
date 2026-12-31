@@ -22,7 +22,7 @@ import LookFields from '../components/LookFields'
 import { useFaceTracking } from '../hooks/useFaceTracking'
 import BroadcastCard from '../components/BroadcastCard'
 import { jobName, subscribeJobs, fold } from '../lib/jobs-store'
-import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, VIEW_REACH, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, putVersion, redoCount, redoRecipe, restoreVersion, saveRecipe, saveView, undoCount, undoRecipe, type AvatarLive, type AvatarLook, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
+import { BACKGROUNDS, DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, VIEW_REACH, VIEW_TURN, dropVersion, keepVersion, listVersions, loadRecipe, obsPath, putVersion, redoCount, redoRecipe, restoreVersion, saveRecipe, saveView, undoCount, undoRecipe, type AvatarLive, type AvatarLook, type AvatarView, type NamedRecipe } from '../lib/avatar-recipe'
 import { upload3DModel } from '../lib/upload-service'
 import { IS_LOCAL } from '../lib/runtime'
 import type { FaceFrame } from '../lib/face-tracking'
@@ -189,6 +189,8 @@ export default function StudioPage() {
   const modelUrl = source.kind === 'none' ? '' : source.url
   // Versões salvas com nome: voltar a uma delas troca a receita e recarrega o personagem.
   const [reload, setReload] = useState(0)
+  // Personagem que ganhou a cabeça inteira ao abrir: o painel aberto relê os pontos.
+  const [wholes, setWholes] = useState(0)
   const [versions, setVersions] = useState<NamedRecipe[]>([])
   const [versionName, setVersionName] = useState('')
   const [versionNote, setVersionNote] = useState('')
@@ -356,6 +358,7 @@ export default function StudioPage() {
               modelUrl={source.kind === 'none' ? undefined : source.url}
               modelKind={source.kind === 'none' ? undefined : source.kind}
               interactive={rigMode}
+              onWhole={() => { setEdits((n) => n + 1); setWholes((n) => n + 1) }}
             />
 
             {rigMode && (
@@ -431,18 +434,18 @@ export default function StudioPage() {
                   Centralizar
                 </button>
               </div>
-              {([['zoom', 'Aproximar', 0.4, 2.5], ['x', 'Esquerda / direita', -VIEW_REACH, VIEW_REACH], ['y', 'Baixo / cima', -VIEW_REACH, VIEW_REACH]] as const).map(([key, label, min, max]) => (
+              {([['zoom', 'Aproximar', 0.4, 2.5], ['x', 'Esquerda / direita', -VIEW_REACH, VIEW_REACH], ['y', 'Baixo / cima', -VIEW_REACH, VIEW_REACH], ['turn', 'Girar o personagem', -VIEW_TURN, VIEW_TURN]] as const).map(([key, label, min, max]) => (
                 <label key={key} className="mt-1 block text-xs text-slate-300">
                   {label}
                   <input
-                    type="range" min={min} max={max} step={0.01} value={view[key]} className="w-full"
+                    type="range" min={min} max={max} step={key === 'turn' ? 1 : 0.01} value={view[key] ?? 0} className="w-full"
                     onChange={(e) => frame({ ...view, [key]: Number(e.target.value) })}
                     onPointerUp={() => frame(view, true)}
                     onKeyUp={() => frame(view, true)}
                   />
                 </label>
               ))}
-              <p className="mt-1 text-[11px] text-slate-500">Também com o mouse sobre o personagem: a roda aproxima, arrastar move. O OBS mostra igual.</p>
+              <p className="mt-1 text-[11px] text-slate-500">Também com o mouse sobre o personagem: a roda aproxima, arrastar move. "Girar" acerta quem veio um tanto de lado. O OBS mostra igual.</p>
             </div>
           )}
 
@@ -585,6 +588,7 @@ export default function StudioPage() {
         <div className="flex flex-col gap-4">
           {rigMode ? (
             <FaceRigPanel
+              key={wholes}
               avatar={avatarRef}
               modelUrl={source.kind === 'none' ? '' : source.url}
               auto={searchParams.get('rig') === '1'}

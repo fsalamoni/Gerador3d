@@ -15,6 +15,9 @@ import { growFur } from './fur'
 import { finishHide } from './hide'
 import { grainOf, type Grain } from './twin-skin'
 import { filmOf, type Film } from './eye-film'
+import { readTexels } from './muzzle-rig'
+import { wearWhole, wholeFace } from './whole-head'
+import type { FaceLandmarks } from './face-frame'
 
 type Attr = { array: THREE.TypedArray; size: number; normalized: boolean; name: string }
 interface Geo {
@@ -43,8 +46,10 @@ export interface RigJob {
   geometry: Geo
   skin: { color?: number[]; flipY: boolean; image: ImageBitmap | null }
   recipe: AvatarRecipe
+  /** Ver antes se falta pintura num lado da cabeça; faltando, a resposta são só os pontos na cabeça inteira. */
+  look?: boolean
 }
-export type RigReply = { id: number; geometry: Geo; children: Node[]; mats: Mat[] } | { id: number; error: string }
+export type RigReply = { id: number; whole: FaceLandmarks } | { id: number; geometry: Geo; children: Node[]; mats: Mat[] } | { id: number; error: string }
 
 const packAttr = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): Attr => {
   const plain = (a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute
@@ -98,6 +103,8 @@ export async function runRigJob(job: RigJob): Promise<{ reply: RigReply; buffers
       skin.map.flipY = job.skin.flipY
     }
     const mesh = new THREE.Mesh(openGeo(job.geometry), skin)
+    const whole = job.look && job.recipe.landmarks && wholeFace(mesh.geometry, job.recipe.landmarks, readTexels(skin, 1024))
+    if (whole) return { reply: { id: job.id, whole }, buffers: [] }
     applyRecipe(mesh, job.recipe, template)
 
     const seen: THREE.Material[] = []
@@ -211,18 +218,34 @@ export function openMats(list: Mat[]): THREE.MeshStandardMaterial[] {
   })
 }
 
-/** O mesmo resultado de `applyRecipe`. Se o Worker não funcionar, monta aqui mesmo. */
-export async function applyRecipeOffthread(mesh: THREE.Mesh, r: AvatarRecipe): Promise<void> {
+/**
+ * O mesmo resultado de `applyRecipe`. Se o Worker não funcionar, monta aqui mesmo.
+ * `look`: ao abrir um personagem. Se um lado da cabeça veio liso, monta com ela inteira e devolve os pontos novos.
+ */
+export async function applyRecipeOffthread(mesh: THREE.Mesh, r: AvatarRecipe, look = false): Promise<FaceLandmarks | void> {
   // Sempre a malha como veio do arquivo: remontar em cima da já montada cortaria a boca duas vezes.
-  const source = sourceGeometry(mesh)
+  const before = sourceGeometry(mesh)
+  const source = wearWhole(mesh, before, r.landmarks?.whole)
+  if (source !== before) {
+    if (mesh.geometry !== before) mesh.geometry.dispose()
+    mesh.geometry = source
+  }
   nameMorphs(mesh, source)
-  const reply = r.landmarks ? await askFor(mesh, source, r) : null
+  look = look && r.landmarks?.whole === undefined && !Array.isArray(mesh.material)
+  const reply = r.landmarks ? await askFor(mesh, source, r, look) : null
+  const whole = reply ? 'whole' in reply && reply.whole
+    : look && wholeFace(source, r.landmarks!, readTexels(mesh.material as THREE.MeshStandardMaterial, 1024))
+  if (whole) {
+    await applyRecipeOffthread(mesh, { ...r, landmarks: whole })
+    return whole
+  }
   if (!reply) {
     applyRecipe(mesh, r, await loadFaceTemplate())
     finishHide(mesh, r)
     growFur(mesh, r.landmarks, r.look?.fur ?? (presetById(r.presetId)?.fur && !softwareGl()))
     return
   }
+  if ('whole' in reply) return
   if ('error' in reply) throw new Error(reply.error)
   const mats = openMats(reply.mats)
   const open = (n: Node): THREE.Object3D => {
@@ -248,7 +271,7 @@ export async function applyRecipeOffthread(mesh: THREE.Mesh, r: AvatarRecipe): P
   growFur(mesh, r.landmarks, r.look?.fur ?? (presetById(r.presetId)?.fur && !softwareGl()))
 }
 
-async function askFor(mesh: THREE.Mesh, source: THREE.BufferGeometry, recipe: AvatarRecipe): Promise<RigReply | null> {
+async function askFor(mesh: THREE.Mesh, source: THREE.BufferGeometry, recipe: AvatarRecipe, look = false): Promise<RigReply | null> {
   const skin = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial
   let image: ImageBitmap | null = null
   try {
@@ -258,6 +281,6 @@ async function askFor(mesh: THREE.Mesh, source: THREE.BufferGeometry, recipe: Av
   }
   return ask({
     id: next++, geometry: packGeo(source),
-    skin: { color: skin.color?.toArray(), flipY: skin.map?.flipY ?? false, image }, recipe,
+    skin: { color: skin.color?.toArray(), flipY: skin.map?.flipY ?? false, image }, recipe, look,
   })
 }

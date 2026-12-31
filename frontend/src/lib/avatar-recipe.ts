@@ -18,6 +18,7 @@ import { FUR_NAME } from './fur'
 import { presetById } from './creature-presets'
 import { IS_LOCAL } from './runtime'
 import { localGetRecipe, localPutRecipe } from './local-api'
+import { parseWhole } from './whole-head'
 
 export interface MaterialPatch {
   color?: string
@@ -56,8 +57,13 @@ export interface AvatarRecipe {
   savedAt: number
 }
 
-/** `zoom` 1 = cabeça inteira com folga; `x`/`y` deslocam o personagem em meias-telas (direita e cima positivos). */
-export interface AvatarView { zoom: number; x: number; y: number }
+/**
+ * `zoom` 1 = cabeça inteira com folga; `x`/`y` deslocam o personagem em meias-telas (direita e cima positivos).
+ * `turn` gira o personagem inteiro em graus, para acertar à mão quem veio um tanto de lado.
+ */
+export interface AvatarView { zoom: number; x: number; y: number; turn?: number }
+/** Até onde o "Girar" vai, em graus para cada lado. */
+export const VIEW_TURN = 90
 export const DEFAULT_VIEW: AvatarView = { zoom: 1, x: 0, y: 0 }
 /** Até onde o enquadramento desloca o personagem, em meias-telas: além disso o rosto saía do quadro. */
 export const VIEW_REACH = 0.6
@@ -240,6 +246,8 @@ export function parseRecipe(raw: unknown): AvatarRecipe | null {
       landmarks.points = lm.points as FaceLandmarks['points']
     }
     landmarks = healLips(landmarks)
+    const whole = parseWhole(lm.whole)
+    if (whole !== undefined) landmarks.whole = whole
   }
   const mat = (o.material ?? {}) as Record<string, unknown>
   return {
@@ -267,7 +275,7 @@ export function parseRecipe(raw: unknown): AvatarRecipe | null {
 function parseView(raw: unknown): AvatarView | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const v = raw as Record<string, unknown>
-  return { zoom: num(v.zoom, 0.3, 3) ?? 1, x: num(v.x, -1.5, 1.5) ?? 0, y: num(v.y, -1.5, 1.5) ?? 0 }
+  return { zoom: num(v.zoom, 0.3, 3) ?? 1, x: num(v.x, -1.5, 1.5) ?? 0, y: num(v.y, -1.5, 1.5) ?? 0, turn: num(v.turn, -VIEW_TURN, VIEW_TURN) ?? 0 }
 }
 
 function parseLive(raw: unknown): AvatarLive | undefined {
@@ -342,6 +350,14 @@ export async function saveView(url: string, view: AvatarView, fresh = DEFAULT_RE
   if (!url) return
   kept.set(rigKey(url), { ...kept.get(rigKey(url)), view, ...(live && { live }) })
   saveRecipe(url, { ...((await loadRecipe(url)) ?? fresh), savedAt: Date.now() })
+}
+
+/** O personagem ganhou a cabeça inteira ao abrir: grava, e um "Desfazer" devolve a do arquivo, que então fica. */
+export function saveWhole(url: string, before: AvatarRecipe, landmarks: FaceLandmarks): AvatarRecipe {
+  const next = { ...before, landmarks, savedAt: Date.now() }
+  if (before.landmarks) saveRecipe(url, { ...before, landmarks: { ...before.landmarks, whole: false } }, undefined, false)
+  saveRecipe(url, next)
+  return next
 }
 
 // ── Desfazer ──────────────────────────────────────────────────────────────────

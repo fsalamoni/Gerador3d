@@ -3,6 +3,7 @@
  * por todas as peças do rig, para que concordem por construção.
  */
 import * as THREE from 'three'
+import type { Whole } from './whole-head'
 import { reduceGeometry } from './mesh-reduce'
 
 export type LandmarkKey =
@@ -30,6 +31,8 @@ export interface FaceLandmarks {
   forward?: V3
   /** Os 68 pontos detectados (ordem iBUG), quando houver: encaixe bem mais fiel. */
   points?: V3[]
+  /** Os pontos estão na cabeça refeita a partir do lado bom ({@link Whole}); `false` = a pessoa desfez, fica a do arquivo. */
+  whole?: Whole | false
 }
 export type V3 = [number, number, number]
 

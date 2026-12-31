@@ -2,6 +2,21 @@
 
 Datas no formato AAAA-MM-DD. "Funciona sem ligar nada" = não precisa de GPU nem chave.
 
+## 0.7.108 — 2026-12-31 (cabeça inteira e de frente, girar o personagem)
+
+- Cabeça inteira (`whole-head.ts`, novo): de uma imagem quase de perfil o gerador inventa o lado que não vê, liso e sem
+  olho (Lagarto arqueiro do dono). Ao abrir ou montar o rosto, quando um lado da cabeça vem sem pintura e o outro é bom,
+  o lado bom é espelhado, forma e cor, e cabeça e corpo ficam de frente. O arquivo não muda: a medida vai na receita
+  (`landmarks.whole`), chega ao OBS, entra no Desfazer e, desfeita, não volta sozinha.
+- Recusa e fica como veio: dois lados pintados, falta pequena (cicatriz, tapa-olho), lados que não são espelho em forma,
+  modelo com ossos ou expressões próprias, várias texturas, arquivo deitado. Nos 50 personagens com rosto da biblioteca
+  do dono só o lagarto passa do corte (0,45; o seguinte 0,31; corte 0,38).
+- Estúdio, Enquadramento: "Girar o personagem" (até 90 graus para cada lado), para acertar à mão quem veio um tanto de
+  lado. Fica em `view.turn`, então vale no OBS e no Desfazer. A câmera e as luzes dão a volta; rig e pescoço intocados.
+- Teste novo: `tests/cabeca.ts` (17), mesmo comando dos outros.
+- Sobra: inclinação de uns 1,5 graus da cabeça do lagarto; faixa de pintura fraca no meio do queixo, que é do original;
+  GLB/VRM exportado do personagem refeito não conferido. Sem câmera real nem OBS de verdade.
+
 ## 0.7.107 — 2026-12-31 (fios da barba com a expressão, dentes de trás, data da revisão)
 
 - Barba comprida (`face-rig.ts` `BEARD_STIR`, `beardLock`): os fios se mexem com a expressão. Abrem no riso, se juntam
