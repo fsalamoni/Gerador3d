@@ -148,7 +148,7 @@ export function findBeard(depth: (x: number, y: number) => number, see: (x: numb
   const whole = fill(on)
   const mask = new Float32Array(N)
   for (let i = 0; i < N; i++) mask[i] = i < top * W ? Number(whole[i] && dep[i] > behind[Math.floor(i / W)]) : 0
-  // Na silhueta a barba faz a volta, e ao lado dela já é o fundo ou a roupa bem mais atrás: a volta vai junto.
+  // Na silhueta a barba faz a volta, e ao lado dela já é o fundo ou a roupa mais atrás: a volta vai junto.
   // `front` é a frente da barba também em volta dela: quem fica bem atrás é corpo, mesmo na borda macia.
   const front = Float32Array.from(dep)
   const rim: number[] = []
@@ -159,9 +159,22 @@ export function findBeard(depth: (x: number, y: number) => number, see: (x: numb
       if (d < best && x >= 0 && x < W && j >= 0 && j < top * W && mask[j]) [best, from] = [d, j]
     }
     if (from < 0) continue
-    if (best < 17 && !(ok[i] && dep[i] > dep[from] - 4)) rim.push(i)
+    if (best < 17 && !(ok[i] && dep[i] > dep[from] - 1.5)) rim.push(i)
     front[i] = Math.max(dep[i], dep[from] + 1)
   }
+  // Vão entre a frente da barba e o que está atrás dela, na borda. A lateral dá a volta até perto do meio dele, e a passagem para o
+  // corpo cabe no resto: com a mesma fundura em todo lugar, a lateral da barba grossa ficava presa e a pintura esticava (Papai Noel).
+  const room = new Float32Array(N).fill(5)
+  for (let i = 0; i < top * W; i++) {
+    if (front[i] === -Infinity) continue
+    let [beside, seen] = [-Infinity, false]
+    for (let q = -9; q <= 9; q += 3) for (let p = -9; p <= 9; p += 3) {
+      const [x, j] = [(i % W) + p, i + q * W + p]
+      if (x >= 0 && x < W && j >= 0 && j < top * W && !mask[j] && dep[j] < front[i] - 1) [beside, seen] = [Math.max(beside, dep[j]), true]
+    }
+    if (seen) room[i] = Math.min(10, front[i] - beside)
+  }
+  const back = blur(room, null, 1, 5)
   for (const i of rim) mask[i] = 1
   for (let i = top * W; i < (top + 14) * W; i++) mask[i] = mask[(top - 1) * W + (i % W)]
   // ponytail: borda de 3 mm; mais estreita rasga onde a malha é grossa, mais larga arrasta a gola.
@@ -175,7 +188,8 @@ export function findBeard(depth: (x: number, y: number) => number, see: (x: numb
       const [a, b, k] = [fx - i, fy - j, j * W + i]
       const m = (soft[k] * (1 - a) + soft[k + 1] * a) * (1 - b) + (soft[k + W] * (1 - a) + soft[k + W + 1] * a) * b
       // Nuca, costas e gola alta ficam atrás da barba, na mesma direção.
-      return smooth((m - 0.15) / 0.7) * (1 - smooth((Math.max(depth(x, y), front[Math.round(fy) * W + Math.round(fx)]) - z - 2) / 2))
+      const near = Math.round(fy) * W + Math.round(fx)
+      return smooth((m - 0.15) / 0.7) * (1 - smooth((Math.max(depth(x, y), front[near]) - z - 0.3 * back[near]) / (0.6 * back[near])))
     },
   }
 }

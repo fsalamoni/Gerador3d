@@ -740,12 +740,20 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
     const near = (x: number, y: number) => Array.from({ length: p.count }, (_, v) => v).filter((v) => p.getZ(v) > front - (Math.abs(x) < 3.5 ? 1 : 6) && Math.hypot(p.getX(v) - heart[0] - x, p.getY(v) - low - y) < 0.6)
     const drop = (x: number, y: number) => { const l = near(x, y); return l.reduce((s, v) => s - jaw.getY(v), 0) / l.length }
     const mark = (x: number, y: number, k: 0 | 1) => { const l = near(x, y); return tag ? l.reduce((s, v) => s + tag.getComponent(v, k), 0) / l.length : -1 }
-    return { drop, mark, has: !!tag }
+    // Uma fileira de pontos da barba, de um lado ao outro: quanto cada um anda na expressão, no eixo pedido.
+    const row = (morph: string, y: number, k: number) => { const m = mesh.geometry.morphAttributes.position[mesh.morphTargetDictionary![morph]]; return [-2.8, -2.1, -1.4, -0.7, 0, 0.7, 1.4, 2.1, 2.8, 8].map((x) => { const l = near(x, y).filter((v) => Math.abs(p.getX(v) - heart[0] - x) < 0.3); return l.reduce((s, v) => s + m.getComponent(v, k), 0) / l.length }) }
+    return { drop, mark, row, has: !!tag }
   }
   const [long, bare] = [bust([90, 45, 15]), bust(null)]
   const seen = [long.drop(0, -5), long.drop(0, -9.5), long.drop(8, -7), long.mark(0, -9, 0), long.mark(8, -7, 0), long.mark(0, -10, 1), long.mark(0, -4, 1), bare.has]
   ok('barba comprida: desce com o queixo, menos na ponta, e a roupa do lado fica', seen[0] as number > 0.8 && seen[1] as number > 0.3 && seen[1] as number < (seen[0] as number) && Math.abs(seen[2] as number) < 0.01, seen)
   ok('barba comprida: vira com a cabeça e só a ponta balança; sem barba, nada muda', long.mark(0, -9, 0) > 0.95 && long.mark(8, -7, 0) < 0.01 && long.mark(0, -10, 1) > 0.3 && long.mark(0, -4, 1) < 0.1 && !bare.has, seen)
+  // Mechas vizinhas andam diferente, o riso abre a barba e o bico a junta; a roupa ao lado não se mexe.
+  const [open, laugh, kiss] = [long.row('jawOpen', -7, 1), long.row('mouthSmileLeft', -7, 0), long.row('mouthPucker', -7, 0)]
+  // Sem as mechas, os dois lados da barba desciam iguais.
+  const uneven = Math.max(...[0, 1, 2, 3].map((i) => Math.abs(open[i] - open[8 - i])))
+  ok('fios da barba: cada mecha se solta um tanto quando a boca abre', uneven > 0.08 && Math.abs(open[9]) < 0.01, open)
+  ok('fios da barba: o riso de um lado abre esse lado, e o bico junta os dois', Math.max(Math.abs(laugh[8]), Math.abs(laugh[0])) > 0.08 && Math.min(Math.abs(laugh[8]), Math.abs(laugh[0])) < 0.05 && kiss[0] > kiss[8] + 0.2 && Math.abs(laugh[9]) < 0.01, [laugh, kiss])
 }
 
 // Mecha que desce da bochecha separada do queixo por um vão escuro, e trança fina que recua com o peito (anão ruivo): tudo vira com a cabeça.
@@ -764,6 +772,18 @@ function front(part: THREE.Mesh, morph: string, w = 1): (x: number, y: number) =
   const edge = hair ? hair.at(7.45, -4, -3) : -1
   ok('barba com vão entre as mechas e trança comprida: nenhuma parte fica presa ao corpo', seen.slice(0, 6).every((w) => w > 0.95) && edge > 0.7, [...seen, edge])
   ok('barba com vão entre as mechas: a roupa dos lados fica parada', seen.slice(6).every((w) => Math.abs(w) < 0.01), seen)
+}
+
+// Barba grossa: de um lado dela é o fundo, do outro a roupa 4 cm atrás. A lateral que dá a volta vai com a barba, e a roupa fica.
+{
+  const [white, robe]: Rgb[] = [[225, 220, 215], [150, 20, 25]]
+  const front = (y: number) => -0.3 + 0.1 * y
+  const depth = (x: number, y: number) => y > 0.4 ? (Math.abs(x) < 8 ? -0.02 * x * x : -Infinity) : Math.abs(x) < 6 && y > -9 ? front(y) : x > 0 ? -Infinity : front(y) - 4
+  const see = (x: number, y: number): Rgb => y > 0.4 ? SKIN : Math.abs(x) < 6 && y > -9 ? white : robe
+  const hair = findBeard(depth, see, 6, 0)
+  const at = (x: number, back: number) => hair ? hair.at(x, -4, front(-4) - back) : -1
+  const seen = [at(5.95, 0), at(5.95, 3), at(-5.95, 0), at(-6.3, 4), at(-9, 4), at(0, 9)]
+  ok('barba grossa: a lateral vai com ela até perto do que está atrás, e a roupa ao lado fica', seen.slice(0, 3).every((w) => w > 0.85) && seen.slice(3).every((w) => Math.abs(w) < 0.01), seen)
 }
 
 // Escamas com relevo e boca molhada: só desenho, e trocar a espécie devolve a pele como veio.
@@ -1883,6 +1903,31 @@ for (const [what, c, r, ring, e] of [['anel escuro em volta do olho', [0.42, 0.3
     return Math.max(...Array.from({ length: built.count }, (_, v) => (built.getZ(v) > 0.93 && built.getY(v) < 0.1 ? built.getY(v) : -Infinity)))
   }
   ok('sulco raso não é boca aberta: o queixo fica onde estava', rest(0.12) < -0.1 && rest(0.45) > -0.1, [rest(0.12), rest(0.45)])
+}
+
+// ── Olho de réptil só pintado, com o brilho claro no alto, acima da íris: fechado, a pálpebra cobre também o brilho (dragão dourado) ──
+{
+  const own = (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas
+  const inks: Rgb[] = [[96, 60, 30], [190, 140, 20], [150, 146, 142], [14, 12, 10]]
+  ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = class {
+    getContext() { return { drawImage() {}, getImageData: (_x: number, _y: number, S: number) => ({ data: Uint8ClampedArray.from({ length: S * S * 4 }, (_, i) => [...inks[Math.floor(((i >> 2) % S) / S * inks.length)], 255][i % 4]) }) } }
+  }
+  const eyes = [-0.4, 0.4].map((x) => new THREE.Vector3(x, 0.6, 0.6))
+  const geo = new THREE.BoxGeometry(1.6, 1.2, 1.6, 120, 120, 8).translate(0, 0.4, -0.2).toNonIndexed()
+  const q = geo.getAttribute('position')
+  // De baixo para cima: íris, brilho e a sombra da pálpebra. A pele dos lados tem a cor da íris, que assim não diz onde o olho acaba.
+  const ink = (x: number, y: number) => (Math.hypot(x, y) < 0.07 || (Math.abs(Math.abs(x) - 0.2) < 0.07 && Math.abs(y) < 0.12) ? 1 : Math.abs(x) < 0.07 && y > 0 && y < 0.13 ? 2 : Math.abs(x) < 0.09 && y > 0 && y < 0.19 ? 3 : 0)
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: q.count }, (_, i) => { const e = eyes[q.getX(i) < 0 ? 0 : 1]; return [((q.getZ(i) > 0.59 ? ink(q.getX(i) - e.x, q.getY(i) - e.y) : 0) + 0.5) / inks.length, 0.5] }).flat(), 2))
+  const m = { eyeLeft: eyes[0].toArray(), eyeRight: eyes[1].toArray(), mouthLeft: [-0.5, 0, 0], mouthRight: [0.5, 0, 0], upperLip: [0, 0.03, 0.62], lowerLip: [0, -0.03, 0.62] } as unknown as FaceLandmarks
+  const map = new THREE.Texture({ width: inks.length, height: 1 } as unknown as HTMLImageElement)
+  const { lids, geometry } = buildMuzzleRig(geo, muzzleFrame(m)!, { gain: 1, mouth: false, eyes: true, eyeOptions: { lowerLid: 0.6 } }, [m.eyeLeft as V3, m.eyeRight as V3], new THREE.MeshStandardMaterial({ map }), 'm', 'l')
+  ;(globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = own
+  const flesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }))
+  if (lids) (lids.material as THREE.Material).side = THREE.DoubleSide
+  for (const name of ['eyeBlinkLeft', 'eyeBlinkRight']) if (lids) lids.morphTargetInfluences![lids.morphTargetDictionary![name]] = 1
+  const spots = eyes.flatMap((e) => [0.1, 0.11, 0.12].flatMap((y) => [-0.03, 0, 0.03].map((x) => e.clone().add(new THREE.Vector3(x, y, 1)))))
+  const covered = spots.filter((from) => { const ray = new THREE.Raycaster(from, new THREE.Vector3(0, 0, -1)); const [a, b] = [lids && ray.intersectObject(lids, false)[0], ray.intersectObject(flesh)[0]]; return a && (!b || a.distance < b.distance) }).length
+  ok('réptil: o brilho pintado no alto do olho também some com o olho fechado', covered === spots.length, `${covered}/${spots.length}`)
 }
 
 // ── Pálpebra da cor da pele de cada olho: nem o aro verde do globo (kobold de D&D), nem a sombra do outro lado (lagarto), nem o espinho azul de cima (dragão vermelho) ──

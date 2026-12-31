@@ -1011,6 +1011,17 @@ export function buildMuzzleRig(
       const close = (k: number) => Math.floor(k / SIDE) < box[1][0] && Math.hypot(((k % SIDE) - box[0][0]) / box[0][1], (Math.floor(k / SIDE) - box[1][0]) / box[1][1]) < 1.35
       // Íris apagada tem a cor da pele em volta (lagarto): ali a cor não diz onde o olho acaba.
       if (Math.hypot(ia, ib) > 30) for (const k of whole) for (const i of [k - 1, k + 1, k - SIDE, k + SIDE]) if (far[i] && close(i) && iris(i) && i % SIDE > 3 && i % SIDE < SIDE - 4 && i > 4 * SIDE && i < SIDE * (SIDE - 4)) whole.add(i)
+      // O brilho pintado no alto do olho não tem a cor da íris e ficava à mostra, como uma nesga clara sobre o olho fechado (dragão dourado).
+      // Só vale o claro sem cor que encosta na íris e acaba logo, na sombra da pálpebra: pele cinza não acaba.
+      if (Math.hypot(ia, ib) > 30) for (const x of new Set([...whole].map((k) => k % SIDE))) {
+        const top = Math.max(...[...whole].filter((k) => k % SIDE === x).map((k) => Math.floor(k / SIDE)))
+        const at = (d: number) => (top + d < SIDE - 4 && far[(top + d) * SIDE + x] ? tone[(top + d) * SIDE + x] : null)
+        const glare = (d: number) => { const q = at(d); return !!q && q[0] > 28 && Math.hypot(q[1], q[2]) < 0.4 * Math.hypot(ia, ib) }
+        let end = 0
+        while (glare(end + 1)) end++
+        const beyond = at(end + 2)
+        if (end && end < 1.2 * box[1][1] && beyond && beyond[0] < 0.6 * Math.max(...Array.from({ length: end }, (_, d) => at(d + 1)![0]))) for (let d = 1; d <= end + 1; d++) whole.add((top + d) * SIDE + x)
+      }
     }
     const cols = [...whole].map((k) => k % SIDE)
     const rows = [...whole].map((k) => Math.floor(k / SIDE))
