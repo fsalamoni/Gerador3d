@@ -95,7 +95,13 @@ export default function LibraryPage() {
   useEffect(() => subscribeJobs(setJobs), [])
   const [query, setQuery] = useState('')
   const kept = jobs.filter((j) => !hidden.includes(j.id))
-  const shown = query.trim() ? kept.filter((j) => fold(jobName(j)).includes(fold(query))) : kept
+  // Ordem da lista: escolha de tela, guardada neste navegador (não vai ao OBS nem muda o personagem).
+  const [order, setOrder] = useState(() => localStorage.getItem('library.order') ?? 'new')
+  const found = query.trim() ? kept.filter((j) => fold(jobName(j)).includes(fold(query))) : kept
+  const age = (j: GenerationJob) => new Date(j.created_at ?? 0).getTime() || 0
+  const shown = [...found].sort(order === 'name'
+    ? (a, b) => fold(jobName(a)).localeCompare(fold(jobName(b)), 'pt-BR', { numeric: true })
+    : (a, b) => (order === 'old' ? age(a) - age(b) : age(b) - age(a)))
 
   // Advance any in-progress job (generation or rigging) until it completes.
   useJobPolling(jobs)
@@ -243,11 +249,22 @@ export default function LibraryPage() {
       </header>
 
       {jobs.length > 6 && (
-        <input
-          type="search" value={query} onChange={(e) => setQuery(e.target.value)}
-          placeholder={`Buscar pelo nome entre ${jobs.length} personagens`} aria-label="Buscar personagem pelo nome"
-          className="mb-5 w-full rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500"
-        />
+        <div className="mb-5 flex flex-col gap-2 sm:flex-row">
+          <input
+            type="search" value={query} onChange={(e) => setQuery(e.target.value)}
+            placeholder={`Buscar pelo nome entre ${jobs.length} personagens`} aria-label="Buscar personagem pelo nome"
+            className="w-full rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-200 placeholder:text-slate-500"
+          />
+          <select
+            value={order} aria-label="Ordem dos personagens"
+            onChange={(e) => { setOrder(e.target.value); localStorage.setItem('library.order', e.target.value) }}
+            className="shrink-0 rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-sm text-slate-200"
+          >
+            <option value="new">Mais recentes primeiro</option>
+            <option value="old">Mais antigos primeiro</option>
+            <option value="name">Por nome, de A a Z</option>
+          </select>
+        </div>
       )}
       {shown.length === 0 && query.trim() && <p className="text-sm text-slate-400">Nenhum personagem com esse nome.</p>}
 

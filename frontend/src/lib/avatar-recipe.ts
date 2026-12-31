@@ -485,6 +485,14 @@ export function redoRecipe(url: string): AvatarRecipe | null {
   return jump(url, next)
 }
 
+/** Desfaz ou refaz (`run`). Quando só o enquadramento mudou, devolve o que vale agora em `view`: basta aplicar, sem recarregar o personagem. */
+export function stepRecipe(url: string, run: typeof undoRecipe): { view?: AvatarView } | null {
+  const before = latest(url) ?? DEFAULT_RECIPE
+  const after = run(url)
+  if (!after) return null
+  return same({ ...before, view: undefined }, { ...after, view: undefined }) ? { view: after.view ?? DEFAULT_VIEW } : {}
+}
+
 // ── Versões com nome ──────────────────────────────────────────────────────────
 
 // ponytail: ficam no armazenamento do app (localStorage), não no motor; passar ao motor se precisarem ir a outro PC.

@@ -14,7 +14,7 @@ Object.assign(globalThis, {
   location: { href: 'http://localhost/' },
 })
 
-import { DEFAULT_LIVE, DEFAULT_RECIPE, UNDO_GAP_MS, keepVersion, loadRecipe, redoCount, redoRecipe, saveRecipe, undoCount, undoGroup, undoRecipe } from '../src/lib/avatar-recipe'
+import { DEFAULT_LIVE, DEFAULT_RECIPE, DEFAULT_VIEW, UNDO_GAP_MS, keepVersion, loadRecipe, redoCount, redoRecipe, saveRecipe, stepRecipe, undoCount, undoGroup, undoRecipe } from '../src/lib/avatar-recipe'
 
 let fail = 0
 const ok = (name: string, cond: boolean, extra?: unknown) => {
@@ -95,6 +95,21 @@ end()
 ok('painel cancelado sem nada antes: não oferece desfazer', undoCount(fresh) === 0 && undoRecipe(fresh) === null, undoCount(fresh))
 set(3)
 ok('e a mudança seguinte se desfaz em um clique', undoCount(fresh) > 0 && undoRecipe(fresh)?.gain === DEFAULT_RECIPE.gain && undoCount(fresh) === 0, undoCount(fresh))
+
+// Só o enquadramento mudou: a tela aplica e não recarrega o personagem (levava uns 6 s com o rosto desmontado).
+store.clear()
+const framed = '/models/enquadrado.glb'
+const frame = (gain: number, body: number) => { now += 5000; saveRecipe(framed, { ...DEFAULT_RECIPE, gain, view: { ...DEFAULT_VIEW, turn: 0, body }, savedAt: now }) }
+now += 5000
+saveRecipe(framed, { ...DEFAULT_RECIPE, gain: 2, savedAt: now })
+frame(2, 30)
+frame(2, -20)
+frame(3, -20)
+ok('desfazer mais do que o enquadramento recarrega o personagem', stepRecipe(framed, undoRecipe)?.view === undefined)
+ok('desfazer só o enquadramento não recarrega', stepRecipe(framed, undoRecipe)?.view?.body === 30)
+ok('desfazer o primeiro enquadramento volta ao de fábrica', stepRecipe(framed, undoRecipe)?.view?.zoom === 1 && !(redoCount(framed) < 3))
+ok('refazer só o enquadramento também não recarrega', stepRecipe(framed, redoRecipe)?.view?.body === 30)
+ok('sem nada a refazer ou desfazer, nada acontece', stepRecipe('/models/nunca.glb', redoRecipe) === null && stepRecipe('/models/nunca.glb', undoRecipe) === null)
 
 // Fundos com imagem grande em dois personagens, no limite do navegador (5 Mi caracteres).
 store.clear()
